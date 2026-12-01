@@ -1,0 +1,287 @@
+"""Which chain storage we read, how it is keyed/decoded, and how it is fetched.
+
+All reads for one run are made at a single block hash. Per-subnet maps are
+read with keys we construct (``netuid`` is the only key part), so the whole
+per-subnet state comes back in a handful of ``state_queryStorageAt`` calls
+regardless of the number of subnets. The few maps keyed by account are
+enumerated with ``state_getKeysPaged`` (1000 keys per page).
+
+Types and defaults mirror subtensor v497 (``pallets/subtensor/src/lib.rs``,
+``pallets/swap/src/pallet/mod.rs``, ``pallets/alpha-assets/src/lib.rs``) and
+are checked against the runtime metadata in ``tests/test_storage_schema.py``.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import logging
+from dataclasses import dataclass, field
+
+from . import scale as S
+
+log = logging.getLogger(__name__)
+
+RAO = 1e9
+QUERY_CHUNK = 1000  # keys per state_queryStorageAt / state_getKeysPaged call
+
+# InitialSubnetOwnerCut 11_796/65_535 -> default emission vector [0, 0, owner, validator, miner]
+_U64MAX = 2**64 - 1
+_OWNER0 = 11_796 * _U64MAX // 65_535
+_VAL0 = (_U64MAX - _OWNER0) // 2
+DEFAULT_EMISSION_WEIGHTS = [0, 0, _OWNER0, _VAL0, _U64MAX - _OWNER0 - _VAL0]
+
+
+@dataclass(frozen=True)
+class Item:
+    pallet: str
+    name: str
+    decoder: object
+    default: object = None
+    hashers: tuple = ()  # empty: plain value
+
+    @property
+    def prefix(self) -> bytes:
+        return S.storage_prefix(self.pallet, self.name)
+
+    def key(self, *parts: bytes) -> bytes:
+        return self.prefix + b"".join(S.hash_key(h, p) for h, p in zip(self.hashers, parts))
+
+
+SM, SWAP, AA, TS = "SubtensorModule", "Swap", "AlphaAssets", "Timestamp"
+ID, TX, B2 = "Identity", "Twox64Concat", "Blake2_128Concat"
+
+# ---- plain values ---------------------------------------------------------
+GLOBALS = {i.name: i for i in [
+    Item(TS, "Now", S.u64, 0),
+    Item(SM, "TotalIssuance", S.u64, 0),
+    Item(SM, "TotalStake", S.u64, 0),
+    Item(SM, "TaoWeight", S.u64, 971_718_665_099_567_868),
+    Item(SM, "CKBurn", S.u64, 0),
+    Item(SM, "SubnetMovingAlpha", S.i96f32, 0.000003),
+    Item(SM, "EmissionGateBar", S.u64f64, 0.0),
+    Item(SM, "EmissionGateExponent", S.u64f64, 3.0),
+    Item(SM, "EmissionBarRank", S.u16, 32),
+    Item(SM, "EmissionBarQuantile", S.u64f64, 0.61),
+    Item(SM, "NetworkImmunityPeriod", S.u64, 1_296_000),
+    Item(SM, "TaoInRefundDeploymentBlock", S.u64, 0),
+    Item(SM, "NetworkRegistrationStartBlock", S.u64, 0),
+    Item(SM, "GammaEnabled", S.boolean, False),
+]}
+
+# ---- maps keyed by netuid only --------------------------------------------
+_BALANCER = S.u64  # Balancer { quote: Perquintill } -> u64 parts of 1e18
+SUBNET_MAPS = {i.name: i for i in [
+    Item(SM, "NetworksAdded", S.boolean, False, (ID,)),
+    Item(SM, "SubnetMechanism", S.u16, 0, (ID,)),
+    Item(SM, "NetworkRegisteredAt", S.u64, 0, (ID,)),
+    Item(SM, "FirstEmissionBlockNumber", S.u64, None, (ID,)),
+    Item(SM, "SubtokenEnabled", S.boolean, False, (ID,)),
+    Item(SM, "NetworkRegistrationAllowed", S.boolean, True, (ID,)),
+    Item(SM, "SubnetEmissionEnabled", S.boolean, True, (ID,)),
+    Item(SM, "Tempo", S.u16, 360, (ID,)),
+    Item(SM, "SubnetTAO", S.u64, 0, (ID,)),
+    Item(SM, "SubnetAlphaIn", S.u64, 0, (ID,)),
+    Item(SM, "SubnetAlphaOut", S.u64, 0, (ID,)),
+    Item(SM, "SubnetProtocolAlpha", S.u64, 0, (ID,)),
+    Item(SM, "TotalAlphaStaked", S.u64, 0, (ID,)),
+    Item(SM, "SubnetMovingPrice", S.i96f32, 0.0, (ID,)),
+    Item(SM, "SubnetFastMovingPrice", S.u64f64, None, (ID,)),
+    Item(SM, "SubnetGammaPrice", S.u64f64, 0.0, (ID,)),
+    Item(SM, "EMAPriceHalvingBlocks", S.u64, 201_600, (ID,)),
+    Item(SM, "MinerBurned", S.u96f32, 0.0, (ID,)),
+    Item(SM, "RootProp", S.u96f32, 0.0, (ID,)),
+    Item(SM, "SubnetEmissionWeights", S.vec(S.u64), DEFAULT_EMISSION_WEIGHTS, (ID,)),
+    Item(SM, "SubnetGammaEmission", S.vec(S.tup(S.u16, S.u64)), [], (ID,)),
+    Item(SM, "SubnetGammaEnabled", S.boolean, False, (ID,)),
+    Item(SM, "SubnetTaoInEmission", S.u64, 0, (ID,)),
+    Item(SM, "SubnetAlphaInEmission", S.u64, 0, (ID,)),
+    Item(SM, "SubnetAlphaOutEmission", S.u64, 0, (ID,)),
+    Item(SM, "SubnetExcessTao", S.u64, 0, (ID,)),
+    Item(SM, "SubnetRootSellTao", S.u64, 0, (ID,)),
+    Item(SM, "PendingServerEmission", S.u64, 0, (ID,)),
+    Item(SM, "PendingValidatorEmission", S.u64, 0, (ID,)),
+    Item(SM, "PendingRootAlphaDivs", S.u64, 0, (ID,)),
+    Item(SM, "PendingOwnerCut", S.u64, 0, (ID,)),
+    Item(SM, "PendingGammaEmission", S.u64, 0, (ID,)),
+    Item(SM, "SubnetOwnerCutAccrued", S.u64, 0, (ID,)),
+    Item(SM, "SubnetLocked", S.u64, 0, (ID,)),
+    Item(SM, "LastEpochBlock", S.u64, 0, (ID,)),
+    Item(SM, "SubnetOwner", S.account, bytes(32), (ID,)),
+    Item(SWAP, "SwapBalancer", _BALANCER, 500_000_000_000_000_000, (TX,)),
+    Item(SWAP, "FeeRate", S.u16, 33, (TX,)),
+    Item(SWAP, "BalancerTaoReservoir", S.u64, 0, (TX,)),
+    Item(SWAP, "BalancerAlphaReservoir", S.u64, 0, (TX,)),
+    Item(AA, "AlphaBurned", S.u64, 0, (TX,)),
+    Item(AA, "AlphaRecycled", S.u64, 0, (TX,)),
+    Item(AA, "TotalAlphaIssuance", S.u64, 0, (TX,)),
+]}
+
+# ---- double maps enumerated by prefix -------------------------------------
+DOUBLE_MAPS = {i.name: i for i in [
+    # (hotkey, netuid) -> root-dividend alpha queued for a validator's beta basket
+    Item(SM, "PendingBasketDeposits", S.u64, 0, (B2, ID)),
+    # (netuid, target) -> gamma-share alpha allotted but not yet converted
+    Item(SM, "UnconvertedGammaEmission", S.u64, 0, (ID, ID)),
+    # (netuid, hotkey) -> nominator alpha dividends paid at the last epoch
+    Item(SM, "AlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
+]}
+TOTAL_HOTKEY_ALPHA = Item(SM, "TotalHotkeyAlpha", S.u64, 0, (B2, ID))
+
+def _split_dmap_key(item: Item, key: bytes) -> tuple:
+    """Recover the raw key parts of a double-map key (both hashers are 'concat' style)."""
+    rest = key[32:]
+    parts = []
+    lens = (2, 32) if item.hashers == (ID, B2) else (32, 2) if item.hashers == (B2, ID) else (2, 2)
+    for hasher, n in zip(item.hashers, lens):
+        rest = rest[S.HASH_PREFIX_LEN[hasher]:]
+        parts.append(rest[:n])
+        rest = rest[n:]
+    out = []
+    for p in parts:
+        out.append(int.from_bytes(p, "little") if len(p) == 2 else p)
+    return tuple(out)
+
+
+# ---------------------------------------------------------------------------
+# Raw storage sources: live node, or a saved snapshot (offline tests / replays)
+# ---------------------------------------------------------------------------
+
+class LiveSource:
+    def __init__(self, rpc, block_hash: str):
+        self.rpc, self.block_hash = rpc, block_hash
+        self.raw: dict[str, str | None] = {}
+
+    async def query(self, keys: list[bytes]) -> dict[bytes, bytes | None]:
+        import asyncio
+        hexkeys = ["0x" + k.hex() for k in keys]
+        chunks = [hexkeys[i:i + QUERY_CHUNK] for i in range(0, len(hexkeys), QUERY_CHUNK)]
+        results = await asyncio.gather(*(
+            self.rpc.call("state_queryStorageAt", [c, self.block_hash]) for c in chunks))
+        out: dict[bytes, bytes | None] = {k: None for k in keys}
+        for res in results:
+            for change_set in res:
+                for k, v in change_set["changes"]:
+                    self.raw[k] = v
+                    out[bytes.fromhex(k[2:])] = bytes.fromhex(v[2:]) if v else None
+        for k in hexkeys:
+            self.raw.setdefault(k, None)
+        return out
+
+    async def keys(self, prefix: bytes) -> list[bytes]:
+        out, start = [], None
+        p = "0x" + prefix.hex()
+        while True:
+            page = await self.rpc.call("state_getKeysPaged",
+                                       [p, QUERY_CHUNK, start or p, self.block_hash])
+            out.extend(bytes.fromhex(k[2:]) for k in page)
+            if len(page) < QUERY_CHUNK:
+                return out
+            start = page[-1]
+
+
+class SnapshotSource:
+    """Replays a snapshot written by ``save_snapshot`` without any network access."""
+
+    def __init__(self, raw: dict[str, str | None]):
+        self.raw = raw
+
+    async def query(self, keys):
+        out = {}
+        for k in keys:
+            v = self.raw.get("0x" + k.hex())
+            out[k] = bytes.fromhex(v[2:]) if v else None
+        return out
+
+    async def keys(self, prefix: bytes):
+        p = "0x" + prefix.hex()
+        return sorted(bytes.fromhex(k[2:]) for k, v in self.raw.items()
+                      if k.startswith(p) and v is not None)
+
+
+def save_snapshot(path: str, meta: dict, raw: dict):
+    with gzip.open(path, "wt") as f:
+        json.dump({"meta": meta, "storage": raw}, f, separators=(",", ":"), sort_keys=True)
+
+
+def load_snapshot(path: str) -> tuple[dict, dict]:
+    with gzip.open(path, "rt") as f:
+        d = json.load(f)
+    return d["meta"], d["storage"]
+
+
+# ---------------------------------------------------------------------------
+# Decoded chain state
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ChainState:
+    block: int
+    block_hash: str
+    spec_version: int
+    timestamp: float
+    globals: dict = field(default_factory=dict)
+    subnets: dict = field(default_factory=dict)          # netuid -> {item: value}
+    pending_basket: dict = field(default_factory=dict)    # netuid -> alpha (rao) queued for baskets
+    unconverted_gamma: dict = field(default_factory=dict)  # netuid -> alpha (rao)
+    dividend_stake: dict = field(default_factory=dict)   # netuid -> alpha staked on dividend earners
+
+
+def _decode(item: Item, raw: bytes | None):
+    if raw is None:
+        return item.default
+    return S.decode(item.decoder, raw)
+
+
+async def fetch_state(source, block: int, block_hash: str, spec_version: int) -> ChainState:
+    """Read everything the metrics need at one block, in as few calls as possible."""
+    import asyncio
+    added_keys = await source.keys(SUBNET_MAPS["NetworksAdded"].prefix)
+    netuids = sorted(int.from_bytes(k[32:34], "little") for k in added_keys)
+
+    keys: list[tuple[str, int | None, bytes]] = []
+    for name, it in GLOBALS.items():
+        keys.append((name, None, it.key()))
+    for netuid in netuids:
+        nb = netuid.to_bytes(2, "little")
+        for name, it in SUBNET_MAPS.items():
+            keys.append((name, netuid, it.key(nb)))
+
+    dmap_names = list(DOUBLE_MAPS)
+    bulk, *dmap_keys = await asyncio.gather(
+        source.query([k for _, _, k in keys]),
+        *(source.keys(DOUBLE_MAPS[n].prefix) for n in dmap_names))
+    dmap_values = await source.query([k for ks in dmap_keys for k in ks])
+
+    st = ChainState(block=block, block_hash=block_hash, spec_version=spec_version, timestamp=0.0)
+    for name, netuid, k in keys:
+        item = GLOBALS.get(name) if netuid is None else SUBNET_MAPS[name]
+        val = _decode(item, bulk[k])
+        if netuid is None:
+            st.globals[name] = val
+        else:
+            st.subnets.setdefault(netuid, {})[name] = val
+    st.subnets = {n: v for n, v in st.subnets.items() if v["NetworksAdded"]}
+    st.timestamp = st.globals["Now"] / 1000.0
+
+    dividend_pairs = []
+    for name, ks in zip(dmap_names, dmap_keys):
+        item = DOUBLE_MAPS[name]
+        for k in ks:
+            a, b = _split_dmap_key(item, k)
+            v = _decode(item, dmap_values[k])
+            if name == "PendingBasketDeposits":
+                st.pending_basket[b] = st.pending_basket.get(b, 0) + v
+            elif name == "UnconvertedGammaEmission":
+                st.unconverted_gamma[a] = st.unconverted_gamma.get(a, 0) + v
+            elif v > 0:
+                dividend_pairs.append((a, b))
+
+    # Alpha stake of every hotkey that earned alpha dividends at its subnet's last epoch:
+    # the stake base a nominator's yield is actually shared with.
+    tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk in dividend_pairs]
+    tha = await source.query(tha_keys)
+    for (n, _), k in zip(dividend_pairs, tha_keys):
+        st.dividend_stake[n] = st.dividend_stake.get(n, 0) + _decode(TOTAL_HOTKEY_ALPHA, tha[k])
+    log.info("state: %d subnets, %d basket credits, %d dividend earners",
+             len(st.subnets), len(dmap_keys[0]), len(dividend_pairs))
+    return st
