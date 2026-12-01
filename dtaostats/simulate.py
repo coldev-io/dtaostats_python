@@ -76,7 +76,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     miner_burned = np.where(emit, sn.miner_burned, 1.0)
     burn, recycle, owner, validator, miner = sn.split.T
     gamma_frac = np.array([sum(f for _, f in g) for g in sn.gamma])
-    routes = _gamma_routes(sn)
+    gamma_sold, gamma_to = _gamma_routes(sn)
     since_start = (sn.block - (sn.first_emission - 1)).astype(float)
     tao_iss = sn.tao_issuance
 
@@ -125,9 +125,9 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         sell = np.where(miner_sell, alpha_emission * miner * (1.0 - miner_burned), 0.0) \
             + np.where(root_sell & root_sell_flag, root_alpha, 0.0)
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
-        for i, j, f in routes:
-            x, y, out, held = _gamma(x, y, w, out, held, alpha_emission[:, i] * gamma_frac[i] * f,
-                                     i, j, sn.fee)
+        if gamma_to is not None:
+            x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,
+                                     gamma_to, sn.fee)
 
         # -- 5. moving prices after the coinbase (block_step.rs::update_moving_prices)
         since_start += k
@@ -175,32 +175,37 @@ def _sell(x, y, w, out, held, alpha, fee):
 
 
 def _gamma_routes(sn: Subnets):
-    """(source index, target index, fraction of the source's gamma alpha) for mintable targets."""
-    if not sn.gamma_global:
-        return []
-    idx = {int(n): i for i, n in enumerate(sn.netuid)}
-    routes = []
-    for i, shares in enumerate(sn.gamma):
-        total = sum(f for _, f in shares)
-        for target, f in shares:
-            j = idx.get(int(target))
-            if j is not None and sn.gamma_enabled[j] and total > 0:
-                routes.append((i, j, f / total))
-    return routes
+    """Gamma conversion routes as arrays.
+
+    Returns (sold, to): sold[i] = fraction of subnet i's gamma alpha that has a
+    mintable target (GammaEnabled and target SubnetGammaEnabled); to[i, j] = share
+    of the TAO from selling it that goes to target j. (zeros, None) without routes.
+    """
+    sold = np.zeros(sn.n)
+    to = np.zeros((sn.n, sn.n))
+    if sn.gamma_global:
+        idx = {int(n): i for i, n in enumerate(sn.netuid)}
+        for i, shares in enumerate(sn.gamma):
+            total = sum(f for _, f in shares)
+            for target, f in shares:
+                j = idx.get(int(target))
+                if j is not None and sn.gamma_enabled[j] and total > 0:
+                    sold[i] += f / total
+                    to[i, j] += f / total
+    nz = sold > 0
+    if not nz.any():
+        return sold, None
+    to[nz] /= sold[nz, None]
+    return sold, to
 
 
-def _gamma(x, y, w, out, held, alpha, i, j, fee):
-    """gamma.rs::mint_gamma_emission_share: sell source alpha, buy-and-burn target alpha."""
-    x, y, out, held = x.copy(), y.copy(), out.copy(), held.copy()
-    net = alpha * (1 - fee[i])
-    dy = C.tao_out_for_alpha(x[:, i], y[:, i], w[:, i], net)
-    x[:, i] += net
-    y[:, i] -= dy
-    out[:, i] -= net
-    held[:, i] -= net
-    dy_net = dy * (1 - fee[j])
-    dx = C.alpha_out_for_tao(x[:, j], y[:, j], w[:, j], dy_net)
-    x[:, j] -= dx
-    y[:, j] += dy_net
-    out[:, j] += dx      # bought alpha leaves the pool and is burned: outstanding but not held
-    return x, y, out, held
+def _gamma(x, y, w, out, held, alpha, to, fee):
+    """gamma.rs::mint_gamma_emission_share for all routes of a step at once:
+    sell each source's gamma alpha, buy-and-burn alpha of the targets with the TAO."""
+    net = alpha * (1.0 - fee)
+    dy = np.where(net > 0, C.tao_out_for_alpha(x, y, w, net), 0.0)
+    x, y, out, held = x + net, y - dy, out - net, held - net
+    tao = (dy @ to) * (1.0 - fee)
+    dx = np.where(tao > 0, C.alpha_out_for_tao(x, y, w, tao), 0.0)
+    # bought alpha leaves the pool and is burned: outstanding but not held
+    return x - dx, y + tao, out + dx, held

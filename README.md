@@ -6,7 +6,7 @@ straight from a subtensor node and writes `dtaostats.json` and
 28-day "nobody trades" simulation of the coinbase (chain buys, emission gate,
 root and miner selling), all following the current chain logic (subtensor
 spec 497). One refresh reads one block in ~50 RPC calls (~3 s) and computes
-in ~6 s.
+in ~4 s.
 
 How each number is computed, which subtensor code it follows, and how it
 compares with the old dtaostats.io output: [DESIGN.md](DESIGN.md).
@@ -58,7 +58,7 @@ python -m dtaostats --from-snapshot snap.json.gz                 # recompute off
 the RPC calls per method, `-q` only warnings. Every run logs a line like
 
 ```
-block 9630396 done in 9.08s: 50 RPC calls, 7.30 MB (read 2.97s, compute 5.76s)
+block 9630415 done in 7.38s: 50 RPC calls, 7.32 MB (read 3.15s, compute 3.90s)
 ```
 
 ## Output

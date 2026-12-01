@@ -30,7 +30,7 @@ Every run reads at a single block hash (default: the latest finalized head):
 | double-map values, then `TotalHotkeyAlpha` + `Delegates` of the dividend earners | 24 |
 
 That is **46-50 RPC calls, ~7 MB, ~3 s** on the public entrypoint, then
-**~5.5 s CPU** for metrics and simulation: ~9 s per refresh at 132 subnets.
+**~4 s CPU** for metrics and simulation: ~7 s per refresh at 132 subnets.
 The daemon refreshes every 5 blocks (1 minute) by default. Per-subnet maps are
 read by building the key for each netuid instead of enumerating, so their cost
 does not depend on how many accounts are on the chain; only the account-keyed
@@ -48,7 +48,7 @@ spec-497 metadata in `tests/test_storage_schema.py`. A different
 * **websockets**: the node speaks JSON-RPC over websockets. Pipelining
   several requests on one connection is what keeps a run at ~3 s.
 * **numpy**: the simulation steps 128 subnets x 3 scenarios x 10,080 steps;
-  in pure Python that takes minutes, vectorised it takes ~5 s.
+  in pure Python that takes minutes, vectorised it takes ~4 s.
 
 We do not use substrate-interface, async-substrate-interface or bittensor.
 They pull in dozens of packages (plus a Rust SCALE codec) and decode the
