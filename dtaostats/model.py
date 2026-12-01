@@ -1,0 +1,126 @@
+"""Turn a decoded ChainState into per-subnet numpy arrays in TAO / alpha units."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import chain as C
+from .storage import RAO, ChainState
+
+U64MAX = float(2**64 - 1)
+
+
+@dataclass
+class Subnets:
+    """Column-oriented view of every started (non-root) subnet at one block."""
+    block: int
+    netuid: np.ndarray
+    registered_at: np.ndarray
+    first_emission: np.ndarray
+    emit: np.ndarray              # bool: in get_subnets_to_emit_to
+    emission_enabled: np.ndarray  # bool: SubnetEmissionEnabled
+    tempo: np.ndarray
+    y: np.ndarray                 # SubnetTAO (TAO reserve)
+    x: np.ndarray                 # SubnetAlphaIn (alpha reserve)
+    w: np.ndarray                 # balancer quote (TAO) weight
+    tao_reservoir: np.ndarray
+    alpha_reservoir: np.ndarray
+    alpha_out: np.ndarray
+    protocol: np.ndarray
+    staked: np.ndarray            # TotalAlphaStaked
+    pending: np.ndarray           # pending epoch emissions + queued basket credits + unconverted gamma
+    burned_counter: np.ndarray    # AlphaAssets::AlphaBurned
+    dividend_stake: np.ndarray    # alpha stake of hotkeys that earned dividends last epoch
+    moving_price: np.ndarray
+    halving_blocks: np.ndarray
+    miner_burned: np.ndarray
+    root_prop: np.ndarray
+    split: np.ndarray             # (n, 5) [burn, recycle, owner, validator, miner] fractions
+    gamma: list                   # per subnet: [(target_netuid, fraction)]
+    gamma_enabled: np.ndarray     # SubnetGammaEnabled (as a gamma *target*)
+    fee: np.ndarray               # swap fee fraction
+    tao_in_emission: np.ndarray   # SubnetTaoInEmission (last block, TAO)
+    alpha_in_emission: np.ndarray
+    excess_tao: np.ndarray        # SubnetExcessTao: chain buy of the last block
+    root_sell_tao: np.ndarray     # SubnetRootSellTao: root claims sold in the last block
+    locked: np.ndarray            # SubnetLocked (registration lock)
+    owner: list = field(default_factory=list)
+    # globals
+    root_tao: float = 0.0
+    tao_weight: float = 0.0
+    tao_issuance: float = 0.0
+    moving_alpha: float = 0.0
+    gate_bar: float = 0.0
+    gate_exponent: float = 3.0
+    bar_rank: int = 0
+    bar_quantile: float = 0.0
+    immunity_period: int = 0
+    tao_in_refund_block: int = 0
+    registration_start_block: int = 0
+    gamma_global: bool = False
+
+    @property
+    def n(self) -> int:
+        return len(self.netuid)
+
+    @property
+    def issuance(self):
+        """stake_utils.rs::get_alpha_issuance: alpha in + alpha out + alpha reservoir."""
+        return self.x + self.alpha_out + self.alpha_reservoir
+
+    def index(self, netuid: int) -> int:
+        return int(np.nonzero(self.netuid == netuid)[0][0])
+
+
+def build(st: ChainState) -> Subnets:
+    nets = sorted(n for n, s in st.subnets.items()
+                  if n != 0 and s["FirstEmissionBlockNumber"] is not None)
+    S = st.subnets
+    g = st.globals
+
+    def col(name, scale=1.0, dtype=float):
+        return np.array([S[n][name] for n in nets], dtype=dtype) / scale if scale != 1.0 else \
+            np.array([S[n][name] for n in nets], dtype=dtype)
+
+    pending = np.array([
+        S[n]["PendingServerEmission"] + S[n]["PendingValidatorEmission"] + S[n]["PendingRootAlphaDivs"]
+        + S[n]["PendingOwnerCut"] + S[n]["PendingGammaEmission"]
+        + st.pending_basket.get(n, 0) + st.unconverted_gamma.get(n, 0) for n in nets]) / RAO
+    split = np.array([(list(S[n]["SubnetEmissionWeights"]) + [0] * 5)[:5] for n in nets]) / U64MAX
+    staked = col("TotalAlphaStaked", RAO)
+    div_stake = np.array([st.dividend_stake.get(n, 0) for n in nets]) / RAO
+    return Subnets(
+        block=st.block,
+        netuid=np.array(nets),
+        registered_at=col("NetworkRegisteredAt", dtype=np.int64),
+        first_emission=col("FirstEmissionBlockNumber", dtype=np.int64),
+        emit=np.array([S[n]["SubtokenEnabled"] and S[n]["NetworkRegistrationAllowed"] for n in nets]),
+        emission_enabled=col("SubnetEmissionEnabled", dtype=bool),
+        tempo=col("Tempo", dtype=np.int64),
+        y=col("SubnetTAO", RAO), x=col("SubnetAlphaIn", RAO), w=col("SwapBalancer", 1e18),
+        tao_reservoir=col("BalancerTaoReservoir", RAO), alpha_reservoir=col("BalancerAlphaReservoir", RAO),
+        alpha_out=col("SubnetAlphaOut", RAO), protocol=col("SubnetProtocolAlpha", RAO),
+        staked=staked, pending=pending, burned_counter=col("AlphaBurned", RAO),
+        dividend_stake=np.where(div_stake > 0, div_stake, staked),
+        moving_price=col("SubnetMovingPrice"), halving_blocks=col("EMAPriceHalvingBlocks"),
+        miner_burned=np.minimum(col("MinerBurned"), 1.0), root_prop=col("RootProp"),
+        split=split,
+        gamma=[[(t, v / U64MAX) for t, v in S[n]["SubnetGammaEmission"]] for n in nets],
+        gamma_enabled=col("SubnetGammaEnabled", dtype=bool),
+        fee=C.fee_fraction(col("FeeRate")),
+        tao_in_emission=col("SubnetTaoInEmission", RAO), alpha_in_emission=col("SubnetAlphaInEmission", RAO),
+        excess_tao=col("SubnetExcessTao", RAO), root_sell_tao=col("SubnetRootSellTao", RAO),
+        locked=col("SubnetLocked", RAO),
+        owner=[S[n]["SubnetOwner"] for n in nets],
+        root_tao=S[0]["SubnetTAO"] / RAO,
+        tao_weight=g["TaoWeight"] / U64MAX,
+        tao_issuance=g["TotalIssuance"] / RAO,
+        moving_alpha=g["SubnetMovingAlpha"],
+        gate_bar=g["EmissionGateBar"], gate_exponent=g["EmissionGateExponent"],
+        bar_rank=g["EmissionBarRank"], bar_quantile=g["EmissionBarQuantile"],
+        immunity_period=g["NetworkImmunityPeriod"],
+        tao_in_refund_block=g["TaoInRefundDeploymentBlock"],
+        registration_start_block=g["NetworkRegistrationStartBlock"],
+        gamma_global=g["GammaEnabled"],
+    )
