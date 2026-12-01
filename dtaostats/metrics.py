@@ -20,8 +20,8 @@ log = logging.getLogger(__name__)
 DAYS_PER_YEAR = 365.25
 
 
-def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
-    """Returns ({netuid: metrics}, summary)."""
+def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict, dict]:
+    """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta")."""
     x, y, w = sn.x, sn.y, sn.w
     price = np.where(x > 0, y / np.where(x > 0, x, 1), 0.0)       # legacy "price": TAO_in / alpha_in
     spot = C.balancer_price(x, y, w)                               # what swaps actually start at
@@ -73,7 +73,6 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
     block = sn.block
     immune_left = (sn.registered_at + sn.immunity_period - block) / C.BLOCKS_PER_DAY
     age_days = (block - sn.registered_at) / C.BLOCKS_PER_DAY
-    prune_order = _prune_order(sn, immune_left)
     eligible = np.maximum(sn.alpha_out - sn.protocol - sn.burned_counter, 0.0)
     takeover_alpha = C.OWNER_TAKEOVER_SHARE * eligible
     takeover_tao = _tao_to_buy(x, y, w, takeover_alpha)
@@ -112,9 +111,10 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
             "alpha_in_emission": _num(sn.alpha_in_emission[i]),
             "chain_buy_tao": _num(sn.excess_tao[i]),
             "alpha_emission": _num(alpha_emission[i]),
-            "emission_split": {k: _num(v) for k, v in zip(
+            **{f"{k}_share": _num(v) for k, v in zip(
                 ("burn", "recycle", "owner", "validator", "miner"), sn.split[i])},
-            "gamma_shares": {str(t): _num(f) for t, f in sn.gamma[i]},
+            "gamma_share": _num(sum(f for _, f in sn.gamma[i])),
+            "gamma_targets": " ".join(f"{t}:{f:.4f}" for t, f in sn.gamma[i]),
             "root_share": _num(root_share[i]),
             "miner_burn": pct(sn.miner_burned),
             "dividend_stake": _num(sn.dividend_stake[i]),
@@ -131,8 +131,9 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
             "price_drop_four_weeks_no_root_sell": pct(drop(hold, 28)),
             "net_yield_per_4week_no_root_sell": pct(net4w_hold),
             "emitting": bool(sn.emit[i]),
+            "immune": bool(sn.immune[i]),
             "immune_days_left": _num(max(immune_left[i], 0.0)),
-            "prune_rank": prune_order.get(i),
+            "dereg_rank": int(sn.dereg_rank[i]) or None,
             "dereg_unfavorable": bool(unfavorable[i]),
             "owner_lock_refund": bool(sn.registered_at[i] < sn.registration_start_block),
             "age_days": _num(age_days[i]),
@@ -144,23 +145,29 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
 
     locked_now, locked_day = tao_locked.sum(), base.tao_locked[1].sum()
     alpha_value = lambda a: float((a * spot).sum())
+    emission = C.block_emission_for_issuance(sn.tao_issuance)
+    # Top-level scalars (the numbers of the original page's summary line)
+    # (TAO in pools / locked are left out: they are sums of per-subnet fields.)
     summary = {
-        "subnets": int(sn.n),
-        "tao_in_pools": _num(y.sum()),
-        "tao_locked": _num(locked_now),
-        "tao_locked_pct": _num(100.0 * locked_now / y.sum()),
-        "emission_per_block": _num(C.block_emission_for_issuance(sn.tao_issuance)),
-        "tao_in_emission_per_block": _num(sn.tao_in_emission.sum()),
+        "emission_per_block": _num(emission),
+        "emission_per_day": _num(emission * C.BLOCKS_PER_DAY),
+        "tao_injected_per_block": _num(sn.tao_in_emission.sum()),
         "chain_buy_per_block": _num(sn.excess_tao.sum()),
-        "root_dividends_tao_per_block": _num(alpha_value(alpha_emission * root_share)),
-        "root_sell_tao_last_block": _num(sn.root_sell_tao.sum()),
-        "burned_tao_per_block": _num(alpha_value(alpha_emission * burn_frac)),
+        "root_selling_per_block": _num(alpha_value(alpha_emission * root_share)),
+        "root_claims_sold_last_block": _num(sn.root_sell_tao.sum()),
+        "burned_per_block": _num(alpha_value(alpha_emission * burn_frac)),
+        "alpha_burned_total": _num(burned.sum()),
         "locked_increase_per_block": _num((locked_day - locked_now) / C.BLOCKS_PER_DAY),
+        "dereg_next": sn.dereg_next,
+    }
+    chain_info = {
+        "subnets": int(sn.n),
         "emission_gate_bar": _num(sn.gate_bar),
         "root_tao": _num(sn.root_tao),
         "tao_weight": _num(sn.tao_weight),
+        "tao_issuance": _num(sn.tao_issuance),
     }
-    return out, summary
+    return out, summary, chain_info
 
 
 def _num(v):
@@ -191,11 +198,3 @@ def _tao_to_buy(x, y, w, dx):
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = np.where(dx < x, x / np.maximum(x - dx, 1e-12), np.inf)
         return y * (ratio ** ((1.0 - w) / w) - 1.0)
-
-
-def _prune_order(sn: Subnets, immune_left) -> dict:
-    """coinbase/root.rs::get_network_to_prune: lowest moving price among non-immune subnets
-    goes first (ties: earliest registration). Returns {index: rank starting at 1}."""
-    cands = [i for i in range(sn.n) if immune_left[i] <= 0]
-    cands.sort(key=lambda i: (sn.moving_price[i], sn.registered_at[i]))
-    return {i: r + 1 for r, i in enumerate(cands)}

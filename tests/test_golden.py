@@ -38,7 +38,7 @@ def load():
 class GoldenTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.st, cls.sn, (cls.out, cls.summary) = load()
+        cls.st, cls.sn, (cls.out, cls.summary, _) = load()
 
     def test_emission_shares_match_chain(self):
         sn = self.sn
@@ -85,12 +85,14 @@ class GoldenTest(unittest.TestCase):
                 else:
                     self.assertEqual(got, want, f"sn{n} {key}")
         for key, want in golden["summary"].items():
-            self.assertTrue(math.isclose(self.summary[key], want, rel_tol=1e-6), key)
+            self.assertTrue(math.isclose(self.summary[key], want, rel_tol=1e-6, abs_tol=1e-12), key)
 
     def test_renders(self):
         doc = json.loads(output.render_json(self.sn.block, self.st.timestamp, self.out,
                                             self.summary, {}))
         self.assertEqual(doc["block"], 9630140)
+        self.assertEqual(doc["dereg_next"], 40)
+        self.assertEqual([n for n, m in self.out.items() if m["dereg_rank"] == 1], [40])
         self.assertAlmostEqual(doc["time"], self.st.timestamp)
         rows = output.render_csv(self.out).splitlines()
         self.assertEqual(len(rows), 1 + len(self.out))
@@ -98,7 +100,7 @@ class GoldenTest(unittest.TestCase):
 
 
 def regenerate():
-    st, sn, (out, summary) = load()
+    st, sn, (out, summary, _) = load()
     doc = {"block": sn.block, "summary": summary}
     doc.update({f"sn{n}": m for n, m in out.items()})
     with gzip.open(GOLDEN, "wt") as f:

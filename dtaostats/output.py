@@ -43,7 +43,8 @@ CSV_COLUMNS = [
     # --- additions ---
     ("trading_price", "trading_price", "num"),
     ("moving_price", "moving_price", "num"),
-    ("prune_rank", "prune_rank", "int"),
+    ("dereg_rank", "dereg_rank", "int"),
+    ("immune", "immune", "bool"),
     ("immune_days_left", "immune_days_left", "pct"),
     ("dereg_unfavorable", "dereg_unfavorable", "bool"),
     ("alpha_staked", "alpha_staked", "num"),
@@ -53,11 +54,11 @@ CSV_COLUMNS = [
     ("tao_in_emission", "tao_in_emission", "num"),
     ("chain_buy_tao", "chain_buy_tao", "num"),
     ("alpha_emission", "alpha_emission", "num"),
-    ("owner_share", ("emission_split", "owner"), "split"),
-    ("validator_share", ("emission_split", "validator"), "split"),
-    ("miner_share", ("emission_split", "miner"), "split"),
-    ("burn_share", ("emission_split", "burn"), "split"),
-    ("recycle_share", ("emission_split", "recycle"), "split"),
+    ("owner_share", "owner_share", "num"),
+    ("validator_share", "validator_share", "num"),
+    ("miner_share", "miner_share", "num"),
+    ("burn_share", "burn_share", "num"),
+    ("recycle_share", "recycle_share", "num"),
     ("root_share", "root_share", "num"),
     ("burnpct", "burnpct", "num"),
     ("price_drop_four_weeks_no_root_sell%", "price_drop_four_weeks_no_root_sell", "pct"),
@@ -69,10 +70,14 @@ CSV_COLUMNS = [
 
 
 def render_json(block: int, timestamp: float, metrics: dict, summary: dict, meta: dict) -> str:
-    doc = {"time": timestamp, "block": block}
+    """{time, block, <summary scalars>, sn1: {...}, ..., meta: {...}}.
+
+    Summary numbers are top-level scalars (frontends append those to the summary
+    line); run details go in the nested "meta" object.
+    """
+    doc = {"time": timestamp, "block": block, **summary}
     for netuid in sorted(metrics):
         doc[f"sn{netuid}"] = metrics[netuid]
-    doc["summary"] = summary
     doc["meta"] = meta
     return json.dumps(doc, allow_nan=False)
 
@@ -83,7 +88,7 @@ def _cell(m: dict, netuid: int, key, kind: str) -> str:
     if kind == "ratio":
         a, b = m.get(key[0]), m.get(key[1])
         return f"{100.0 * a / b:.4f}" if a is not None and b else ""
-    v = m[key[0]][key[1]] if kind == "split" else m.get(key)
+    v = m.get(key)
     if v is None:
         return ""
     if kind == "pct":

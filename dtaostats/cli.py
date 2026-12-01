@@ -61,10 +61,10 @@ async def generate(source, block: int, block_hash: str, spec: int, args) -> tupl
         st = await fetch_state(source, block, block_hash, spec)
     with Timer("metrics + simulation", log) as t_calc:
         sn = model.build(st)
-        per_subnet, summary = metrics.compute(sn, step=args.step, days=args.days)
+        per_subnet, summary, chain_info = metrics.compute(sn, step=args.step, days=args.days)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": spec, "simulation_step_blocks": args.step,
-            "simulation_days": args.days}
+            "simulation_days": args.days, **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta),
             output.render_csv(per_subnet), timings)
