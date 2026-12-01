@@ -45,6 +45,7 @@ class SimResult:
     yield_factor: dict   # day -> alpha growth factor of a nominator's stake (1.0 = no yield)
     tao_locked: dict     # day -> TAO left in each pool if all holders sold
     chain_buy_tao: np.ndarray   # TAO spent on chain buys over the horizon
+    alpha_bought: np.ndarray    # alpha those chain buys took out of the pool
     root_alpha: np.ndarray      # alpha paid to root over the horizon
 
 
@@ -67,6 +68,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     growth = np.ones((k_s, sn.n))
     theta = np.full((k_s, 1), sn.gate_bar)
     chain_buy = np.zeros((k_s, sn.n))
+    alpha_bought = np.zeros((k_s, sn.n))
     root_paid = np.zeros((k_s, sn.n))
 
     emit = sn.emit
@@ -78,7 +80,8 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     since_start = (sn.block - (sn.first_emission - 1)).astype(float)
     tao_iss = sn.tao_issuance
 
-    results = [SimResult({}, {}, {}, chain_buy[i], root_paid[i]) for i in range(k_s)]
+    results = [SimResult({}, {}, {}, chain_buy[i], alpha_bought[i], root_paid[i])
+               for i in range(k_s)]
     _record(results, 0, x, y, w, held - prot, growth)
     block, done = sn.block, 0
     while done < n_blocks:
@@ -104,6 +107,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         x, y = x - bought, y + excess
         prot, out, held = prot + bought, out + bought, held + bought
         chain_buy += excess
+        alpha_bought += bought
         x, y, w, tres, ares = _inject(x, y, w, tres + tao_in, ares + alpha_in)
 
         # -- 3. alpha emission split (run_coinbase.rs::emit_to_subnets)
