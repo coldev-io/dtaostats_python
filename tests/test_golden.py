@@ -1,0 +1,113 @@
+"""Offline end-to-end tests on a storage snapshot of block 9630140 (no network).
+
+* the state read reproduces what the chain itself computed in that block
+  (emission shares through the gate, root proportion, injection terms);
+* state-only metrics equal dtaostats.io's output for the same block;
+* the full output (incl. the simulation) matches the stored golden file.
+
+Regenerate the golden file after an intended change with
+``python -m tests.test_golden --regenerate``.
+"""
+import asyncio
+import gzip
+import json
+import math
+import os
+import sys
+import unittest
+
+import numpy as np
+
+from dtaostats import chain as C
+from dtaostats import metrics, model, output
+from dtaostats.storage import SnapshotSource, fetch_state, load_snapshot
+
+HERE = os.path.join(os.path.dirname(__file__), "fixtures")
+SNAPSHOT = os.path.join(HERE, "snapshot_9630140.json.gz")
+REFERENCE = os.path.join(HERE, "dtaostats_io_9630140.json")
+GOLDEN = os.path.join(HERE, "golden_9630140.json.gz")
+
+
+def load():
+    meta, raw = load_snapshot(SNAPSHOT)
+    st = asyncio.run(fetch_state(SnapshotSource(raw), meta["block"], meta["hash"], meta["spec"]))
+    sn = model.build(st)
+    return st, sn, metrics.compute(sn)
+
+
+class GoldenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.st, cls.sn, (cls.out, cls.summary) = load()
+
+    def test_emission_shares_match_chain(self):
+        sn = self.sn
+        shares, _ = C.subnet_emission_shares(
+            np.where(sn.emit, sn.moving_price, 0.0), np.where(sn.emit, sn.miner_burned, 1.0),
+            sn.emit & sn.emission_enabled, sn.gate_bar, sn.gate_exponent)
+        ours = C.block_emission_for_issuance(sn.tao_issuance) * shares
+        chain = sn.tao_in_emission + sn.excess_tao      # what run_coinbase stored this block
+        np.testing.assert_allclose(ours, chain, atol=1e-6)
+
+    def test_root_prop_and_terms_match_chain(self):
+        sn = self.sn
+        rp = C.root_proportion(sn.root_tao, sn.tao_weight, sn.issuance)
+        np.testing.assert_allclose(rp, sn.root_prop, rtol=1e-7)
+        _, alpha_in, excess = C.subnet_terms(
+            sn.tao_in_emission + sn.excess_tao, C.balancer_price(sn.x, sn.y, sn.w),
+            C.block_emission_for_issuance(sn.issuance), sn.root_prop)
+        np.testing.assert_allclose(alpha_in, sn.alpha_in_emission, atol=1e-6)
+        np.testing.assert_allclose(excess, sn.excess_tao, atol=1e-6)
+
+    def test_state_metrics_equal_dtaostats_io(self):
+        with open(REFERENCE) as f:
+            ref = json.load(f)
+        self.assertEqual(ref["block"], self.sn.block)
+        self.assertEqual({f"sn{n}" for n in self.out}, {k for k in ref if k.startswith("sn")})
+        for n, m in self.out.items():
+            r = ref[f"sn{n}"]
+            for key in ("price", "trading_price", "tao_in", "alpha_in", "liq_price"):
+                self.assertAlmostEqual(m[key] / r[key], 1.0, places=12, msg=f"sn{n} {key}")
+            if not m["dereg_unfavorable"]:
+                self.assertAlmostEqual(m["tao_dereg_excess"], r["tao_dereg_excess"], delta=0.05,
+                                       msg=f"sn{n}")
+
+    def test_output_matches_golden(self):
+        with gzip.open(GOLDEN, "rt") as f:
+            golden = json.load(f)
+        self.assertEqual(golden["block"], self.sn.block)
+        for n, m in self.out.items():
+            for key, want in golden[f"sn{n}"].items():
+                got = m[key]
+                if isinstance(want, float) and isinstance(got, float):
+                    self.assertTrue(math.isclose(got, want, rel_tol=1e-6, abs_tol=1e-9),
+                                    f"sn{n} {key}: {got} != {want}")
+                else:
+                    self.assertEqual(got, want, f"sn{n} {key}")
+        for key, want in golden["summary"].items():
+            self.assertTrue(math.isclose(self.summary[key], want, rel_tol=1e-6), key)
+
+    def test_renders(self):
+        doc = json.loads(output.render_json(self.sn.block, self.st.timestamp, self.out,
+                                            self.summary, {}))
+        self.assertEqual(doc["block"], 9630140)
+        self.assertAlmostEqual(doc["time"], self.st.timestamp)
+        rows = output.render_csv(self.out).splitlines()
+        self.assertEqual(len(rows), 1 + len(self.out))
+        self.assertTrue(rows[0].startswith("sn,registered_at,price,low_price,"))
+
+
+def regenerate():
+    st, sn, (out, summary) = load()
+    doc = {"block": sn.block, "summary": summary}
+    doc.update({f"sn{n}": m for n, m in out.items()})
+    with gzip.open(GOLDEN, "wt") as f:
+        json.dump(doc, f, sort_keys=True, separators=(",", ":"))
+    print(f"wrote {GOLDEN}")
+
+
+if __name__ == "__main__":
+    if "--regenerate" in sys.argv:
+        regenerate()
+    else:
+        unittest.main()
