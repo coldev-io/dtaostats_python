@@ -265,9 +265,13 @@ the exact rows automatically). 128 subnets on both sides.
 1. **Root selling assumption.** Should the headline drop/yield columns
    assume all basket dividends are claimed and sold (current, like the old
    page), none, or a measured claim rate? Both bounds are in the output.
-2. **AlphaBurned counter.** `AlphaAssets.AlphaBurned` is ~2,400 α higher
-   than alpha_out - held - pending on almost every subnet. We report the
-   conservation value as `alpha_burned` and the counter separately.
+2. **AlphaBurned counter.** `AlphaAssets.AlphaBurned` equals our
+   alpha_out - held (with pending) to < 0.01 α on every subnet registered
+   after block 9.0M, which confirms the held/pending accounting. On subnets
+   registered before 8.4M the counter is 1.4k-5.9k α higher; those counters
+   start from a reconstructed history (`migrate_backfill_historical_alpha_burned`,
+   at block 8,283,784). We report the conservation value as `alpha_burned`
+   and the counter as `alpha_burned_counter`; which one should be shown?
 3. **Takeover columns.** What exactly are `TH`, `X1`, `X2`, `phi`, `adebt`,
    `gain*` in the old CSV? With a definition they can be added.
 4. **Yield denominator.** We divide by the stake of hotkeys that earned
