@@ -1,0 +1,164 @@
+"""Command line: one-shot generation at a block, or a daemon that follows the chain."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import signal
+import time
+
+from . import __version__, metrics, model, output
+from .rpc import RpcClient, RpcError
+from .storage import LiveSource, SnapshotSource, fetch_state, load_snapshot, save_snapshot
+from .util import Timer
+
+log = logging.getLogger("dtaostats")
+
+DEFAULT_URL = "wss://entrypoint-finney.opentensor.ai:443"
+DEFAULT_ARCHIVE_URL = "wss://archive.chain.opentensor.ai:443"
+TESTED_SPEC_VERSION = 497   # subtensor v497; storage layout and logic mirrored from this tag
+
+
+def parse_args(argv=None):
+    env = os.environ.get
+    p = argparse.ArgumentParser(prog="dtaostats", description=__doc__)
+    p.add_argument("--url", default=env("DTAOSTATS_URL", DEFAULT_URL),
+                   help="subtensor websocket endpoint (env DTAOSTATS_URL)")
+    p.add_argument("--archive-url", default=env("DTAOSTATS_ARCHIVE_URL", DEFAULT_ARCHIVE_URL),
+                   help="endpoint used when --url has pruned the requested block's state")
+    p.add_argument("--block", type=int, help="block number (default: latest finalized)")
+    p.add_argument("--out-dir", default=env("DTAOSTATS_OUT_DIR", "."),
+                   help="where dtaostats.json / dtaostats.csv are written (env DTAOSTATS_OUT_DIR)")
+    p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "20")),
+                   help="simulation step in blocks (default 20)")
+    p.add_argument("--days", type=int, default=28, help="simulation horizon in days (default 28)")
+    p.add_argument("--loop", action="store_true", default=env("DTAOSTATS_LOOP") == "1",
+                   help="keep running, regenerating every --every blocks (env DTAOSTATS_LOOP=1)")
+    p.add_argument("--every", type=int, default=int(env("DTAOSTATS_EVERY", "5")),
+                   help="blocks between regenerations in --loop mode (default 5 = 1 min)")
+    p.add_argument("--save-snapshot", metavar="FILE",
+                   help="also save the raw storage that was read (gzip JSON) for offline replays")
+    p.add_argument("--from-snapshot", metavar="FILE", help="run offline from a saved snapshot")
+    p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    p.add_argument("-q", "--quiet", action="store_true", help="warnings only")
+    return p.parse_args(argv)
+
+
+async def resolve_block(rpc: RpcClient, number: int | None) -> tuple[int, str]:
+    if number is None:
+        block_hash = await rpc.call("chain_getFinalizedHead")
+        header = await rpc.call("chain_getHeader", [block_hash])
+        return int(header["number"], 16), block_hash
+    block_hash = await rpc.call("chain_getBlockHash", [number])
+    if block_hash is None:
+        raise RpcError(f"block {number} not found")
+    return number, block_hash
+
+
+async def generate(source, block: int, block_hash: str, spec: int, args) -> tuple[str, str, dict]:
+    with Timer("chain state read", log) as t_read:
+        st = await fetch_state(source, block, block_hash, spec)
+    with Timer("metrics + simulation", log) as t_calc:
+        sn = model.build(st)
+        per_subnet, summary = metrics.compute(sn, step=args.step, days=args.days)
+    meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
+            "spec_version": spec, "simulation_step_blocks": args.step,
+            "simulation_days": args.days}
+    timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
+    return (output.render_json(block, st.timestamp, per_subnet, summary, meta),
+            output.render_csv(per_subnet), timings)
+
+
+async def run_live(rpc: RpcClient, args, number: int | None):
+    calls0, bytes0 = rpc.calls, rpc.bytes_in
+    t0 = time.perf_counter()
+    block, block_hash = await resolve_block(rpc, number)
+    spec = (await rpc.call("state_getRuntimeVersion", [block_hash]))["specVersion"]
+    if spec != TESTED_SPEC_VERSION:
+        log.warning("runtime spec %d differs from the tested %d: check storage/logic changes",
+                    spec, TESTED_SPEC_VERSION)
+    source = LiveSource(rpc, block_hash)
+    js, cs, timings = await generate(source, block, block_hash, spec, args)
+    write_outputs(args, js, cs)
+    if args.save_snapshot:
+        save_snapshot(args.save_snapshot, {"block": block, "hash": block_hash, "spec": spec},
+                      source.raw)
+        log.info("snapshot saved to %s (%d storage entries)", args.save_snapshot, len(source.raw))
+    log.info("block %d done in %.2fs: %d RPC calls, %.2f MB (read %.2fs, compute %.2fs)",
+             block, time.perf_counter() - t0, rpc.calls - calls0,
+             (rpc.bytes_in - bytes0) / 1e6, timings["read_s"], timings["compute_s"])
+    return block
+
+
+def write_outputs(args, js: str, cs: str):
+    output.write_atomic(os.path.join(args.out_dir, "dtaostats.json"), js)
+    output.write_atomic(os.path.join(args.out_dir, "dtaostats.csv"), cs)
+
+
+def _state_pruned(err: Exception) -> bool:
+    msg = str(err).lower()
+    return any(s in msg for s in ("discarded", "unknown block", "not found", "pruned"))
+
+
+async def one_shot(args):
+    try:
+        async with RpcClient(args.url) as rpc:
+            await run_live(rpc, args, args.block)
+            log.debug(rpc.stats())
+    except RpcError as e:
+        if args.block is None or not _state_pruned(e) or args.url == args.archive_url:
+            raise
+        log.warning("%s has no state for block %d (%s); retrying on %s",
+                    args.url, args.block, e, args.archive_url)
+        async with RpcClient(args.archive_url) as rpc:
+            await run_live(rpc, args, args.block)
+
+
+async def daemon(args):
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+    last = None
+    while not stop.is_set():
+        try:
+            async with RpcClient(args.url) as rpc:
+                while not stop.is_set():
+                    head, _ = await resolve_block(rpc, None)
+                    if last is None or head >= last + args.every:
+                        last = await run_live(rpc, args, None)
+                        continue
+                    wait = (last + args.every - head) * 12.0
+                    try:
+                        await asyncio.wait_for(stop.wait(), timeout=wait)
+                    except asyncio.TimeoutError:
+                        pass
+        except (RpcError, OSError) as e:
+            log.error("run failed: %s; retrying in 30s", e)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=30)
+            except asyncio.TimeoutError:
+                pass
+    log.info("stopped")
+
+
+async def offline(args):
+    meta, raw = load_snapshot(args.from_snapshot)
+    js, cs, _ = await generate(SnapshotSource(raw), meta["block"], meta["hash"], meta["spec"], args)
+    write_outputs(args, js, cs)
+    log.info("block %d generated offline from %s", meta["block"], args.from_snapshot)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING if args.quiet
+                        else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+    if args.from_snapshot:
+        asyncio.run(offline(args))
+    elif args.loop:
+        asyncio.run(daemon(args))
+    else:
+        asyncio.run(one_shot(args))
