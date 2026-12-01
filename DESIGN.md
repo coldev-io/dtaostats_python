@@ -248,7 +248,7 @@ the exact rows automatically). 128 subnets on both sides.
 | `liq_price` | exact (≤ 4e-15 relative), 128/128 | |
 | `tao_dereg_excess` | equal (≤ 0.01 τ) on all 104 subnets with the old dissolution rule; 0 = 0 on 19 of the 24 others | for subnets with the alpha_in-diluted dissolution we report 0: buying then always lowers the payout per alpha. The original shows small positive values on 5 of them (sn7, 40, 86, 103, 130) |
 | `alpha_protocol` | exact | |
-| `alpha_out` | exact on 63 subnets | the original adds a fixed per-netuid offset (+17,473 α on netuids 1-64, +4,950 on 65, +2,003 on 66). The chain already applied that RAO-launch correction itself (`migrate_fix_rao_alpha_out_accounting`, `HasMigrationRun` = true), only to the subnet generations it was meant for. The offset is counted twice, also on re-registered netuids (e.g. sn7, sn36: +17,473 α "burned" on a 2-week-old subnet) |
+| `alpha_out` | exact on 63 subnets | the original adds a fixed per-netuid offset (+17,473 α on netuids 1-64, +4,950 on 65, +2,003 on 66). The chain already applied that RAO-launch correction itself (`migrate_fix_rao_alpha_out_accounting`, `HasMigrationRun` = true), only to the subnet generations it was meant for. The offset is counted twice, also on the 13 netuids whose current subnet was registered later (e.g. sn7, 9 days old: 17,473 extra α "burned") |
 | `alpha_burned` | median 1.3 % | follows from `alpha_out`, plus the pending alpha we count as held |
 | `root_prop` | exact on 45, median 5e-4 | the original computes it from its offset alpha_out; ours is the chain's `RootProp` (recomputed to 2e-9) |
 | `alpha_held`, `alpha_ratio` | median 8e-5 | pending alpha (up to one epoch of emission; 4.6 % on the 2-day-old sn78) |
