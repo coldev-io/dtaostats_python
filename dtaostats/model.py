@@ -45,7 +45,10 @@ class Subnets:
     excess_tao: np.ndarray        # SubnetExcessTao: chain buy of the last block
     root_sell_tao: np.ndarray     # SubnetRootSellTao: root claims sold in the last block
     locked: np.ndarray            # SubnetLocked (registration lock)
+    immune: np.ndarray            # bool: inside NetworkImmunityPeriod, cannot be deregistered
+    dereg_rank: np.ndarray        # position in the chain's dereg order (1 = next), 0 if immune
     owner: list = field(default_factory=list)
+    dereg_next: int | None = None  # netuid the chain would deregister next (may be unstarted)
     # globals
     root_tao: float = 0.0
     tao_weight: float = 0.0
@@ -73,6 +76,24 @@ class Subnets:
         return int(np.nonzero(self.netuid == netuid)[0][0])
 
 
+def dereg_order(st: ChainState) -> list[int]:
+    """coinbase/root.rs::get_network_to_prune, extended to a full order.
+
+    Candidates are all added non-root subnets (started or not) past their
+    immunity at the next block; lowest moving price first (get_moving_alpha_price:
+    1.0 for stable-mechanism subnets, U64F64 so negatives count as 0), ties go
+    to the earliest registration.
+    """
+    period = st.globals["NetworkImmunityPeriod"]
+    cands = []
+    for n, s in st.subnets.items():
+        if n == 0 or st.block + 1 < s["NetworkRegisteredAt"] + period:
+            continue
+        price = 1.0 if s["SubnetMechanism"] == 0 else max(s["SubnetMovingPrice"], 0.0)
+        cands.append((price, s["NetworkRegisteredAt"], n))
+    return [n for _, _, n in sorted(cands)]
+
+
 def build(st: ChainState) -> Subnets:
     nets = sorted(n for n, s in st.subnets.items()
                   if n != 0 and s["FirstEmissionBlockNumber"] is not None)
@@ -90,6 +111,8 @@ def build(st: ChainState) -> Subnets:
     split = np.array([(list(S[n]["SubnetEmissionWeights"]) + [0] * 5)[:5] for n in nets]) / U64MAX
     staked = col("TotalAlphaStaked", RAO)
     div_stake = np.array([st.dividend_stake.get(n, 0) for n in nets]) / RAO
+    order = dereg_order(st)
+    rank = {n: i + 1 for i, n in enumerate(order)}
     return Subnets(
         block=st.block,
         netuid=np.array(nets),
@@ -112,7 +135,10 @@ def build(st: ChainState) -> Subnets:
         tao_in_emission=col("SubnetTaoInEmission", RAO), alpha_in_emission=col("SubnetAlphaInEmission", RAO),
         excess_tao=col("SubnetExcessTao", RAO), root_sell_tao=col("SubnetRootSellTao", RAO),
         locked=col("SubnetLocked", RAO),
+        immune=np.array([n not in rank for n in nets]),
+        dereg_rank=np.array([rank.get(n, 0) for n in nets]),
         owner=[S[n]["SubnetOwner"] for n in nets],
+        dereg_next=order[0] if order else None,
         root_tao=S[0]["SubnetTAO"] / RAO,
         tao_weight=g["TaoWeight"] / U64MAX,
         tao_issuance=g["TotalIssuance"] / RAO,
