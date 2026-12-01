@@ -1,0 +1,201 @@
+"""Per-subnet metrics from the state at a block plus the no-trading simulation.
+
+Formulas and the subtensor code paths they mirror are documented in DESIGN.md
+(section "Metrics"); comments here only point at the non-obvious bits.
+"""
+from __future__ import annotations
+
+import logging
+import math
+
+import numpy as np
+
+from . import chain as C
+from . import simulate
+from .model import Subnets
+from .scale import ss58
+from .util import Timer
+
+log = logging.getLogger(__name__)
+DAYS_PER_YEAR = 365.25
+
+
+def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict]:
+    """Returns ({netuid: metrics}, summary)."""
+    x, y, w = sn.x, sn.y, sn.w
+    price = np.where(x > 0, y / np.where(x > 0, x, 1), 0.0)       # legacy "price": TAO_in / alpha_in
+    spot = C.balancer_price(x, y, w)                               # what swaps actually start at
+    held = sn.staked + sn.protocol + sn.pending
+    burned = np.maximum(sn.alpha_out - held, 0.0)
+    sellable = held - sn.protocol            # protocol-owned (chain-bought) alpha is never sold
+    tao_locked = C.tao_left_after_selling(x, y, w, sellable)
+    low_price = C.balancer_price(x + sellable, tao_locked, w)
+    _, _, eq_price = C.equilibrium(x, y, w, held)
+
+    # Dissolution (staking/remove_stake.rs::destroy_alpha_in_out_stakes*): the pool's TAO
+    # is paid pro rata over staked alpha + protocol alpha, and - for subnets registered
+    # after TaoInRefundDeploymentBlock - also over the pool's own alpha_in.
+    unfavorable = sn.registered_at > sn.tao_in_refund_block
+    dereg_base = sn.staked + sn.protocol + np.where(unfavorable, x, 0.0)
+    liq_price = np.where(dereg_base > 0, y / np.maximum(dereg_base, 1e-12), 0.0)
+    dereg_excess = _dereg_excess(x, y, w, sn.staked + sn.protocol, unfavorable)
+
+    # Emission at this block (run_coinbase.rs::emit_to_subnets)
+    issuance = sn.issuance
+    alpha_emission = np.where(sn.emit, C.block_emission_for_issuance(issuance), 0.0)
+    root_prop = np.where(sn.root_prop > 0, sn.root_prop,
+                         C.root_proportion(sn.root_tao, sn.tao_weight, issuance))
+    burn, recycle, owner, validator, miner = sn.split.T
+    root_share = C.root_emission_share(validator, root_prop)
+    val_alpha = alpha_emission * (validator - root_share)
+    tao_emission = sn.tao_in_emission + sn.excess_tao
+    burn_frac = burn + recycle + miner * sn.miner_burned
+
+    with Timer("simulation (3 scenarios)", log):
+        # Column semantics of the original: price drop "due to root selling", est. yield
+        # "including miner sell pressure". Root dividends now sit in beta baskets and are
+        # only sold when claimed, so the root-selling scenario assumes every epoch's root
+        # dividend is claimed and sold; the "no_root_sell" variant keeps it in the baskets.
+        base, miners, hold = simulate.run(sn, (
+            simulate.Scenario(root_sell=True),
+            simulate.Scenario(root_sell=True, miner_sell=True),
+            simulate.Scenario(root_sell=False)), days=days, step=step)
+
+    def drop(res, d):
+        d = 1.0 - res.price[d] / np.where(spot > 0, spot, np.nan)
+        return np.where(np.abs(d) < 1e-9, 0.0, d)   # drop float noise of unchanged pools
+
+    yields = {d: base.yield_factor[d] - 1.0 for d in simulate.CHECKPOINT_DAYS}
+    net4w = (1 + yields[28]) * (1 - drop(base, 28)) - 1
+    est4w = miners.yield_factor[28] * (1 - drop(miners, 28)) - 1
+    net4w_hold = hold.yield_factor[28] * (1 - drop(hold, 28)) - 1
+
+    block = sn.block
+    immune_left = (sn.registered_at + sn.immunity_period - block) / C.BLOCKS_PER_DAY
+    age_days = (block - sn.registered_at) / C.BLOCKS_PER_DAY
+    prune_order = _prune_order(sn, immune_left)
+    eligible = np.maximum(sn.alpha_out - sn.protocol - sn.burned_counter, 0.0)
+    takeover_alpha = C.OWNER_TAKEOVER_SHARE * eligible
+    takeover_tao = _tao_to_buy(x, y, w, takeover_alpha)
+
+    out = {}
+    for i, netuid in enumerate(sn.netuid):
+        pct = lambda v: _num(100.0 * v[i])
+        out[int(netuid)] = {
+            # --- keys of the original dtaostats.json (same names and units) ---
+            "price": _num(price[i]),
+            "trading_price": _num(spot[i]),
+            "low_price": _num(low_price[i]),
+            "tao_in": _num(y[i]),
+            "alpha_in": _num(x[i]),
+            "alpha_out": _num(sn.alpha_out[i]),
+            "alpha_held": _num(held[i]),
+            "alpha_burned": _num(burned[i]),
+            "alpha_ratio": _num(x[i] / held[i]) if held[i] > 0 else None,
+            "tao_locked": _num(tao_locked[i]),
+            "tao_dereg_excess": _num(dereg_excess[i]),
+            "liq_price": _num(liq_price[i]),
+            "root_prop": _num(root_prop[i]),
+            "yield_4wpct": _num(100.0 * est4w[i]),
+            "burnpct": _num(burn_frac[i]),
+            # --- additions ---
+            "registered_at": int(sn.registered_at[i]),
+            "moving_price": _num(sn.moving_price[i]),
+            "eq_price": _num(eq_price[i]),
+            "balancer_weight_tao": _num(w[i]),
+            "alpha_protocol": _num(sn.protocol[i]),
+            "alpha_staked": _num(sn.staked[i]),
+            "alpha_pending": _num(sn.pending[i]),
+            "alpha_burned_counter": _num(sn.burned_counter[i]),
+            "tao_emission": _num(tao_emission[i]),
+            "tao_in_emission": _num(sn.tao_in_emission[i]),
+            "alpha_in_emission": _num(sn.alpha_in_emission[i]),
+            "chain_buy_tao": _num(sn.excess_tao[i]),
+            "alpha_emission": _num(alpha_emission[i]),
+            "emission_split": {k: _num(v) for k, v in zip(
+                ("burn", "recycle", "owner", "validator", "miner"), sn.split[i])},
+            "gamma_shares": {str(t): _num(f) for t, f in sn.gamma[i]},
+            "root_share": _num(root_share[i]),
+            "miner_burn": pct(sn.miner_burned),
+            "dividend_stake": _num(sn.dividend_stake[i]),
+            "yield_per_day": pct(yields[1]),
+            "yield_per_week": pct(yields[7]),
+            "yield_per_4week": pct(yields[28]),
+            "yield_per_year": _num(100.0 * val_alpha[i] * C.BLOCKS_PER_DAY * DAYS_PER_YEAR
+                                   / sn.dividend_stake[i]) if sn.dividend_stake[i] > 0 else None,
+            "price_drop_one_day": pct(drop(base, 1)),
+            "price_drop_one_week": pct(drop(base, 7)),
+            "price_drop_four_weeks": pct(drop(base, 28)),
+            "net_yield_per_4week": pct(net4w),
+            "est_yield_per_4week": pct(est4w),
+            "price_drop_four_weeks_no_root_sell": pct(drop(hold, 28)),
+            "net_yield_per_4week_no_root_sell": pct(net4w_hold),
+            "emitting": bool(sn.emit[i]),
+            "immune_days_left": _num(max(immune_left[i], 0.0)),
+            "prune_rank": prune_order.get(i),
+            "dereg_unfavorable": bool(unfavorable[i]),
+            "owner_lock_refund": bool(sn.registered_at[i] < sn.registration_start_block),
+            "age_days": _num(age_days[i]),
+            "takeover_possible": bool(block - sn.registered_at[i] >= C.ONE_YEAR_BLOCKS),
+            "takeover_alpha": _num(takeover_alpha[i]),
+            "takeover_tao": _num(takeover_tao[i]),
+            "owner": ss58(sn.owner[i]),
+        }
+
+    locked_now, locked_day = tao_locked.sum(), base.tao_locked[1].sum()
+    alpha_value = lambda a: float((a * spot).sum())
+    summary = {
+        "subnets": int(sn.n),
+        "tao_in_pools": _num(y.sum()),
+        "tao_locked": _num(locked_now),
+        "tao_locked_pct": _num(100.0 * locked_now / y.sum()),
+        "emission_per_block": _num(C.block_emission_for_issuance(sn.tao_issuance)),
+        "tao_in_emission_per_block": _num(sn.tao_in_emission.sum()),
+        "chain_buy_per_block": _num(sn.excess_tao.sum()),
+        "root_dividends_tao_per_block": _num(alpha_value(alpha_emission * root_share)),
+        "root_sell_tao_last_block": _num(sn.root_sell_tao.sum()),
+        "burned_tao_per_block": _num(alpha_value(alpha_emission * burn_frac)),
+        "locked_increase_per_block": _num((locked_day - locked_now) / C.BLOCKS_PER_DAY),
+        "emission_gate_bar": _num(sn.gate_bar),
+        "root_tao": _num(sn.root_tao),
+        "tao_weight": _num(sn.tao_weight),
+    }
+    return out, summary
+
+
+def _num(v):
+    """JSON-safe float (None for NaN/inf)."""
+    if v is None:
+        return None
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
+def _dereg_excess(x, y, w, dereg_held, unfavorable):
+    """Profit of buying alpha until spot = liquidation price, then having the subnet dissolved.
+
+    Buying dx = x - x_eq costs y_eq - y and is worth dx * y_eq / held_eq at dissolution
+    (held_eq = held + dx). That nets y - eq_price*held for a balancer pool with the
+    equilibrium of chain.equilibrium. Zero when the pool already trades above the
+    liquidation price, and always zero for subnets whose dissolution also counts
+    alpha_in (buying then only dilutes the TAO per alpha).
+    """
+    x_eq, y_eq, p_eq = C.equilibrium(x, y, w, dereg_held)
+    dx = x - x_eq
+    gain = dx * y_eq / np.maximum(dereg_held + dx, 1e-12) - (y_eq - y)
+    return np.where((dx > 0) & ~unfavorable, np.maximum(gain, 0.0), 0.0)
+
+
+def _tao_to_buy(x, y, w, dx):
+    """TAO needed to buy `dx` alpha out of the pool (inverse of alpha_out_for_tao), inf if dx >= x."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(dx < x, x / np.maximum(x - dx, 1e-12), np.inf)
+        return y * (ratio ** ((1.0 - w) / w) - 1.0)
+
+
+def _prune_order(sn: Subnets, immune_left) -> dict:
+    """coinbase/root.rs::get_network_to_prune: lowest moving price among non-immune subnets
+    goes first (ties: earliest registration). Returns {index: rank starting at 1}."""
+    cands = [i for i in range(sn.n) if immune_left[i] <= 0]
+    cands.sort(key=lambda i: (sn.moving_price[i], sn.registered_at[i]))
+    return {i: r + 1 for r, i in enumerate(cands)}
