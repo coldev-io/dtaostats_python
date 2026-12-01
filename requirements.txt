@@ -1,0 +1,3 @@
+# Runtime dependencies (see DESIGN.md, "Dependencies")
+websockets>=12,<17
+numpy>=1.24
