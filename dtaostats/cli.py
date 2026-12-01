@@ -42,7 +42,12 @@ def parse_args(argv=None):
     p.add_argument("--from-snapshot", metavar="FILE", help="run offline from a saved snapshot")
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     p.add_argument("-q", "--quiet", action="store_true", help="warnings only")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.days < 28:
+        p.error("--days must be at least 28 (the 4-week columns need it)")
+    if args.step < 1 or args.every < 1:
+        p.error("--step and --every must be positive")
+    return args
 
 
 async def resolve_block(rpc: RpcClient, number: int | None) -> tuple[int, str]:
@@ -136,6 +141,9 @@ async def daemon(args):
                         pass
         except (RpcError, OSError) as e:
             log.error("run failed: %s; retrying in 30s", e)
+        except Exception:  # keep serving the last good files; a bug must not stop the loop
+            log.exception("unexpected error; retrying in 30s")
+        if not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), timeout=30)
             except asyncio.TimeoutError:
