@@ -1,0 +1,68 @@
+# dtaostats backend on the official Python image (no image build needed).
+#
+#   docker compose up -d                  -> ./out/dtaostats.{json,csv}, refreshed every 5 blocks
+#   docker compose --profile web up -d    -> also serve ./out on http://localhost:8081
+#   docker compose run --rm test          -> offline test suite
+#
+# Settings come from the environment or a .env file (see README.md).
+
+x-python: &python
+  image: python:3.12-slim
+  working_dir: /app
+  environment: &env
+    PYTHONPATH: /deps
+    PYTHONUNBUFFERED: "1"
+    PYTHONDONTWRITEBYTECODE: "1"
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  volumes:
+    - .:/app:ro
+    - deps:/deps          # the two pip dependencies, installed once on first start
+
+services:
+  backend:
+    <<: *python
+    restart: unless-stopped
+    environment:
+      <<: *env
+      DTAOSTATS_URL: ${DTAOSTATS_URL:-wss://entrypoint-finney.opentensor.ai:443}
+      DTAOSTATS_EVERY: ${DTAOSTATS_EVERY:-5}
+      DTAOSTATS_STEP: ${DTAOSTATS_STEP:-20}
+      DTAOSTATS_OUT_DIR: /out
+      DTAOSTATS_LOOP: "1"
+    volumes:
+      - .:/app:ro
+      - deps:/deps
+      - ${DTAOSTATS_OUT:-./out}:/out
+    command: >-
+      sh -c 'python -c "import websockets, numpy" 2>/dev/null
+      || pip install -q --no-cache-dir --target /deps -r requirements.txt;
+      exec python -m dtaostats'
+    healthcheck:
+      # healthy while dtaostats.json is younger than 5 minutes
+      test: ["CMD", "python", "-c",
+             "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/out/dtaostats.json')>300)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+  web:
+    image: nginx:stable-alpine
+    profiles: ["web"]
+    restart: unless-stopped
+    ports:
+      - "${DTAOSTATS_PORT:-8081}:80"
+    volumes:
+      - ${DTAOSTATS_OUT:-./out}:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+  test:
+    <<: *python
+    profiles: ["test"]
+    command: >-
+      sh -c 'python -c "import websockets, numpy" 2>/dev/null
+      || pip install -q --no-cache-dir --target /deps -r requirements.txt;
+      exec python -m unittest discover -s tests -t .'
+
+volumes:
+  deps:
