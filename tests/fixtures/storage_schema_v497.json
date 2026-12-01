@@ -36,6 +36,13 @@
    "hashers": [],
    "modifier": "Default"
   },
+  "SubtensorModule.Delegates": {
+   "default": "0x142e",
+   "hashers": [
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
   "SubtensorModule.EMAPriceHalvingBlocks": {
    "default": "0x8013030000000000",
    "hashers": [

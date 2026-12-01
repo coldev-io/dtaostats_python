@@ -16,6 +16,7 @@ BLOCKS_PER_DAY = 7200
 EMISSION_BAR_UPDATE_INTERVAL = 360       # subnet_emissions.rs
 DEFAULT_OWNER_SHARE = 11_796 / 65_535    # runtime: SubtensorInitialSubnetOwnerCut
 DEFAULT_VALIDATOR_SHARE = (1.0 - DEFAULT_OWNER_SHARE) / 2   # emission_weights.rs
+DEFAULT_DELEGATE_TAKE = 11_796 / 65_535  # runtime: SubtensorInitialDefaultTake
 MIN_BALANCER_WEIGHT = 0.01               # swap/balancer.rs MIN_WEIGHT
 ONE_YEAR_BLOCKS = 7200 * 365 + 1800      # staking/lock.rs ONE_YEAR
 OWNER_TAKEOVER_SHARE = 0.18              # lock.rs change_subnet_owner_if_needed

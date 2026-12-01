@@ -118,11 +118,13 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict, di
             "root_share": _num(root_share[i]),
             "miner_burn": pct(sn.miner_burned),
             "dividend_stake": _num(sn.dividend_stake[i]),
+            "validator_take": _num(sn.validator_take[i]),
             "yield_per_day": pct(yields[1]),
             "yield_per_week": pct(yields[7]),
             "yield_per_4week": pct(yields[28]),
-            "yield_per_year": _num(100.0 * val_alpha[i] * C.BLOCKS_PER_DAY * DAYS_PER_YEAR
-                                   / sn.dividend_stake[i]) if sn.dividend_stake[i] > 0 else None,
+            "yield_per_year": _num(100.0 * val_alpha[i] * (1.0 - sn.validator_take[i])
+                                   * C.BLOCKS_PER_DAY * DAYS_PER_YEAR / sn.dividend_stake[i])
+            if sn.dividend_stake[i] > 0 else None,
             "price_drop_one_day": pct(drop(base, 1)),
             "price_drop_one_week": pct(drop(base, 7)),
             "price_drop_four_weeks": pct(drop(base, 28)),

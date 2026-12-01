@@ -42,7 +42,7 @@ class Scenario:
 @dataclass
 class SimResult:
     price: dict          # day -> spot price per subnet
-    yield_factor: dict   # day -> alpha growth factor of a dividend-earning stake (1.0 = no yield)
+    yield_factor: dict   # day -> alpha growth factor of a nominator's stake (1.0 = no yield)
     tao_locked: dict     # day -> TAO left in each pool if all holders sold
     chain_buy_tao: np.ndarray   # TAO spent on chain buys over the horizon
     root_alpha: np.ndarray      # alpha paid to root over the horizon
@@ -114,7 +114,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         held = np.where(root_sell_flag, held, held - root_alpha)
         root_paid += np.where(root_sell_flag, root_alpha, 0.0)
         val_alpha = alpha_emission * validator - root_alpha
-        growth *= 1.0 + val_alpha / np.maximum(div_stake, 1e-9)
+        growth *= 1.0 + val_alpha * (1.0 - sn.validator_take) / np.maximum(div_stake, 1e-9)
         div_stake = div_stake + val_alpha
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion

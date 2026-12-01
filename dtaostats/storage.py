@@ -126,6 +126,7 @@ DOUBLE_MAPS = {i.name: i for i in [
     Item(SM, "AlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
 ]}
 TOTAL_HOTKEY_ALPHA = Item(SM, "TotalHotkeyAlpha", S.u64, 0, (B2, ID))
+DELEGATES = Item(SM, "Delegates", S.u16, 11_796, (B2,))   # hotkey take, u16::MAX parts
 
 def _split_dmap_key(item: Item, key: bytes) -> tuple:
     """Recover the raw key parts of a double-map key (both hashers are 'concat' style)."""
@@ -224,6 +225,8 @@ class ChainState:
     pending_basket: dict = field(default_factory=dict)    # netuid -> alpha (rao) queued for baskets
     unconverted_gamma: dict = field(default_factory=dict)  # netuid -> alpha (rao)
     dividend_stake: dict = field(default_factory=dict)   # netuid -> alpha staked on dividend earners
+    nominator_divs: dict = field(default_factory=dict)   # netuid -> nominator dividends, last epoch
+    gross_divs: dict = field(default_factory=dict)       # netuid -> the same before validator take
 
 
 def _decode(item: Item, raw: bytes | None):
@@ -274,14 +277,20 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
             elif name == "UnconvertedGammaEmission":
                 st.unconverted_gamma[a] = st.unconverted_gamma.get(a, 0) + v
             elif v > 0:
-                dividend_pairs.append((a, b))
+                dividend_pairs.append((a, b, v))
 
-    # Alpha stake of every hotkey that earned alpha dividends at its subnet's last epoch:
-    # the stake base a nominator's yield is actually shared with.
-    tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk in dividend_pairs]
-    tha = await source.query(tha_keys)
-    for (n, _), k in zip(dividend_pairs, tha_keys):
+    # Alpha stake and take of every hotkey that earned alpha dividends at its subnet's
+    # last epoch: the stake base nominator dividends are shared over, and the validator
+    # take withheld from them (run_coinbase.rs::distribute_dividends_and_incentives).
+    tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk, _ in dividend_pairs]
+    hotkeys = sorted({hk for _, hk, _ in dividend_pairs})
+    take_keys = [DELEGATES.key(hk) for hk in hotkeys]
+    tha, takes = await asyncio.gather(source.query(tha_keys), source.query(take_keys))
+    take = {hk: _decode(DELEGATES, takes[k]) / 65535 for hk, k in zip(hotkeys, take_keys)}
+    for (n, hk, divs), k in zip(dividend_pairs, tha_keys):
         st.dividend_stake[n] = st.dividend_stake.get(n, 0) + _decode(TOTAL_HOTKEY_ALPHA, tha[k])
+        st.nominator_divs[n] = st.nominator_divs.get(n, 0) + divs
+        st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
     log.info("state: %d subnets, %d basket credits, %d dividend earners",
              len(st.subnets), len(dmap_keys[0]), len(dividend_pairs))
     return st

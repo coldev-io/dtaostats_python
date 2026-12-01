@@ -32,6 +32,7 @@ class Subnets:
     pending: np.ndarray           # pending epoch emissions + queued basket credits + unconverted gamma
     burned_counter: np.ndarray    # AlphaAssets::AlphaBurned
     dividend_stake: np.ndarray    # alpha stake of hotkeys that earned dividends last epoch
+    validator_take: np.ndarray    # dividend-weighted validator take of those hotkeys
     moving_price: np.ndarray
     halving_blocks: np.ndarray
     miner_burned: np.ndarray
@@ -111,6 +112,10 @@ def build(st: ChainState) -> Subnets:
     split = np.array([(list(S[n]["SubnetEmissionWeights"]) + [0] * 5)[:5] for n in nets]) / U64MAX
     staked = col("TotalAlphaStaked", RAO)
     div_stake = np.array([st.dividend_stake.get(n, 0) for n in nets]) / RAO
+    gross = np.array([st.gross_divs.get(n, 0.0) for n in nets])
+    nominator = np.array([st.nominator_divs.get(n, 0.0) for n in nets])
+    take = np.where(gross > 0, 1.0 - nominator / np.where(gross > 0, gross, 1.0),
+                    C.DEFAULT_DELEGATE_TAKE)
     order = dereg_order(st)
     rank = {n: i + 1 for i, n in enumerate(order)}
     return Subnets(
@@ -126,6 +131,7 @@ def build(st: ChainState) -> Subnets:
         alpha_out=col("SubnetAlphaOut", RAO), protocol=col("SubnetProtocolAlpha", RAO),
         staked=staked, pending=pending, burned_counter=col("AlphaBurned", RAO),
         dividend_stake=np.where(div_stake > 0, div_stake, staked),
+        validator_take=take,
         moving_price=col("SubnetMovingPrice"), halving_blocks=col("EMAPriceHalvingBlocks"),
         miner_burned=np.minimum(col("MinerBurned"), 1.0), root_prop=col("RootProp"),
         split=split,
