@@ -9,6 +9,7 @@ Regenerate the golden file after an intended change with
 ``python -m tests.test_golden --regenerate``.
 """
 import asyncio
+import csv
 import gzip
 import json
 import math
@@ -25,6 +26,7 @@ from dtaostats.storage import SnapshotSource, fetch_state, load_snapshot
 HERE = os.path.join(os.path.dirname(__file__), "fixtures")
 SNAPSHOT = os.path.join(HERE, "snapshot_9630140.json.gz")
 REFERENCE = os.path.join(HERE, "dtaostats_io_9630140.json")
+REFERENCE_CSV = os.path.join(HERE, "dtaostats_io_9630140.csv")
 GOLDEN = os.path.join(HERE, "golden_9630140.json.gz")
 
 
@@ -71,6 +73,21 @@ class GoldenTest(unittest.TestCase):
             if not m["dereg_unfavorable"]:
                 self.assertAlmostEqual(m["tao_dereg_excess"], r["tao_dereg_excess"], delta=0.05,
                                        msg=f"sn{n}")
+
+    def test_takeover_columns_equal_dtaostats_io(self):
+        # on the original's own pool inputs the formulas reproduce its columns exactly
+        with open(REFERENCE_CSV) as f:
+            ref = list(csv.DictReader(f))
+        col = lambda k: np.array([float(r[k]) for r in ref])
+        got = metrics.takeover_columns(col("alpha_in"), col("tao_in"), col("w2"), 3000.0)
+        for key in ("TH", "TH0f", "X1", "X2", "stakef", "phi", "adebt", "abought"):
+            np.testing.assert_allclose(got[key], col(key), rtol=1e-8, atol=1e-12, err_msg=key)
+        np.testing.assert_array_equal(got["underwater"], [r["underwater"] == "True" for r in ref])
+        # and from our own state they agree where the pool state does (alpha_in exact)
+        for r in ref:
+            m = self.out[int(r["sn"])]
+            self.assertAlmostEqual(m["X1"], float(r["X1"]), places=9)
+            self.assertEqual(m["underwater"], r["underwater"] == "True")
 
     def test_choices(self):
         with self.assertRaises(ValueError):

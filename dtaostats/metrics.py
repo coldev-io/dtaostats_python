@@ -28,6 +28,7 @@ class Choices:
     alpha_held: str = "with-pending"     # or "staked-only": TotalAlphaStaked + protocol
     alpha_burned: str = "conservation"   # or "counter": AlphaAssets.AlphaBurned
     yield_base: str = "dividend-stake"   # or "held": all alpha held, no validator take
+    takeover_tao: float = 3000.0         # TH of the takeover columns
 
     def __post_init__(self):
         if not 0.0 <= self.root_sell <= 1.0:
@@ -103,6 +104,7 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
     eligible = np.maximum(sn.alpha_out - sn.protocol - sn.burned_counter, 0.0)
     takeover_alpha = C.OWNER_TAKEOVER_SHARE * eligible
     takeover_tao = _tao_to_buy(x, y, w, takeover_alpha)
+    th = takeover_columns(x, y, w, choices.takeover_tao)
 
     out = {}
     for i, netuid in enumerate(sn.netuid):
@@ -170,6 +172,8 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
             "takeover_alpha": _num(takeover_alpha[i]),
             "takeover_tao": _num(takeover_tao[i]),
             "owner": ss58(sn.owner[i]),
+            # --- takeover-simulation columns of the original CSV (see takeover_columns) ---
+            **{k: (bool(v[i]) if v.dtype == bool else _num(v[i])) for k, v in th.items()},
         }
 
     locked_now, locked_day = tao_locked.sum(), base.tao_locked[1].sum()
@@ -205,6 +209,31 @@ def _num(v):
         return None
     v = float(v)
     return v if math.isfinite(v) else None
+
+
+def takeover_columns(x, y, w, th: float) -> dict:
+    """The TH ... underwater columns of the original dtaostats.csv for a budget of `th` TAO.
+
+    Reverse-engineered from the original's output (DESIGN.md, "Takeover columns"):
+    t = TH/tao_in is split into phi = min(5 %, t) and stakef = t - phi; with
+    a = (1 - phi)^(1/w), the inverse price factor of buying phi of the pool's alpha:
+    X1 = a/(a + stakef), X2 = (1 + stakef)/(a + stakef), adebt = phi * alpha_in and
+    abought = alpha_in * (1 - (1 - phi)^(1/(1-w))) * (X1/(1 + stakef))^(1/(2(1-w)))
+    (at w = 0.5: alpha_in * (1 - a) * X1/(1 + stakef)); underwater = abought < adebt.
+    These match the original's 128 rows to 1e-9. Its F and gain columns are not
+    reproduced (see DESIGN.md).
+    """
+    t = th / np.where(y > 0, y, np.nan)
+    phi = np.minimum(0.05, t)
+    stakef = t - phi
+    a = (1.0 - phi) ** (1.0 / w)
+    x1 = a / (a + stakef)
+    abought = x * (1.0 - (1.0 - phi) ** (1.0 / (1.0 - w))) \
+        * (x1 / (1.0 + stakef)) ** (1.0 / (2.0 * (1.0 - w)))
+    adebt = phi * x
+    return {"TH": np.full(len(x), float(th)), "TH0f": t, "X1": x1, "X2": (1.0 + stakef) / (a + stakef),
+            "stakef": stakef, "phi": phi, "adebt": adebt, "abought": abought,
+            "underwater": abought < adebt}
 
 
 def _dereg_excess(x, y, w, dereg_held, unfavorable):

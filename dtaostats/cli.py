@@ -53,6 +53,8 @@ def parse_args(argv=None):
                    default=env("DTAOSTATS_YIELD_BASE", "dividend-stake"),
                    help="yield denominator: stake of dividend-earning hotkeys, net of take "
                         "(default), or all alpha held without take (dtaostats.io)")
+    c.add_argument("--takeover-tao", type=float, default=float(env("DTAOSTATS_TAKEOVER_TAO", "3000")),
+                   metavar="TAO", help="budget TH of the takeover columns (default 3000)")
     p.add_argument("--save-snapshot", metavar="FILE",
                    help="also save the raw storage that was read (gzip JSON) for offline replays")
     p.add_argument("--from-snapshot", metavar="FILE", help="run offline from a saved snapshot")
@@ -65,7 +67,8 @@ def parse_args(argv=None):
         p.error("--step and --every must be positive")
     try:
         args.choices = metrics.Choices(root_sell=args.root_sell, alpha_held=args.alpha_held,
-                                       alpha_burned=args.alpha_burned, yield_base=args.yield_base)
+                                       alpha_burned=args.alpha_burned, yield_base=args.yield_base,
+                                       takeover_tao=args.takeover_tao)
     except ValueError as e:
         p.error(str(e))
     return args
