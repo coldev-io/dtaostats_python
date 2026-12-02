@@ -4,7 +4,9 @@ JSON (layout ruling 9ae9d3801ef6, main text + Addenda A-C): `time` (the write ti
 `sn<netuid>` object per started non-root subnet in ascending price, each with today's 15 keys flat and
 every new number in `observed`; then the new top-level keys, `totals` and a closed `meta`. `next`
 (PROJECTED-H+1) and `sim` (SIMULATED) are left out until the block step and the simulation exist.
-CSV: today's 48 columns, then the new ones (`etao` flattened to `etao.<part>` columns).
+CSV: today's 48 columns and `trading_price`, then every new column named by its JSON group path
+(`observed.<key>`, `observed.etao.<part>`; later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), so
+no header name repeats and each column carries its label.
 """
 
 import csv
@@ -57,7 +59,7 @@ OBSERVED_KEYS = (
 ETAO_PARTS = ("burn", "recycle", "owner", "validator", "miner", "gamma")
 ETAO_KEYS = ETAO_PARTS + tuple(f"{part}_rao" for part in ETAO_PARTS)
 COLUMNS = LEGACY_COLUMNS + ("trading_price",) + tuple(
-    column for key in OBSERVED_KEYS
+    f"observed.{column}" for key in OBSERVED_KEYS
     for column in ([f"etao.{name}" for name in ETAO_KEYS] if key == "etao" else [key])
 )
 
@@ -280,22 +282,23 @@ def render_json(snapshot, found, run, now):
 
 
 def _csv_row(netuid, legacy, observed, site, values):
-    """One CSV row: the JSON numbers, the CSV-only site_metrics fields (TH, TH0f; the OPEN ones empty)."""
+    """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f; the OPEN ones empty),
+    with today's text rules; then the `observed` group as JSON writes it, under `observed.` names."""
     cells = {
         "sn": netuid,
         **site,
         **legacy,
-        **observed,
-        **{f"etao.{key}": value for key, value in observed["etao"].items()},
         "registered_at": max(observed["registered_at"], SITE_REGISTERED_AT_FLOOR),
-        "low_price/price%": f"{observed['low_ratio_pct']:.4f}",
+        "low_price/price%": f"{site['low_ratio_pct']:.4f}",
         "alpha_protocol": observed["alpha_protocol"] or 0,  # the site writes an exact zero as 0
         "alpha_in/alpha_held": legacy["alpha_ratio"],
-        "alpha_burned%": f"{observed['alpha_burned_pct']:.4f}",
-        "liq_price/price%": f"{observed['liq_ratio_pct']:.4f}",
+        "alpha_burned%": f"{site['alpha_burned_pct']:.4f}",
+        "liq_price/price%": f"{site['liq_ratio_pct']:.4f}",
         "miner_burn": f"{site['miner_burn']:.4f}",
         "est_yield_per_4week%": None,  # model_pending
         "w2": observed["balancer_weight"],
+        **{f"observed.{key}": value for key, value in observed.items() if key != "etao"},
+        **{f"observed.etao.{key}": value for key, value in observed["etao"].items()},
     }
     return ["" if cells.get(column) is None else cells[column] for column in COLUMNS]
 

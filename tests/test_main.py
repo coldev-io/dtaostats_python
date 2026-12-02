@@ -14,7 +14,7 @@ from .fakes import BLOCK, SELFCHECK_NETUID, FakeClock, FakeNode
 URL = "http://node.invalid"
 WRITE_TIME = 1_796_186_923.25
 GOLDEN_JSON_SHA256 = "c952d2d0f16e15c0c4ef495624dac75dfa635601c085d7cb19d18097bb4ccceb"
-GOLDEN_CSV_SHA256 = "982194bc55158b2e9743b5d9d10dedb7faeedc09efceb03fb94d8d2980063dfb"
+GOLDEN_CSV_SHA256 = "7fc58fc074fc2c48d92adb73e7431151a37cb115622bd8cf7434473c3e3316ca"
 
 
 class Stop(BaseException):

@@ -274,13 +274,23 @@ def test_write(tmp_path):
         "4", "4920350", "0.3", "0", "0", "0.4", "100.0000", "0.9090909090909091", "8.3333", "90.9091"]
     assert row["est_yield_per_4week%"] == row["yield_per_day%"] == row["stakef"] == row["gain140000"] == ""
     assert [row["TH"], row["TH0f"]] == ["3000", "10.0"]  # site-fitted: TH / tao_in
-    assert [row["trading_price"], row["emission_enabled"], row["chain_buy_tao_rao"]] == [
+    assert [row["trading_price"], row["observed.emission_enabled"], row["observed.chain_buy_tao_rao"]] == [
         "0.45", "False", "1180591620717411303424"]
     # MinerBurned 1 and a negative moving price: no demand, so no TAO and no gate factor; alpha still splits
-    assert [row[c] for c in ("tao_emission_rao", "emission_share", "gate", "etao.miner_rao", "etao.owner")] == [
-        "0", "0.0", "", "500000000", "0.249999999"]
+    assert [row[f"observed.{c}"] for c in ("tao_emission_rao", "emission_share", "gate", "etao.miner_rao",
+                                           "etao.owner")] == ["0", "0.0", "", "500000000", "0.249999999"]
     assert doc["sn4"]["observed"]["etao"]["validator_rao"] == "249999999"
-    assert dict(zip(header, second))["registered_at"] == "9000000"
+    # the legacy column keeps today's floor; observed.registered_at is the chain's block (ruling, SHOULD 1)
+    assert [row["observed.registered_at"], row["observed.alpha_protocol"]] == ["7", "0.0"]
+    later = dict(zip(header, second))
+    assert later["registered_at"] == later["observed.registered_at"] == "9000000"
+
+
+def test_csv_header_names_are_unique_and_new_columns_carry_their_group():
+    """48 legacy + trading_price + 34 observed keys + 12 etao parts (the etao dict itself is no column)."""
+    assert len(set(writer.COLUMNS)) == len(writer.COLUMNS) == 95
+    assert writer.COLUMNS[:49] == writer.LEGACY_COLUMNS + ("trading_price",)
+    assert all(column.startswith("observed.") for column in writer.COLUMNS[49:])
 
 
 def test_the_golden_block_rows(node, client):
@@ -292,6 +302,10 @@ def test_the_golden_block_rows(node, client):
         assert None not in [value for key, value in legacy.items() if key != "yield_4wpct"]
         assert legacy["trading_price"] >= legacy["price"] > 0
         assert observed["eq_price"] <= legacy["price"] or legacy["tao_dereg_excess"] > 0
+    table = list(csv.DictReader(writer.render_csv(found).splitlines()))
+    assert min(int(row["observed.registered_at"]) for row in table) == 1_411_451
+    assert min(int(row["registered_at"]) for row in table) == writer.SITE_REGISTERED_AT_FLOOR
+    assert sum(row["observed.registered_at"] != row["registered_at"] for row in table) == 50
 
 
 def test_the_golden_block_emission_terms(node, client):

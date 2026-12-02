@@ -120,9 +120,11 @@ Legacy amounts are TAO / alpha floats as today; every rao amount is also a decim
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. A ratio with a zero
 denominator is 0.0, so legacy keys stay numbers; only `yield_4wpct` is null, listed in `meta.model_pending`.
 
-`dtaostats.csv`: today's 48 columns, then `trading_price` and the `observed` keys (`etao` as `etao.<part>`).
-Two site rules are copied: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128) and an exact
-zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
+`dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
+`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95
+unique header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt,
+4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and
+`tao_dereg_excess` is written `0`.
 
 The contract is SCHEMA r1c (sha12 18f9fa36cb9f): `check_schema.py --p2` on the golden-2 JSON gives
 `block=9631888 subnets=128 keys=8192 mismatches=0`. Both files are written to a temp file and renamed into
@@ -156,12 +158,12 @@ root, with an `out` directory):
     python -m tests.golden_node 8765 &
     NODE_URL=http://127.0.0.1:8765 OUT_DIR=out python -m dtaostats --once --selfcheck-netuid 72
 
-    2026-12-02T07:25:39Z INFO stage=head s=0.007
-    2026-12-02T07:25:55Z INFO stage=read s=16.005
-    2026-12-02T07:25:55Z INFO stage=decode s=0.019
-    2026-12-02T07:25:55Z INFO stage=selfcheck s=0.000
-    2026-12-02T07:25:55Z INFO stage=write s=0.062
-    2026-12-02T07:25:55Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
+    2026-12-02T07:29:08Z INFO stage=head s=0.007
+    2026-12-02T07:29:24Z INFO stage=read s=16.010
+    2026-12-02T07:29:24Z INFO stage=decode s=0.015
+    2026-12-02T07:29:24Z INFO stage=selfcheck s=0.000
+    2026-12-02T07:29:24Z INFO stage=write s=0.058
+    2026-12-02T07:29:24Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
 
 Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs from the pin only in `time` and the
 run's seconds.
@@ -174,8 +176,8 @@ change, a self-check mismatch. DEBUG adds no lines of this program's own.
     pip install --require-hashes -r requirements-dev.txt
     python -m pytest
 
-`201 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
-writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 982194bc5515...); function 1 equals the chain's
+`202 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.
 
