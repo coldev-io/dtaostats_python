@@ -1,12 +1,13 @@
-"""--horizons and forecast reuse between blocks."""
+"""--horizons, forecast reuse between blocks, and the daemon's block sequencing."""
 import asyncio
 import csv
 import io
 import json
 import os
+import tempfile
 import unittest
 
-from dtaostats import metrics, model, output
+from dtaostats import cli, metrics, model, output
 from dtaostats import storage as st
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "snapshot_9630140.json.gz")
@@ -56,6 +57,25 @@ class HorizonsTest(unittest.TestCase):
         stale = metrics.Forecast(fc.block - 5, fc.netuids[:-1], {}, {}, hs)
         _, _, info = metrics.compute(self.sn, step=360, horizons=hs, fc=stale)
         self.assertEqual(info["forecast_block"], self.sn.block)
+
+
+class DaemonTest(unittest.TestCase):
+    def test_next_block(self):
+        self.assertEqual(cli.next_block(None, 100, 1), 100)
+        self.assertIsNone(cli.next_block(100, 100, 1))
+        self.assertEqual(cli.next_block(100, 103, 1), 101)      # catch up in order
+        self.assertIsNone(cli.next_block(100, 104, 5))
+        with self.assertLogs("dtaostats", "WARNING"):
+            self.assertEqual(cli.next_block(100, 200, 1), 200)  # too far behind: jump
+
+    def test_per_block_retention(self):
+        with tempfile.TemporaryDirectory() as d:
+            for b in range(95, 105):
+                output.write_atomic(os.path.join(d, f"{b}.json"), "{}")
+            output.write_atomic(os.path.join(d, "notes.txt"), "")
+            output.prune_per_block(d, 3)
+            self.assertEqual(sorted(os.listdir(d)), ["102.json", "103.json", "104.json",
+                                                     "notes.txt"])
 
 
 if __name__ == "__main__":

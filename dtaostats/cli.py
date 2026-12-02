@@ -39,8 +39,18 @@ def parse_args(argv=None):
                         "original columns; others add e.g. yield_per_3d, price_drop_3d)")
     p.add_argument("--loop", action="store_true", default=env("DTAOSTATS_LOOP") == "1",
                    help="keep running, regenerating every --every blocks (env DTAOSTATS_LOOP=1)")
-    p.add_argument("--every", type=int, default=int(env("DTAOSTATS_EVERY", "5")),
-                   help="blocks between regenerations in --loop mode (default 5 = 1 min)")
+    p.add_argument("--every", type=int, default=int(env("DTAOSTATS_EVERY", "1")),
+                   help="blocks between regenerations in --loop mode (default 1: every block)")
+    p.add_argument("--forecast-every", type=int, default=int(env("DTAOSTATS_FORECAST_EVERY", "1")),
+                   metavar="N",
+                   help="--loop: start a new forecast when the last one is N blocks old (default 1). "
+                        "Forecasts run in a worker process; each block's output uses the latest "
+                        "finished one (meta.forecast_block)")
+    p.add_argument("--per-block-dir", default=env("DTAOSTATS_PER_BLOCK_DIR"), metavar="DIR",
+                   help="also keep each block's JSON as DIR/<block>.json")
+    p.add_argument("--per-block-keep", type=int, default=int(env("DTAOSTATS_PER_BLOCK_KEEP", "7200")),
+                   metavar="N", help="per-block files to keep, oldest deleted first (default 7200 "
+                                     "= one day; 0 = keep all)")
     c = p.add_argument_group("choices", "modelling choices the chain does not decide (README)")
     c.add_argument("--root-sell", type=float, default=float(env("DTAOSTATS_ROOT_SELL", "1")),
                    metavar="FRACTION",
@@ -71,8 +81,8 @@ def parse_args(argv=None):
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     p.add_argument("-q", "--quiet", action="store_true", help="warnings only")
     args = p.parse_args(argv)
-    if args.step < 1 or args.every < 1:
-        p.error("--step and --every must be positive")
+    if args.step < 1 or args.every < 1 or args.forecast_every < 1 or args.per_block_keep < 0:
+        p.error("--step, --every and --forecast-every must be positive")
     try:
         args.horizon_list = metrics.parse_horizons(args.horizons)
         args.choices = metrics.Choices(root_sell=args.root_sell, alpha_held=args.alpha_held,
@@ -94,19 +104,63 @@ async def resolve_block(rpc: RpcClient, number: int | None) -> tuple[int, str]:
     return number, block_hash
 
 
+class Forecaster:
+    """Runs the multi-week simulation in a worker process (--loop), so that a block's
+    outputs never wait for it: each block uses the latest finished forecast, and a new one
+    starts once that is --forecast-every blocks old. Only the first block (or a change in
+    the subnet set) waits for a forecast."""
+
+    def __init__(self, args):
+        self.args = args
+        self.latest: metrics.Forecast | None = None
+        self._job = None
+        self._pool = None
+
+    def _run(self, sn):
+        if self._pool is None:
+            import concurrent.futures
+            import multiprocessing
+            self._pool = concurrent.futures.ProcessPoolExecutor(
+                1, mp_context=multiprocessing.get_context("spawn"))
+        return asyncio.get_running_loop().run_in_executor(
+            self._pool, metrics.forecast, sn, self.args.step, self.args.choices,
+            self.args.horizon_list)
+
+    async def get(self, sn) -> metrics.Forecast:
+        if self._job is not None and self._job.done():
+            try:
+                self.latest = self._job.result()
+            except Exception:
+                log.exception("forecast failed; keeping the previous one")
+            self._job = None
+        netuids = tuple(int(n) for n in sn.netuid)
+        if self.latest is None or self.latest.netuids != netuids:
+            self.latest = await self._run(sn)
+        elif self._job is None and sn.block - self.latest.block >= self.args.forecast_every:
+            self._job = self._run(sn)
+        return self.latest
+
+    def close(self):
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+
+
 async def generate(source, block: int, block_hash: str, spec: int, args,
-                   cache: StateCache | None = None) -> tuple[str, str, dict]:
+                   cache: StateCache | None = None,
+                   forecaster: Forecaster | None = None) -> tuple[str, str, dict]:
     with Timer("chain state read", log) as t_read:
         st = await fetch_state(source, block, block_hash, spec, cache)
-    with Timer("metrics + simulation", log) as t_calc:
+    with Timer("metrics + forecast", log) as t_calc:
         sn = model.build(st)
+        fc = await forecaster.get(sn) if forecaster else None
         per_subnet, summary, chain_info = metrics.compute(
-            sn, step=args.step, choices=args.choices, horizons=args.horizon_list)
+            sn, step=args.step, choices=args.choices, horizons=args.horizon_list, fc=fc)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": spec, "simulation_step_blocks": args.step,
             "choices": dataclasses.asdict(args.choices), "json_extras": args.json_extras,
             **chain_info}
-    timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
+    timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2),
+               "forecast_block": chain_info["forecast_block"]}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
             output.render_csv(per_subnet), timings)
 
@@ -122,33 +176,44 @@ def _warn_public(url: str):
                     "(README \"Node\")", url)
 
 
-async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache | None = None):
+_last_spec = None
+
+
+async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache | None = None,
+                   forecaster: Forecaster | None = None):
+    global _last_spec
     calls0, bytes0 = rpc.calls, rpc.bytes_in
     t0 = time.perf_counter()
     block, block_hash = await resolve_block(rpc, number)
     spec = (await rpc.call("state_getRuntimeVersion", [block_hash]))["specVersion"]
-    log.info("reading %s at block %d (spec %d)", rpc.url, block, spec)
-    if spec != TESTED_SPEC_VERSION:
-        log.warning("runtime spec %d differs from the tested %d: check storage/logic changes",
-                    spec, TESTED_SPEC_VERSION)
+    if spec != _last_spec:      # first run, or a runtime upgrade
+        log.info("reading %s at block %d (spec %d)", rpc.url, block, spec)
+        if spec != TESTED_SPEC_VERSION:
+            log.warning("runtime spec %d differs from the tested %d: check storage/logic "
+                        "changes", spec, TESTED_SPEC_VERSION)
+        _last_spec = spec
     source = LiveSource(rpc, block_hash)
     if args.save_snapshot:
         cache = None        # a snapshot must hold everything, so read it all
-    js, cs, timings = await generate(source, block, block_hash, spec, args, cache)
-    write_outputs(args, js, cs)
+    js, cs, timings = await generate(source, block, block_hash, spec, args, cache, forecaster)
+    write_outputs(args, block, js, cs)
     if args.save_snapshot:
         save_snapshot(args.save_snapshot, {"block": block, "hash": block_hash, "spec": spec},
                       source.raw)
         log.info("snapshot saved to %s (%d storage entries)", args.save_snapshot, len(source.raw))
-    log.info("block %d done in %.2fs: %d RPC calls, %.2f MB (read %.2fs, compute %.2fs)",
-             block, time.perf_counter() - t0, rpc.calls - calls0,
-             (rpc.bytes_in - bytes0) / 1e6, timings["read_s"], timings["compute_s"])
+    log.info("block %d done in %.2fs: %d RPC calls, %.2f MB (read %.2fs, compute %.2fs, "
+             "forecast of block %d)", block, time.perf_counter() - t0, rpc.calls - calls0,
+             (rpc.bytes_in - bytes0) / 1e6, timings["read_s"], timings["compute_s"],
+             timings["forecast_block"])
     return block
 
 
-def write_outputs(args, js: str, cs: str):
+def write_outputs(args, block: int, js: str, cs: str):
     output.write_atomic(os.path.join(args.out_dir, "dtaostats.json"), js)
     output.write_atomic(os.path.join(args.out_dir, "dtaostats.csv"), cs)
+    if args.per_block_dir:
+        output.write_atomic(os.path.join(args.per_block_dir, f"{block}.json"), js)
+        output.prune_per_block(args.per_block_dir, args.per_block_keep)
 
 
 def _state_pruned(err: Exception) -> bool:
@@ -177,6 +242,7 @@ async def daemon(args):
         loop.add_signal_handler(sig, stop.set)
     last = None
     cache = StateCache()     # slow-changing storage, kept across refreshes
+    forecaster = Forecaster(args)
     _warn_public(args.url)
     await wait_for_out_dir(args.out_dir, stop)
     while not stop.is_set():
@@ -184,12 +250,12 @@ async def daemon(args):
             async with RpcClient(args.url) as rpc:
                 while not stop.is_set():
                     head, _ = await resolve_block(rpc, None)
-                    if last is None or head >= last + args.every:
-                        last = await run_live(rpc, args, None, cache)
+                    target = next_block(last, head, args.every)
+                    if target is not None:
+                        last = await run_live(rpc, args, target, cache, forecaster)
                         continue
-                    wait = (last + args.every - head) * 12.0
-                    try:
-                        await asyncio.wait_for(stop.wait(), timeout=wait)
+                    try:     # poll the finalized head; blocks come every 12 s
+                        await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
                     except asyncio.TimeoutError:
                         pass
         except PermissionError:      # output directory lost its permissions
@@ -204,13 +270,34 @@ async def daemon(args):
                 await asyncio.wait_for(stop.wait(), timeout=30)
             except asyncio.TimeoutError:
                 pass
+    forecaster.close()
     log.info("stopped")
+
+
+POLL_SECONDS = 3.0
+MAX_LAG = 50          # blocks; further behind than this, skip ahead to the head
+
+
+def next_block(last: int | None, head: int, every: int) -> int | None:
+    """The next block the daemon should process, or None to wait. Every --every-th
+    finalized block is processed in order, so a short stall is caught up block by block;
+    after a long one (> MAX_LAG blocks) it jumps to the head."""
+    if last is None:
+        return head
+    target = last + every
+    if target > head:
+        return None
+    if head - target > MAX_LAG:
+        log.warning("%d blocks behind the finalized head: skipping to block %d",
+                    head - target, head)
+        return head
+    return target
 
 
 async def offline(args):
     meta, raw = load_snapshot(args.from_snapshot)
     js, cs, _ = await generate(SnapshotSource(raw), meta["block"], meta["hash"], meta["spec"], args)
-    write_outputs(args, js, cs)
+    write_outputs(args, meta["block"], js, cs)
     log.info("block %d generated offline from %s", meta["block"], args.from_snapshot)
 
 
