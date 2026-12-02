@@ -362,6 +362,8 @@ def test_main_runs_the_loop_stops_on_sigterm_and_exits_0(tmp_path, monkeypatch, 
     def post(url, body):
         if len(node.batches) == 3:  # the poll's 2 POSTs and the block's hash are done; this is its read
             installed[signal.SIGTERM](signal.SIGTERM, None)
+        if len(node.batches) == 8:  # a loop that ignored SIGTERM (it polls once a second): end the test here
+            raise SystemExit("the loop went on after SIGTERM")
         return node(url, body)
 
     def client(url, spacing):
