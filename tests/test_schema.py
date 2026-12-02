@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dtaostats import writer
+from dtaostats import choices, writer
 from .check_schema import main as check_schema
 from .fakes import FIXTURES
 from .test_main import golden_run
@@ -26,7 +26,7 @@ def sha256(path):
 
 
 def test_the_schema_and_the_checker_are_the_pinned_files():
-    assert sha256(SCHEMA).startswith("b9948b774825")
+    assert sha256(SCHEMA).startswith("2d1e256e8c77")
     assert sha256(CHECKER).startswith("b63364e07b6b")
 
 
@@ -35,7 +35,33 @@ def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=9359 mismatches=0", "PASS"]
+    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=9367 mismatches=0", "PASS"]
+
+
+def test_meta_choices_holds_the_eight_settings_each_one_of_its_allowed_values():
+    """meta.choices is closed: the eight settings of dtaostats/choices.py, all required, each an enum of its allowed
+    values in their order there."""
+    node = json.loads(SCHEMA.read_text())["$defs"]["meta"]["properties"]["choices"]
+    assert {name: sub["enum"] for name, sub in node["properties"].items()} == {
+        name: list(allowed) for name, (allowed, _) in choices.OPTIONS.items()}
+    assert node["required"] == list(choices.OPTIONS)
+    assert node["additionalProperties"] is False
+
+
+@pytest.mark.parametrize("misspelt, value, mismatches", [
+    (True, "site", ["meta.choices: required key ALPHA_HELD missing",
+                    "meta.choices.ALPHA_HLED: key not declared in the schema"]),
+    (False, "chain", ["meta.choices.ALPHA_HELD: value 'chain' not in enum ['site', 'unburned']"]),
+], ids=["misspelt-key", "bad-value"])
+def test_a_misspelt_choice_or_a_value_not_allowed_fails_in_p2_mode(tmp_path, capsys, misspelt, value, mismatches):
+    """The golden-2 file with ALPHA_HELD written ALPHA_HLED, or set to a value it does not allow, fails --p2."""
+    golden_run(tmp_path)
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    chosen = doc["meta"]["choices"]
+    if misspelt:
+        del chosen["ALPHA_HELD"]
+    chosen["ALPHA_HLED" if misspelt else "ALPHA_HELD"] = value
+    assert check(tmp_path, capsys, doc) == (1, [f"MISMATCH {line}" for line in mismatches])
 
 
 def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):
@@ -72,12 +98,14 @@ def synthetic(tmp_path):
     """The writer tests' snapshot, with alpha_held and alpha_burned from the chain's counters: sn4 = VALUES (a
     negative SubnetMovingPrice), sn7 P > A + Hd and sn8 P = A + Hd (undefined low_price, tao_locked and
     low_ratio_pct), sn9 AlphaAssets.AlphaBurned 150 above SubnetAlphaOut 100 (alpha_held -50: alpha_held_rao and the
-    observed ratios made from it null). Its JSON as a dict."""
+    observed ratios made from it null). meta.choices holds all eight, as every run of the program writes them. Its
+    JSON as a dict."""
     pool = {**VALUES, "SubnetTAO": 120 * RAO, "SubnetAlphaIn": 60 * RAO, "SubnetAlphaOut": 70 * RAO,
             "AlphaAssets.AlphaBurned": 10 * RAO}
     subnets = {4: VALUES, 7: {**pool, "SubnetProtocolAlpha": 121 * RAO}, 8: {**pool, "SubnetProtocolAlpha": 120 * RAO},
                9: {**VALUES, "SubnetAlphaOut": 100 * RAO, "AlphaAssets.AlphaBurned": 150 * RAO}}
-    writer.write(str(tmp_path), snapshot(subnets), COUNTERS, 1_796_183_300.25)
+    run = {**COUNTERS, "choices": choices.parse(COUNTERS["choices"]).as_meta()}
+    writer.write(str(tmp_path), snapshot(subnets), run, 1_796_183_300.25)
     return json.loads((tmp_path / "dtaostats.json").read_text())
 
 

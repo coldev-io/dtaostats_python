@@ -992,7 +992,84 @@
         },
         "choices": {
           "type": "object",
-          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted): all eight settings, read at start, as {name: value} for ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE, ROOT_SELL and MINER_SELL; an unset one is recorded with its default. sell_scenario: none."
+          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted): all eight settings, read at start, as {name: value} for ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE, ROOT_SELL and MINER_SELL; an unset one is recorded with its default. sell_scenario: none.",
+          "properties": {
+            "ALPHA_OUT": {
+              "type": "string",
+              "enum": [
+                "chain",
+                "site"
+              ],
+              "description": "ALPHA_OUT: chain (the default, SubnetAlphaOut) or site (with the site's fixed patch): the legacy alpha_out and what is made from it."
+            },
+            "ALPHA_HELD": {
+              "type": "string",
+              "enum": [
+                "site",
+                "unburned"
+              ],
+              "description": "ALPHA_HELD: site (the default, TotalAlphaStaked + SubnetProtocolAlpha) or unburned (SubnetAlphaOut - AlphaAssets.AlphaBurned): the legacy alpha_held, what is made from it, and observed alpha_held_rao, eq_price, low_ratio_pct and liq_ratio_pct."
+            },
+            "ALPHA_BURNED": {
+              "type": "string",
+              "enum": [
+                "site",
+                "counter"
+              ],
+              "description": "ALPHA_BURNED: site (the default, the legacy alpha_out less the site's alpha_held) or counter (AlphaAssets.AlphaBurned): the legacy alpha_burned, alpha_burned% and observed alpha_burned_pct."
+            },
+            "ROOT_PROP": {
+              "type": "string",
+              "enum": [
+                "site",
+                "stored"
+              ],
+              "description": "ROOT_PROP: site (the default, R w / (R w + alpha_in + alpha_out)) or stored (the chain's RootProp): the legacy root_prop."
+            },
+            "BURN_PCT": {
+              "type": "string",
+              "enum": [
+                "site",
+                "slot"
+              ],
+              "description": "BURN_PCT: site (the default, 0.41 x MinerBurned) or slot (the subnet's own miner slot x MinerBurned): the legacy burnpct."
+            },
+            "YIELD_BASE": {
+              "type": "string",
+              "enum": [
+                "site",
+                "stake"
+              ],
+              "description": "YIELD_BASE: site (the default) or stake (the observed yields): today's four CSV yield columns."
+            },
+            "ROOT_SELL": {
+              "type": "string",
+              "enum": [
+                "all",
+                "none"
+              ],
+              "description": "ROOT_SELL: all (the default) or none: the selling scenario of today's price-drop and net 4-week columns; none needs MINER_SELL none."
+            },
+            "MINER_SELL": {
+              "type": "string",
+              "enum": [
+                "all",
+                "none"
+              ],
+              "description": "MINER_SELL: all (the default) or none: with ROOT_SELL, the selling scenario of est_yield_per_4week% and yield_4wpct."
+            }
+          },
+          "required": [
+            "ALPHA_OUT",
+            "ALPHA_HELD",
+            "ALPHA_BURNED",
+            "ROOT_PROP",
+            "BURN_PCT",
+            "YIELD_BASE",
+            "ROOT_SELL",
+            "MINER_SELL"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

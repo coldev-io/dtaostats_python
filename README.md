@@ -184,8 +184,8 @@ abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is 
 tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
 `F` and the gains have no known formula yet: empty cells.
 
-The contract is `schema/dtaostats.schema.json` (sha12 b9948b774825; the frontend and the docs copy it):
-`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
+The contract is `schema/dtaostats.schema.json` (sha12 2d1e256e8c77; the frontend and the docs copy it):
+`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9367 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
 
@@ -270,7 +270,7 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
 
-`617 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
+`620 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
 golden-2 run (`tests/test_main.py`): the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it
 (separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer`
 with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own
