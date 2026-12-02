@@ -5,11 +5,21 @@ straight from a subtensor node and writes `dtaostats.json` and
 `dtaostats.csv`: pool state, liquidation and dereg numbers, yields, and a
 28-day "nobody trades" simulation of the coinbase (chain buys, emission gate,
 root and miner selling), all following the current chain logic (subtensor
-spec 497). One refresh reads one block in ~50 RPC calls (~3 s) and computes
+spec 497). One refresh reads one block in ~60 RPC calls (~4 s) and computes
 in ~4 s.
 
 How each number is computed, which subtensor code it follows, and how it
-compares with the old dtaostats.io output: [DESIGN.md](DESIGN.md).
+compares with the old dtaostats.io output: [DESIGN.md](DESIGN.md). Every
+output key with its unit and source: [SCHEMA.md](SCHEMA.md).
+
+### The four chain features
+
+| feature | what it is in subtensor v497 | where it enters |
+| --- | --- | --- |
+| chain buys | when a subnet's TAO emission is worth more than the alpha it may inject (capped at root_prop · alpha emission), the chain buys alpha with the excess TAO and keeps it as protocol alpha (`run_coinbase.rs::get_subnet_terms`, `SubnetExcessTao`, `SubnetProtocolAlpha`) | `chain.py::subnet_terms`, `simulate.py` step 2; `chain_buy_tao`, `alpha_protocol`, `chain_buy_per_block`, all drops and yields |
+| eTAO | the per-subnet emission weight vector `[burn, recycle, owner, validator, miner]` (`SubnetEmissionWeights`, runtime v480/v481, `subnets/emission_weights.rs`), with root paid its baseline share off the top of the validator slot, min(V, V0 · root_prop) | `model.py` (`split`), `chain.py::root_emission_share`, `simulate.py` step 3; `*_share`, `root_share`, `burnpct`, yields |
+| gamma tokens | up to 10 % of a subnet's alpha emission per whitelisted target, sold on the source pool to buy and burn the target's alpha (`SubnetGammaEmission`, `gamma.rs::mint_gamma_emission_share`) | `simulate.py::_gamma`; `gamma_share`, `gamma_targets`, drops of sources and targets |
+| emission gate | a Hill function of each subnet's price share against a bar refreshed every 360 blocks (`EmissionGateBar`, rank 32, exponent 3); gated-out TAO goes to the other subnets (`subnet_emissions.rs`) | `chain.py::apply_emission_gate`, `simulate.py` step 1; `tao_emission`, `meta.emission_gate_bar` |
 
 ## Run with Docker
 
@@ -17,17 +27,26 @@ compares with the old dtaostats.io output: [DESIGN.md](DESIGN.md).
 docker compose up -d
 ```
 
-This uses the official `python:3.12-slim` image (nothing is built) and
-writes `./out/dtaostats.json` and `./out/dtaostats.csv` every 5 blocks
-(one minute), replacing them atomically. To also serve them over HTTP
-(nginx, CORS enabled) on http://localhost:8081:
+This builds a small image on the official `python:3.12-slim` (the two
+pinned packages of `requirements.txt`, an unprivileged user) and writes
+`./out/dtaostats.json` and `./out/dtaostats.csv` every 5 blocks (one
+minute), replacing them atomically. The container runs as
+`DTAOSTATS_UID:DTAOSTATS_GID` (default 1000:1000), so the files belong to
+that host user; if `./out` belongs to another user, set both to `id -u` /
+`id -g`. To also serve the files over HTTP (nginx, CORS enabled) on
+http://localhost:8082:
 
 ```sh
 docker compose --profile web up -d
 ```
 
-To feed the dtaostats frontend, point its data directory at `./out` (in the
-frontend repo: `DTAOSTATS_DATA_DIR=/path/to/this/repo/out docker compose up -d`).
+To run the full stack with the dtaostats frontend, point its data directory
+at `./out`:
+
+```sh
+docker compose up -d
+cd ../dtaostats_frontend && DTAOSTATS_DATA_DIR=../dtaostats_python/out docker compose up -d
+```
 
 Settings (environment or `.env`):
 
@@ -37,7 +56,9 @@ Settings (environment or `.env`):
 | `DTAOSTATS_EVERY` | `5` | blocks between refreshes |
 | `DTAOSTATS_STEP` | `20` | simulation step in blocks |
 | `DTAOSTATS_OUT` | `./out` | host directory for the output |
-| `DTAOSTATS_PORT` | `8081` | port of the optional web service |
+| `DTAOSTATS_UID`, `DTAOSTATS_GID` | `1000` | user and group the container runs as (owner of the output files) |
+| `DTAOSTATS_JSON_EXTRAS` | `0` | `1`: every per-subnet key in the JSON (see Output) |
+| `DTAOSTATS_PORT` | `8082` | port of the optional web service |
 
 The backend's health check fails when `dtaostats.json` is older than 5 minutes.
 
@@ -58,13 +79,14 @@ python -m dtaostats --from-snapshot snap.json.gz                 # recompute off
 the RPC calls per method, `-q` only warnings. Every run logs a line like
 
 ```
-block 9630415 done in 7.38s: 50 RPC calls, 7.32 MB (read 3.15s, compute 3.90s)
+block 9630693 done in 9.48s: 59 RPC calls, 9.10 MB (read 4.40s, compute 4.62s)
 ```
 
 ## Output
 
 `dtaostats.json` keeps the layout and keys of the original file and adds
-fields:
+fields (37 per subnet by default, about 140 KB; `--json-extras` adds the
+emission and takeover diagnostics, 70 per subnet):
 
 ```json
 {
@@ -89,8 +111,10 @@ fields:
 
 `dtaostats.csv` has the original columns in their order (`sn` …
 `est_yield_per_4week%`, then the takeover block `TH` … `underwater`; only
-`F` and the `gain` columns are missing) followed by the added ones. The full field list
-with formulas is in [DESIGN.md](DESIGN.md#metrics).
+`F` and the `gain` columns are missing) followed by every other key. A CSV
+column has the JSON key's name; original percentage columns keep their `%`
+suffix (`yield_per_day%` = `yield_per_day`, in percent). Every key, its unit
+and source: [SCHEMA.md](SCHEMA.md).
 
 ## Choices
 
@@ -106,6 +130,12 @@ Background in [DESIGN.md](DESIGN.md#choices).
 | `--alpha-burned` | `DTAOSTATS_ALPHA_BURNED` | `conservation`: alpha_out - alpha_held | `counter`: the chain's `AlphaBurned` counter |
 | `--yield-base` | `DTAOSTATS_YIELD_BASE` | `dividend-stake`: stake of the hotkeys that earned dividends, net of validator take | `held`: all alpha held, no take (dtaostats.io) |
 | `--takeover-tao TAO` | `DTAOSTATS_TAKEOVER_TAO` | `3000` | budget TH of the takeover columns |
+
+Root selling follows the chain's pipeline (DESIGN.md, "Root dividends"): a
+dividend accrues until the subnet's epoch, the validator's take is staked to
+the validator, the rest waits in the basket queue, and the basket refuses it
+while the subnet's price is more than 2 % off its fast EMA. `--root-sell`
+is the share of what reaches the baskets that is claimed and sold.
 
 ## Tests
 
