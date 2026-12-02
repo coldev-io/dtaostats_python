@@ -314,7 +314,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 session, and `tests/test_network.py` holds the public endpoints to one place (`dtaostats/rpc.py`) and the default
 node to one line (`docker-compose.yml`).
 
-`600 passed, 4 skipped, 6395 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
+`601 passed, 4 skipped, 6395 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
 at its own hash, the catch-up and the jump, the restart from the resume point, the past-block folder, retention,
 backoff, the stop); the golden-2 run writes files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...);
 function 1 equals the chain's DynamicInfo;

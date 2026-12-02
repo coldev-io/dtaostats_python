@@ -4,7 +4,9 @@ dead child ends the run, a stop ends every child, the loop never waits for a run
 finished run back. The stand-in forecasts are tests/fake_forecast.py; one real run is the chain forecast on golden
 block 2 over 2 and 4 blocks. Every wait here is bounded (WAIT_SECONDS), so a fault fails a test, never hangs it."""
 
+import csv
 import functools
+import io
 import json
 import logging
 import threading
@@ -12,7 +14,7 @@ import time
 
 import pytest
 
-from dtaostats import config, main, reads
+from dtaostats import choices, config, main, reads
 from dtaostats.chain.forecast import SCENARIOS, forecast
 from dtaostats.forecast import adapter, runner
 from dtaostats.rpc import Client
@@ -218,3 +220,73 @@ def test_the_chain_forecast_runs_whole_in_the_children_on_golden_block_2(tmp_pat
 
 def direct_root(parent, horizon):
     return forecast(parent, "root", (horizon,))["checkpoint_totals"][str(horizon)]["root_sell_tao_per_block"]
+
+
+class AfterTheForecast(MovingNode):
+    """The golden-2 node whose finalized head is BLOCK until the loop's forecast has saved a finished run (`saved`),
+    then BLOCK + 1; the poll after that sets the loop's stop flag, and so does a forecast not saved within
+    WAIT_SECONDS. Every block's answers are the recorded ones (test_loop.MovingNode)."""
+
+    def __init__(self, saved, stop):
+        super().__init__([], stop)
+        self.saved, self.deadline = saved, time.monotonic() + WAIT_SECONDS
+
+    def answer(self, method, params):
+        if method != "chain_getFinalizedHead":
+            return super().answer(method, params)
+        if self.number is None:
+            self.number = BLOCK
+        elif self.number == BLOCK and self.saved.is_file():
+            self.number = BLOCK + 1
+        elif self.number == BLOCK + 1 or time.monotonic() > self.deadline:
+            self.stop.set()
+        self.looks.append(self.number)
+        return {"result": self.hash_of(self.number)}
+
+
+def test_main_runs_the_loop_with_a_stand_in_forecast_to_every_scenario_and_horizon(tmp_path, monkeypatch, capsys,
+                                                                                   caplog):
+    """main.main in loop mode with the default settings and choices, the stand-in forecast (fake_forecast.fast) in
+    its child processes: block BLOCK is written with no forecast and starts a run; once the run is saved, block
+    BLOCK + 1 shows it whole. Every row has the three scenarios at 7200, 50400 and 201600 blocks, today's forecast
+    keys and columns are filled from the scenarios the default choices pick, nothing is pending, and the file passes
+    the shared checker in --p2 mode."""
+    caplog.set_level(logging.INFO)
+    nodes, make = [], runner.Forecast
+
+    def client(url, spacing, stop=None):
+        nodes.append(AfterTheForecast(tmp_path / "state" / "forecast.json", stop))
+        clock = FakeClock()
+        return Client(url, spacing=spacing, post=nodes[-1], clock=clock, sleep=clock.sleep, stop=stop)
+
+    monkeypatch.setattr(main, "Client", client)
+    monkeypatch.setattr(main.runner, "Forecast", lambda settings: make(settings, fake_forecast.fast))
+    monkeypatch.setattr(main.signal, "signal", lambda signum, handler: None)
+    monkeypatch.setattr(main.time, "time", lambda: WRITE_TIME)
+    for name in (*config.DEFAULTS, *choices.OPTIONS):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NODE_URL", "http://node.invalid")
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    monkeypatch.setenv("POLL_SECONDS", "0.1")
+    assert main.main(["--selfcheck-netuid", str(SELFCHECK_NETUID)]) == 0
+    assert nodes[0].looks[-1] == BLOCK + 1  # the run was saved in time
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    assert (doc["meta"]["block"], doc["meta"]["sim_block"], doc["meta"]["sim_age_blocks"],
+            doc["meta"]["model_pending"]) == (BLOCK + 1, BLOCK, 1, [])
+    rows = {int(key[2:]): row for key, row in doc.items() if key.startswith("sn")}
+    assert len(rows) == 128
+    for netuid, row in rows.items():
+        assert row["sim"] == {scenario: {str(horizon): fake_forecast.cells(scenario, horizon, netuid)
+                                         for horizon in (7200, 50400, 201600)} for scenario in SCENARIOS}
+        assert row["yield_4wpct"] == row["sim"]["root_miner"]["201600"]["est_yield_pct"]
+    assert doc["totals"]["root_sell_tao_per_block"] == fake_forecast.root_sell("root", 7200)
+    columns = ("price_drop_one_day%", "price_drop_one_week%", "price_drop_four_weeks%", "net_yield_per_4week%",
+               "est_yield_per_4week%")
+    table = list(csv.DictReader(io.StringIO((tmp_path / "dtaostats.csv").read_text())))
+    assert len(table) == 128 and all(line[column] != "" for line in table for column in columns)
+    blocks = [r.getMessage() for r in caplog.records if r.getMessage().startswith("block=")]
+    assert [line.split()[0] for line in blocks] == [f"block={BLOCK}", f"block={BLOCK + 1}"]
+    assert " forecast_age=none " in blocks[0] and " forecast_age=1 " in blocks[1]
+    capsys.readouterr()
+    assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "PASS"
