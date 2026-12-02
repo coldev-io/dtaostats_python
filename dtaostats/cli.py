@@ -11,7 +11,8 @@ import time
 
 from . import __version__, metrics, model, output
 from .rpc import RpcClient, RpcError
-from .storage import LiveSource, SnapshotSource, fetch_state, load_snapshot, save_snapshot
+from .storage import (LiveSource, SnapshotSource, StateCache, fetch_state, load_snapshot,
+                      save_snapshot)
 from .util import Timer
 
 log = logging.getLogger("dtaostats")
@@ -92,9 +93,10 @@ async def resolve_block(rpc: RpcClient, number: int | None) -> tuple[int, str]:
     return number, block_hash
 
 
-async def generate(source, block: int, block_hash: str, spec: int, args) -> tuple[str, str, dict]:
+async def generate(source, block: int, block_hash: str, spec: int, args,
+                   cache: StateCache | None = None) -> tuple[str, str, dict]:
     with Timer("chain state read", log) as t_read:
-        st = await fetch_state(source, block, block_hash, spec)
+        st = await fetch_state(source, block, block_hash, spec, cache)
     with Timer("metrics + simulation", log) as t_calc:
         sn = model.build(st)
         per_subnet, summary, chain_info = metrics.compute(sn, step=args.step, days=args.days,
@@ -108,16 +110,30 @@ async def generate(source, block: int, block_hash: str, spec: int, args) -> tupl
             output.render_csv(per_subnet), timings)
 
 
-async def run_live(rpc: RpcClient, args, number: int | None):
+_warned_public = False
+
+
+def _warn_public(url: str):
+    global _warned_public
+    if not _warned_public and "opentensor.ai" in url:
+        _warned_public = True
+        log.warning("%s is a shared public endpoint: for --loop, point --url at your own node "
+                    "(README \"Node\")", url)
+
+
+async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache | None = None):
     calls0, bytes0 = rpc.calls, rpc.bytes_in
     t0 = time.perf_counter()
     block, block_hash = await resolve_block(rpc, number)
     spec = (await rpc.call("state_getRuntimeVersion", [block_hash]))["specVersion"]
+    log.info("reading %s at block %d (spec %d)", rpc.url, block, spec)
     if spec != TESTED_SPEC_VERSION:
         log.warning("runtime spec %d differs from the tested %d: check storage/logic changes",
                     spec, TESTED_SPEC_VERSION)
     source = LiveSource(rpc, block_hash)
-    js, cs, timings = await generate(source, block, block_hash, spec, args)
+    if args.save_snapshot:
+        cache = None        # a snapshot must hold everything, so read it all
+    js, cs, timings = await generate(source, block, block_hash, spec, args, cache)
     write_outputs(args, js, cs)
     if args.save_snapshot:
         save_snapshot(args.save_snapshot, {"block": block, "hash": block_hash, "spec": spec},
@@ -159,19 +175,23 @@ async def daemon(args):
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     last = None
+    cache = StateCache()     # slow-changing storage, kept across refreshes
+    _warn_public(args.url)
     while not stop.is_set():
         try:
             async with RpcClient(args.url) as rpc:
                 while not stop.is_set():
                     head, _ = await resolve_block(rpc, None)
                     if last is None or head >= last + args.every:
-                        last = await run_live(rpc, args, None)
+                        last = await run_live(rpc, args, None, cache)
                         continue
                     wait = (last + args.every - head) * 12.0
                     try:
                         await asyncio.wait_for(stop.wait(), timeout=wait)
                     except asyncio.TimeoutError:
                         pass
+        except PermissionError as e:      # retrying cannot fix this: say so once and stop
+            raise SystemExit(_out_dir_message(args.out_dir, e))
         except (RpcError, OSError) as e:
             log.error("run failed: %s; retrying in 30s", e)
         except Exception:  # keep serving the last good files; a bug must not stop the loop
@@ -191,12 +211,32 @@ async def offline(args):
     log.info("block %d generated offline from %s", meta["block"], args.from_snapshot)
 
 
+def _out_dir_message(path: str, err: Exception) -> str:
+    return (f"dtaostats: cannot write to the output directory {os.path.abspath(path)!r} "
+            f"as uid {os.getuid()}: {err.strerror or err}. Make it writable for this user "
+            f"(docker compose: run with DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g), "
+            f"see README) or pass --out-dir.")
+
+
+def check_out_dir(path: str):
+    """Fail once, with a clear message, if the outputs cannot be written."""
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, f".dtaostats-write-test-{os.getpid()}")
+        with open(probe, "w"):
+            pass
+        os.remove(probe)
+    except OSError as e:
+        raise SystemExit(_out_dir_message(path, e))
+
+
 def main(argv=None):
     args = parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING if args.quiet
                         else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    check_out_dir(args.out_dir)
     if args.from_snapshot:
         asyncio.run(offline(args))
     elif args.loop:

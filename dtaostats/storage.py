@@ -257,11 +257,43 @@ def _decode(item: Item, raw: bytes | None):
     return S.decode(item.decoder, raw)
 
 
-async def fetch_state(source, block: int, block_hash: str, spec_version: int) -> ChainState:
-    """Read everything the metrics need at one block, in as few calls as possible."""
+# Per-subnet items that only change on registration or owner/admin calls: read again
+# when the cache is older than StateCache.ttl blocks.
+SLOW_SUBNET_ITEMS = ("SubnetMechanism", "NetworkRegisteredAt", "FirstEmissionBlockNumber",
+                     "NetworkRegistrationAllowed", "Tempo", "EMAPriceHalvingBlocks",
+                     "SubnetOwner", "SubnetOwnerHotkey", "FeeRate")
+EPOCH_MAPS = ("AlphaDividendsPerSubnet", "RootAlphaDividendsPerSubnet")
+
+
+@dataclass
+class StateCache:
+    """What a daemon keeps between refreshes so that each refresh re-reads only what
+    changes per block. Dividend rows, and the stake and take of their earners, are
+    re-read for a subnet when its LastEpochBlock moves (they are written at the epoch).
+    Subnet registration data, takes, baskets and miners' stake destinations are
+    re-read after ``ttl`` blocks."""
+    ttl: int = 300                                   # blocks (1 hour)
+    epochs: dict = field(default_factory=dict)       # netuid -> (LastEpochBlock, rows dict)
+    slow: dict = field(default_factory=dict)         # name -> (block read, value)
+
+    def get(self, name: str, block: int):
+        hit = self.slow.get(name)
+        return hit[1] if hit and block - hit[0] < self.ttl else None
+
+    def put(self, name: str, block: int, value):
+        self.slow[name] = (block, value)
+        return value
+
+
+async def fetch_state(source, block: int, block_hash: str, spec_version: int,
+                      cache: StateCache | None = None) -> ChainState:
+    """Read everything the metrics need at one block, in as few calls as possible.
+    With a ``cache`` (daemon), slow-changing storage is reused (see StateCache)."""
     import asyncio
+    cache = cache or StateCache(ttl=0)
     added_keys = await source.keys(SUBNET_MAPS["NetworksAdded"].prefix)
     netuids = sorted(int.from_bytes(k[32:34], "little") for k in added_keys)
+    static = cache.get("subnet_static", block) or {}
 
     keys: list[tuple[str, int | None, bytes]] = []
     for name, it in GLOBALS.items():
@@ -269,14 +301,13 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
     for netuid in netuids:
         nb = netuid.to_bytes(2, "little")
         for name, it in SUBNET_MAPS.items():
-            keys.append((name, netuid, it.key(nb)))
+            if netuid not in static or name not in SLOW_SUBNET_ITEMS:
+                keys.append((name, netuid, it.key(nb)))
 
-    dmap_names = list(DOUBLE_MAPS)
     bulk, *dmap_keys = await asyncio.gather(
         source.query([k for _, _, k in keys]),
-        *(source.keys(DOUBLE_MAPS[n].prefix) for n in dmap_names))
-    dmap_values = await source.query([k for ks in dmap_keys for k in ks])
-
+        *(source.keys(DOUBLE_MAPS[n].prefix) for n in ("PendingBasketDeposits",
+                                                        "UnconvertedGammaEmission")))
     st = ChainState(block=block, block_hash=block_hash, spec_version=spec_version, timestamp=0.0)
     for name, netuid, k in keys:
         item = GLOBALS.get(name) if netuid is None else SUBNET_MAPS[name]
@@ -285,55 +316,104 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
             st.globals[name] = val
         else:
             st.subnets.setdefault(netuid, {})[name] = val
+    for n, sub in st.subnets.items():
+        if n in static:
+            sub.update(static[n])
+        else:
+            static[n] = {name: sub[name] for name in SLOW_SUBNET_ITEMS}
+    if cache.get("subnet_static", block) is None:
+        cache.put("subnet_static", block, static)
     st.subnets = {n: v for n, v in st.subnets.items() if v["NetworksAdded"]}
     st.timestamp = st.globals["Now"] / 1000.0
 
-    dividend_pairs, root_pairs, basket_hotkeys = [], [], set()
-    for name, ks in zip(dmap_names, dmap_keys):
+    basket_values = await source.query([k for ks in dmap_keys for k in ks])
+    basket_hotkeys = set()
+    for name, ks in zip(("PendingBasketDeposits", "UnconvertedGammaEmission"), dmap_keys):
         item = DOUBLE_MAPS[name]
         for k in ks:
             a, b = _split_dmap_key(item, k)
-            v = _decode(item, dmap_values[k])
+            v = _decode(item, basket_values[k])
             if name == "PendingBasketDeposits":
                 st.pending_basket[b] = st.pending_basket.get(b, 0) + v
                 st.basket_queue[(a, b)] = v
                 basket_hotkeys.add(a)
-            elif name == "UnconvertedGammaEmission":
+            else:
                 st.unconverted_gamma[a] = st.unconverted_gamma.get(a, 0) + v
-            elif name == "RootAlphaDividendsPerSubnet":
-                if v > 0:
-                    root_pairs.append((a, b, v))
-            elif v > 0:
-                dividend_pairs.append((a, b, v))
     st.basket_hotkeys = len(basket_hotkeys)
 
-    # Alpha stake and take of every hotkey that earned alpha dividends at its subnet's
-    # last epoch: the stake base nominator dividends are shared over, and the validator
-    # take withheld from them (run_coinbase.rs::distribute_dividends_and_incentives).
-    # The same take is withheld from root dividends and staked to the validator.
-    tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk, _ in dividend_pairs]
-    hotkeys = sorted({hk for _, hk, _ in dividend_pairs + root_pairs})
-    take_keys = [DELEGATES.key(hk) for hk in hotkeys]
-    tha, takes = await asyncio.gather(source.query(tha_keys), source.query(take_keys))
-    take = {hk: _decode(DELEGATES, takes[k]) / 65535 for hk, k in zip(hotkeys, take_keys)}
-    for (n, hk, divs), k in zip(dividend_pairs, tha_keys):
-        st.dividend_stake[n] = st.dividend_stake.get(n, 0) + _decode(TOTAL_HOTKEY_ALPHA, tha[k])
+    epochs = await _read_epoch_rows(source, st, cache, block)
+    dividend_pairs = [(n, hk, v) for n in epochs for hk, v in epochs[n]["divs"].items()]
+    root_pairs = [(n, hk, v) for n in epochs for hk, v in epochs[n]["root"].items()]
+
+    # Take of every hotkey that earned dividends: withheld from nominator dividends and
+    # root dividends and staked to the validator (distribute_dividends_and_incentives).
+    takes = cache.get("takes", block) or cache.put("takes", block, {})
+    missing = sorted({hk for _, hk, _ in dividend_pairs + root_pairs} - set(takes))
+    take_keys = [DELEGATES.key(hk) for hk in missing]
+    raw_takes = await source.query(take_keys)
+    takes.update({hk: _decode(DELEGATES, raw_takes[k]) / 65535 for hk, k in zip(missing, take_keys)})
+    for n, hk, divs in dividend_pairs:
+        st.dividend_stake[n] = st.dividend_stake.get(n, 0) + epochs[n]["stake"][hk]
         st.nominator_divs[n] = st.nominator_divs.get(n, 0) + divs
         st.earners.setdefault(n, set()).add(hk)
-        st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
+        st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - takes[hk], 1e-9)
     for n, hk, divs in root_pairs:
         st.root_credits[(hk, n)] = divs
         st.root_divs[n] = st.root_divs.get(n, 0) + divs
-        st.root_gross[n] = st.root_gross.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
-    await asyncio.gather(_read_baskets(source, st, sorted(basket_hotkeys | {hk for _, hk, _ in root_pairs})),
-                         _read_miners(source, st))
+        st.root_gross[n] = st.root_gross.get(n, 0) + divs / max(1.0 - takes[hk], 1e-9)
+
+    async def cached(name, read):
+        value = cache.get(name, block)
+        return value if value is not None else cache.put(name, block, await read())
+
+    owners = sorted(basket_hotkeys | {hk for _, hk, _ in root_pairs})
+    st.basket_holdings, st.miner_own = await asyncio.gather(
+        cached("baskets", lambda: _read_baskets(source, owners)),
+        cached("miner_own", lambda: _read_miners(source, st)))
     log.info("state: %d subnets, %d basket credits (%d hotkeys), %d dividend earners, "
              "%d root dividend earners", len(st.subnets), len(dmap_keys[0]), st.basket_hotkeys,
              len(dividend_pairs), len(root_pairs))
     return st
 
 
-async def _read_baskets(source, st: ChainState, hotkeys: list):
+async def _read_epoch_rows(source, st: ChainState, cache: StateCache, block: int) -> dict:
+    """Per subnet: the dividends each hotkey earned at the last epoch (alpha to nominators,
+    root dividends queued for its basket) and the alpha stake of the alpha earners, the base
+    nominator dividends are shared over. Re-read only for subnets whose epoch has run
+    since the cached copy (or all of them, by whole-map listing, when most have)."""
+    import asyncio
+    epoch_of = {n: sub["LastEpochBlock"] for n, sub in st.subnets.items()}
+    stale = [n for n in epoch_of if cache.epochs.get(n, (None,))[0] != epoch_of[n]]
+    if len(stale) > len(epoch_of) // 4:
+        listings = await asyncio.gather(*(source.keys(DOUBLE_MAPS[m].prefix) for m in EPOCH_MAPS))
+    else:
+        per = await asyncio.gather(*(source.keys(DOUBLE_MAPS[m].prefix + n.to_bytes(2, "little"))
+                                     for m in EPOCH_MAPS for n in stale))
+        listings = [[k for ks in per[i * len(stale):(i + 1) * len(stale)] for k in ks]
+                    for i in range(len(EPOCH_MAPS))]
+    values = await source.query([k for ks in listings for k in ks])
+    fresh = {n: {"divs": {}, "root": {}, "stake": {}} for n in stale}
+    for m, ks in zip(EPOCH_MAPS, listings):
+        item = DOUBLE_MAPS[m]
+        for k in ks:
+            n, hk = _split_dmap_key(item, k)
+            v = _decode(item, values[k])
+            if n in fresh and v > 0:
+                fresh[n]["divs" if m == "AlphaDividendsPerSubnet" else "root"][hk] = v
+    pairs = [(n, hk) for n in fresh for hk in fresh[n]["divs"]]
+    tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk in pairs]
+    tha = await source.query(tha_keys)
+    for (n, hk), k in zip(pairs, tha_keys):
+        fresh[n]["stake"][hk] = _decode(TOTAL_HOTKEY_ALPHA, tha[k])
+    for n, rows in fresh.items():
+        cache.epochs[n] = (epoch_of[n], rows)
+    for n in list(cache.epochs):
+        if n not in epoch_of:
+            del cache.epochs[n]
+    return {n: cache.epochs[n][1] for n in epoch_of}
+
+
+async def _read_baskets(source, hotkeys: list) -> dict:
     """Each validator's beta basket: the escrow account's stake on the hotkey per subnet
     (root slot included), value = shares / TotalHotkeySharesV2 * TotalHotkeyAlpha."""
     import asyncio
@@ -341,18 +421,20 @@ async def _read_baskets(source, st: ChainState, hotkeys: list):
     prefixes = [ALPHA_V2.prefix + S.hash_key(B2, hk) + esc for hk in hotkeys]
     found = await asyncio.gather(*(source.keys(p) for p in prefixes))
     pairs = [(hk, int.from_bytes(k[-2:], "little"), k) for hk, ks in zip(hotkeys, found) for k in ks]
+    holdings = {}
     if not pairs:
-        return
+        return holdings
     ths = [TOTAL_HOTKEY_SHARES_V2.key(hk, n.to_bytes(2, "little")) for hk, n, _ in pairs]
     tha = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for hk, n, _ in pairs]
     vals = await source.query([k for _, _, k in pairs] + ths + tha)
     for (hk, n, k), ks, ka in zip(pairs, ths, tha):
         shares, total = _decode(ALPHA_V2, vals[k]), _decode(TOTAL_HOTKEY_SHARES_V2, vals[ks])
         if shares > 0 and total > 0:
-            st.basket_holdings[(hk, n)] = shares / total * _decode(TOTAL_HOTKEY_ALPHA, vals[ka])
+            holdings[(hk, n)] = shares / total * _decode(TOTAL_HOTKEY_ALPHA, vals[ka])
+    return holdings
 
 
-async def _read_miners(source, st: ChainState):
+async def _read_miners(source, st: ChainState) -> dict:
     """Per subnet, the share of miner incentive that is staked on the earning miner's own
     hotkey. Incentive of the owner's hotkey is withheld (MinerBurned); a miner whose coldkey
     set an AutoStakeDestination, or who also validates, adds it to another position."""
@@ -374,4 +456,4 @@ async def _read_miners(source, st: ChainState):
         dest = _decode(AUTO_STAKE_DESTINATION, dests[dk])
         if (dest is None or dest == hk) and hk not in st.earners.get(n, ()):
             own[n] = own.get(n, 0) + v
-    st.miner_own = {n: own.get(n, 0) / t for n, t in total.items() if t}
+    return {n: own.get(n, 0) / t for n, t in total.items() if t}
