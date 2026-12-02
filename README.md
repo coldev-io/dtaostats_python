@@ -1,12 +1,11 @@
 # dtaostats (Python backend)
 
-The backend of the dtaostats rebuild. A Python 3.12 service, standard library only, follows the Bittensor chain
-block by block: for every finalized block it reads the subnet state at that block, writes the two files dtaostats.io
-serves, `dtaostats.json` and `dtaostats.csv` (today's keys and columns in today's order, plus the v497 chain features
-as new keys), and keeps that block's JSON. Beside it, a forecast runs the chain forward and fills today's forecast
-columns. The writer reads each block at one hash with a strict SCALE reader, computes with ports of the v497 chain
-code (`dtaostats/chain`) and checks itself against the chain's runtime calls every block. docs/design.md has the
-design: the choices, the checks, what a run reads, the forecast's model and runner, every log line, the layout.
+The backend of the dtaostats rebuild: a Python 3.12 service, standard library only, that writes for every finalized
+Bittensor block the two files dtaostats.io serves, `dtaostats.json` and `dtaostats.csv` (today's keys and columns in
+today's order, plus the v497 chain features as new keys), and keeps that block's JSON; beside it, a forecast runs the
+chain forward and fills today's forecast columns. Each block is read at one hash with a strict SCALE reader, computed
+with ports of the v497 chain code (`dtaostats/chain`) and checked against the chain's runtime calls. docs/design.md
+has the design: the choices, the checks, what a run reads, the forecast's model and runner, every log line, the layout.
 
 ## Quick start
 
@@ -44,8 +43,9 @@ The same: the started non-root subnets in ascending price (128 rows at block 9,6
 order), today's 15 JSON keys and 48 CSV columns in today's order and types, each computed the way the site computes
 it unless a modelling choice below says otherwise. At that block, with the default choices, `price`, `trading_price`,
 `low_price`, `tao_in`, `alpha_in`, `alpha_held`, `alpha_ratio`, `tao_locked`, `liq_price` and the CSV
-`registered_at`, `alpha_protocol`, `w2`, `TH` and `TH0f` equal today's on 128 of 128 rows (rel 1e-9); with
-`ALPHA_OUT=site`, so do `alpha_out`, `alpha_burned`, `root_prop` and the four yield columns (at 4 decimals).
+`registered_at`, `alpha_protocol`, `w2`, `TH`, `TH0f` and the trade-model columns `stakef`, `phi`, `adebt`, `X1`,
+`X2`, `abought` and `underwater` (Data) equal today's on 128 of 128 rows (rel 1e-9); with `ALPHA_OUT=site`, so do
+`alpha_out`, `alpha_burned`, `root_prop` and the four yield columns (at 4 decimals).
 `trading_price` is the chain's spot: `observed.trading_price_bits` / 2^64.
 
 New, per subnet in `observed` and at the top level:
@@ -117,7 +117,7 @@ the numbers in brackets are rows of the runtime-change ledger in docs/design.md.
 | miner_burn (CSV) | 37 | SN43 0.0000 | 78.9895 | +78.9895 | the chain's MinerBurned at the block; today's is that value floored to 65535 parts on 123 of 128 rows and shows 0 or 100 on 5 (SN12, 43, 44, 93, 120) (26) | test_the_sites_miner_burn_is_floored_to_65535_parts_or_stale |
 | tao_dereg_excess | 40 | SN3 2661.490976 | 2661.491226 | +0.00025 | rounding only: the same sign on 128 of 128 rows, within 2.5e-4 TAO | test_dereg_excess_sign_mask_and_tolerance |
 | yield_4wpct, the 5 CSV forecast columns (3 price drops, net and est 4-week yield) | 128 | numbers | null / empty | - | null until the forecast run reaches each column's horizon (`meta.model_pending` names what is missing): in the loop the 1-day and 1-week drops come first, `yield_4wpct` and the 4-week columns at 4 weeks (The forecast); a `--once` run, as here, shows no forecast. The root scenario sells one lump per subnet at each epoch drain (every tempo + 1 blocks), the site a sale every block | `meta.model_pending`; `tests/test_sim_runner.py` |
-| X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | no known formula yet | test_open_fields_relations_hold_but_their_inputs_are_unknown |
+| F, gain, gain100 ... gain140000 (9 CSV columns) | 128 | numbers | empty | - | F is not matched yet; today's gain = tao_in x (1 - F) on 128 of 128 rows and gain3000 = gain, so the gains wait for F | test_f_and_the_gains_stay_open |
 
 ## The forecast
 
@@ -131,11 +131,10 @@ forecast's base block, `meta.sim_age_blocks` the file's block less it. Today's f
 drops and `net_yield_per_4week%` from root, `est_yield_per_4week%` and `yield_4wpct` from root_miner (docs/design.md
 has each pair). `yield_4wpct` equals the forecast cell its selling choices pick, as `tests/check_schema.py` checks.
 
-A file shows one finished run whole until a newer run has finished; a restart shows the last one at once
-(`state/forecast.json`) while it is at most 21,600 blocks old. After a fresh start the 1-day cells come after about
-3 minutes, the 1-week cells after about 23 minutes and the 4-week cells, with `yield_4wpct` and the net columns,
-after about 91 minutes (estimated; Resources); until then `meta.model_pending` names what is missing. `--once` and
-`--block N` show no forecast. docs/design.md has the model, the runner and the publishing rule.
+A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
+at most 21,600 blocks old. After a fresh start the 1-day cells come after about 3 minutes, the 1-week cells after
+about 23 and the 4-week cells, with `yield_4wpct` and the net columns, after about 91 (estimated; Resources); until
+then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast.
 
 Limits:
 - Validators are held active. Without weight sets the validator drain would be about 1.44x at 1 day, 2.31x at 1 week
@@ -174,7 +173,14 @@ a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cel
 `observed.<key>`, `observed.etao.<part>`, and `drain_note` last: 104 unique header names. The forecast fills today's
 forecast columns; its `sim` group is in the JSON only. Today's columns keep two site rules: `registered_at` =
 max(NetworkRegisteredAt, 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in
-`alpha_protocol` and `tao_dereg_excess` is written `0`.
+`alpha_protocol`, `tao_dereg_excess` and `stakef` is written `0`.
+
+The trade-model columns, the site's model of a TH-TAO position in the pool (TH = 3000, today's constant):
+TH0f = TH / tao_in, stakef = max(0, TH0f - 0.05), phi = TH0f - stakef, adebt = alpha_in x phi,
+Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1), and with e = w2 / (1 - w2),
+abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is the pool's quote weight. When
+tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
+`F` and the gains have no known formula yet: empty cells.
 
 The contract is `schema/dtaostats.schema.json` (sha12 b9948b774825; the frontend and the docs copy it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
@@ -201,9 +207,8 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `PORT`, `P1_CONTEXT` | `8080`, the frontend's repo | `web`'s published port and build context (Running) |
 
 The code has no default node: a missing, empty or non-http(s) `NODE_URL`, or any bad value, exits 2 with one line
-before any request. The one default is the `NODE_URL` line of `docker-compose.yml`, set as `${NAME-default}` like
-every default there: an unset name takes it, a set but empty one is refused. Each run records its settings in
-`meta.settings` (the node as scheme://host:port only: a user, password, path or query is never logged or written).
+before any request; the one default is compose's `NODE_URL` line (`${NAME-default}`: set but empty is refused). Each
+run records its settings in `meta.settings`, the node as scheme://host:port only (no user, password, path or query).
 
 ## Running
 
@@ -214,15 +219,14 @@ frontend's repo at the full sha on its `context:` line (eabd178d1bd6); a sibling
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user with 4 CPUs
 (the block loop and the forecast's three scenarios) and 1 GB on the host's network; it is healthy while
-`dtaostats.json` is younger than 300 s, and a stop gives it 90 s: after SIGTERM it sends no new request or retry,
-every wait ends and the forecast's children stop; a request in flight ends within its 60 s timeout, then it exits 0.
-A block whose answers are all in is written; any other is left for the next start. The page keeps the frontend's
-hardening (`/tmp` in memory, no capabilities, `/healthz`).
+`dtaostats.json` is younger than 300 s. A stop gives it 90 s: after SIGTERM it sends no new request or retry, every
+wait ends, the forecast's children stop, a request in flight ends within its 60 s timeout, a block whose answers are
+all in is written, then it exits 0. The page keeps the frontend's hardening (`/tmp` in memory, no capabilities,
+`/healthz`).
 
-The stack smoke (profile `smoke`: an internal network with no way out, no port) runs a node stand-in with the golden-2
-answers, the writer once, the page, and a check that both served files equal the golden pins (docs/design.md). It is
-offline with `P1_CONTEXT` set to a `git archive` copy of the frontend at the `context:` sha and both base images
-present. The last `smoke` is load-bearing: without it, `up` also starts `backend` (the live node) and `web` (8080).
+The stack smoke (profile `smoke`: an internal network with no way out) runs a golden-2 node stand-in, the writer once,
+the page and a check that both served files equal the golden pins; offline with `P1_CONTEXT` a `git archive` copy of
+the frontend and both base images present. The last `smoke` matters: without it `up` starts `backend` and `web` too.
 
     mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
     P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
@@ -234,16 +238,14 @@ Measured on golden block 2 with the defaults, on a shared build host (12 cores, 
 
 | what | measured |
 |---|---|
-| a block's reads | 3 POSTs, 16 HTTP requests, 0.628 MB received (the INFO line below; recorded answers on loopback) |
-| a block's compute | 0.1 s (`compute_s`) |
+| a block | 3 POSTs, 16 HTTP requests, 0.628 MB received, 0.1 s computing (the INFO line below; recorded answers on loopback) |
 | disk | a block's JSON is 281,832 B without the forecast's cells: the 7,200 in `blocks/` take 2,029,190,400 B (2.03 GB); the latest pair adds 281,832 + 137,462 B |
 | the forecast's time | its three scenarios on 4 cores: the 1-day cells after 172 s, the 1-week cells after 1,365 s, the 4-week cells after about 91 minutes (estimated: four times the 1-week time) |
 | the forecast's memory | peak resident (VmHWM): about 35 MB each child process, 38 MB the writer, 17 MB the resource tracker |
 
 ## Logs
 
-The loop on the recorded golden-2 answers (`tests/golden_node.py`, offline), restarted with a resume point 888
-blocks back, then stopped:
+The loop on the recorded golden-2 answers (`tests/golden_node.py`), with a resume point 888 blocks back, then stopped:
 
     2026-12-02T15:42:15Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=3 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 OUT_DIR=out LOG_LEVEL=INFO spec=497
     2026-12-02T15:42:15Z INFO forecast start block=9631888 scenarios=none,root,root_miner workers=3 horizons=7200,50400,201600
@@ -267,18 +269,16 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
 
-`601 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. The golden-2 run
-(`tests/test_main.py`: the recorded answers, the golden settings and clock) writes files with fixed sha256: the JSON
-`f82439ca9add...` as the writer serialises it, `json.dumps(doc, allow_nan=False)` (separators ", " and ": ", keys in
-insertion order, no trailing newline), and the CSV `34b70eecc73d...` as `csv.writer` writes it with "\n" line ends.
+`609 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. The golden-2 run (`tests/test_main.py`) writes files
+with fixed sha256: the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it (separators ", " and
+": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer` with "\n" line ends.
 `tests/test_site.py` alone is the site parity: on block 9,631,888 our files equal the site's own capture on 128 of
 128 rows in every column computed the same way (Why our numbers differ). docs/design.md lists what each test proves.
 
 ## Known limits
 
-- 16 CSV-only columns (X1, X2, stakef, phi, adebt, abought, underwater, F, gain, gain100 ... gain140000) are
-  empty: their formulas are unknown. TH0f = stakef + phi and adebt = alpha_in x phi hold on today's rows,
-  but phi is not a constant (0.05 on 122 of 128).
+- 9 CSV-only columns (F, gain, gain100 ... gain140000) are empty: F has no known formula yet, and today's
+  gain = tao_in x (1 - F) on 128 of 128 rows, so the gains wait for F.
 - TH is a site constant ("3000" on 128 of 128 rows of both cached captures, blocks 9,631,583 and 9,631,888)
   and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.

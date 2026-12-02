@@ -5,6 +5,8 @@ import ast
 import dataclasses
 import pathlib
 
+import pytest
+
 from dtaostats import choices, fields, reads, writer
 from dtaostats.chain.fixed import U64_MAX, udiv
 from dtaostats.decode import decode
@@ -156,11 +158,38 @@ def test_legacy_inputs_follow_the_choices():
 
 
 def test_open_fields_are_null_and_the_site_fitted_ones_are_kept():
-    """Every OPEN field is None (an empty CSV cell); TH and TH0f are kept (128 of 128, test_site.py)."""
+    """Every OPEN field (F and the gains) is None (an empty CSV cell); TH, TH0f and the trade model are kept
+    (128 of 128, test_site.py)."""
     metrics = fields.site_metrics(**SITE_ROW)
     assert {key: metrics[key] for key in fields.OPEN} == dict.fromkeys(fields.OPEN)
     assert (metrics["TH"], metrics["TH0f"]) == (3000, 1000.0)
+    assert {key: metrics[key] for key in fields.TRADE} == fields.trade_model(1000.0, 10.0, 0.5)
     assert fields.site_metrics(**SITE_ROW, unit=10**9)["TH0f"] == 1000.0 * 10**9
+
+
+@pytest.mark.parametrize("th0f, stakef, underwater", [(0.04, 0, False), (0.15, 0.15 - 0.05, False),
+                                                      (10.0, 10.0 - 0.05, True)])
+def test_the_trade_model_at_an_even_pool(th0f, stakef, underwater):
+    """At w2 = 1/2 the exponents are 2 and 1: Q = 1 / (1 - phi)^2, abought = alpha_in x X1 x (1 - 1 / X2). Below
+    TH0f = 0.05 nothing is staked (stakef 0, an int as the site writes it) and phi = TH0f."""
+    model = fields.trade_model(th0f, 10.0, 0.5)
+    phi = th0f - stakef
+    q = 1 / (1 - phi) ** 2
+    x1 = 1 / (1 + stakef * q)
+    x2 = 1 + x1 * (q - 1)
+    assert {key: model[key] for key in fields.TRADE[:-1]} == pytest.approx(
+        {"stakef": stakef, "phi": phi, "adebt": 10 * phi, "X1": x1, "X2": x2, "abought": 10 * x1 * (1 - 1 / x2)},
+        rel=1e-12)
+    assert model["underwater"] is underwater and type(model["stakef"]) is (int if not stakef else float)
+
+
+@pytest.mark.parametrize("change, why", [({"tao_in": 0.0}, "tao_in = 0"),
+                                         ({"weight": (2, 2)}, "balancer weight w2 not in (0, 1)"),
+                                         ({"weight": (0, 2)}, "balancer weight w2 not in (0, 1)")])
+def test_an_undefined_trade_model_is_zero_and_named(change, why):
+    metrics = fields.site_metrics(**{**SITE_ROW, **change})
+    assert {key: metrics["undefined"][key] for key in fields.TRADE} == dict.fromkeys(fields.TRADE, why)
+    assert [metrics[key] for key in fields.TRADE] == [0.0] * 6 + [False]
 
 
 def test_liq_price_switches_regime_after_the_refund_block():
@@ -202,7 +231,8 @@ def test_every_zero_denominator_is_undefined_and_named():
         "liq_price": "alpha_in + alpha_held = 0", "alpha_ratio": "alpha_held = 0", "low_ratio_pct": dump,
         "liq_ratio_pct": "alpha_in + alpha_held = 0"}
     assert undefined(alpha_out=0.0) == {"alpha_burned_pct": "alpha_out = 0"}
-    assert undefined(tao_in=0.0) == {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0", "TH0f": "tao_in = 0"}
+    assert undefined(tao_in=0.0) == {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0", "TH0f": "tao_in = 0",
+                                     **dict.fromkeys(fields.TRADE, "tao_in = 0")}
     metrics = fields.site_metrics(**{**SITE_ROW, "alpha_in": 0.0, "alpha_held": 0.0, "registered_at": 3})
     assert all(metrics[key] == 0.0 for key in metrics["undefined"])
 

@@ -444,7 +444,8 @@ def test_write(tmp_path):
     assert [row[c] for c in ("sn", "registered_at", "price", "alpha_protocol", "tao_dereg_excess", "w2",
                              "miner_burn", "alpha_in/alpha_held", "alpha_burned%", "liq_price/price%")] == [
         "4", "4920350", "0.3", "0", "0", "0.4", "100.0000", "0.9090909090909091", "8.3333", "90.9091"]
-    assert row["est_yield_per_4week%"] == row["stakef"] == row["gain140000"] == row["drain_note"] == ""
+    assert row["est_yield_per_4week%"] == row["F"] == row["gain140000"] == row["drain_note"] == ""
+    assert (float(row["stakef"]), row["underwater"]) == (10.0 - 0.05, "True")  # TH0f = 3000 / 300
     yields = [doc["sn4"]["observed"][key] for key, *_ in fields.YIELDS]  # alpha still splits: validator alpha > 0
     assert all(value > 0 for value in yields)
     day = site_day(2, 100 / 2300, 1100)  # the site's yields: root's R w 100 over 100 + 1000 + 1200
