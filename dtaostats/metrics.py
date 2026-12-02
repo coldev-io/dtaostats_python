@@ -222,7 +222,7 @@ def _num(v):
 def takeover_columns(x, y, w, th: float) -> dict:
     """The TH ... underwater columns of the original dtaostats.csv for a budget of `th` TAO.
 
-    Reverse-engineered from the original's output (DESIGN.md, "Takeover columns"):
+    Reverse-engineered from the original's output (docs/takeover-columns.md):
     t = TH/tao_in is split into phi = min(5 %, t) and stakef = t - phi; with
     a = (1 - phi)^(1/w), the inverse price factor of buying phi of the pool's alpha:
     X1 = a/(a + stakef), X2 = (1 + stakef)/(a + stakef), adebt = phi * alpha_in and

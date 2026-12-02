@@ -86,11 +86,11 @@ Rules:
 | `price_drop_four_weeks` | `price_drop_four_weeks%` | C | % | … after 28 days |
 | `net_yield_per_4week` | `net_yield_per_4week%` | C | % | (1 + 4w yield)(1 − 4w drop) − 1 |
 | `miner_burn` | same | C | % | 100 · `MinerBurned` |
-| `est_yield_per_4week` | `est_yield_per_4week%` | C | % | the same with miners also selling their incentive |
+| `est_yield_per_4week` | `est_yield_per_4week%` | C | % | the same with miners also selling their incentive (`--miner-sell`: by default what lands on their own hotkey) |
 | `TH` | same | X | τ | takeover budget (`--takeover-tao`) |
 | `TH0f` | same | X | fraction | TH / tao_in |
 | `balancer_weight_tao` | `w2` | X | fraction | w, `Swap.SwapBalancer` |
-| `X1`, `X2` | same | X | ratio | takeover intermediates (DESIGN.md, "Takeover columns") |
+| `X1`, `X2` | same | X | ratio | takeover intermediates (docs/takeover-columns.md) |
 | `stakef` | same | X | fraction | TH0f − phi |
 | `phi` | same | X | fraction | min(0.05, TH0f) |
 | `adebt` | same | X | α | phi · alpha_in |
