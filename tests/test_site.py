@@ -280,17 +280,46 @@ def test_site_fitted_th_and_th0f(golden, site):
     assert count((ours[n][2]["TH0f"], float(CSV[n]["TH0f"])) for n in CSV) == 128
 
 
-def test_open_fields_relations_hold_but_their_inputs_are_unknown():
-    """The relations among the site-only columns hold (TH0f = stakef + phi, adebt = alpha_in x phi, underwater =
-    abought <= adebt, gain = gain3000), but phi and abought have no known formula, so stakef, phi, adebt, abought
-    and underwater stay null. phi is not a constant: 0.05 on 122 rows."""
-    def num(n, column):
-        return float(CSV[n][column])
-    assert sum(abs(num(n, "TH0f") - num(n, "stakef") - num(n, "phi")) <= 1e-9 for n in CSV) == 128
-    assert count(((num(n, "adebt"), num(n, "alpha_in") * num(n, "phi")) for n in CSV), tol=1e-6) == 128
-    assert sum((CSV[n]["underwater"] == "True") == (num(n, "abought") <= num(n, "adebt")) for n in CSV) == 128
+# The trade-model columns against the site's on the capture row's own inputs: the largest rel error allowed, each at
+# or below the worst one the offline analysis of the capture found (0, 0, 0, 0, 3.3e-15, 4.2e-16 and 2.93e-14)
+TRADE_TOL = {"TH0f": 0, "stakef": 0, "phi": 0, "adebt": 0, "X1": 3.3e-15, "X2": 4.2e-16, "abought": 2.93e-14}
+
+
+def test_the_trade_model_columns_fit_the_sites_on_its_own_inputs(site):
+    """fields.trade_model, a TH = 3000 TAO position: TH0f = TH / tao_in, stakef = max(0, TH0f - 0.05), phi = TH0f -
+    stakef, adebt = alpha_in x phi, Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1),
+    e = w2 / (1 - w2), abought = alpha_in x X1^e x (1 - X2^-e), underwater = abought < adebt. w2 is the site's
+    column of that name, the pool's quote weight (test_quote_weight_and_trading_price). On each capture row's own
+    inputs every column is the site's within TRADE_TOL on 128 of 128 rows, underwater on 128 (72 True). phi is 0.05
+    on 122 rows; on the other 6, TH0f <= 0.05, stakef is 0 and phi is TH0f."""
+    for column, tol in TRADE_TOL.items():
+        assert count(((site[n][column], float(CSV[n][column])) for n in CSV), tol) == 128, column
+    assert sum(str(site[n]["underwater"]) == CSV[n]["underwater"] for n in CSV) == 128
+    assert sum(CSV[n]["underwater"] == "True" for n in CSV) == 72
+    assert sum(abs(site[n]["phi"] - 0.05) <= 1e-12 for n in CSV) == 122
+    assert sum(site[n]["stakef"] == 0 for n in CSV) == sum(CSV[n]["stakef"] == "0" for n in CSV) == 6
+
+
+def test_our_trade_model_columns_against_the_sites(by_default):
+    """Our golden run, from the chain's tao_in, alpha_in and quote weight (equal to the capture's but in the last
+    bits): each trade-model column within rel 1e-13 of the site's on 128 of 128 rows, underwater on 128, and a zero
+    stakef written 0, as the site writes it."""
+    _, table = by_default
+    for column in TRADE_TOL:
+        assert count(((float(table[n][column]), float(CSV[n][column])) for n in CSV), 1e-13) == 128, column
+    assert sum(table[n]["underwater"] == CSV[n]["underwater"] for n in CSV) == 128
+    assert sum(table[n]["stakef"] == CSV[n]["stakef"] == "0" for n in CSV) == 6
+
+
+def test_f_and_the_gains_stay_open(by_default):
+    """F has no known formula yet. The site's gain = tao_in x (1 - F) on 128 of 128 rows (exactly), and gain3000 =
+    gain, so gain and gain100 .. gain140000 wait for F: empty cells."""
+    _, table = by_default
+    assert count(((float(CSV[n]["gain"]), float(CSV[n]["tao_in"]) * (1 - float(CSV[n]["F"]))) for n in CSV), 0) == 128
     assert sum(CSV[n]["gain"] == CSV[n]["gain3000"] for n in CSV) == 128
-    assert sum(abs(num(n, "phi") - 0.05) <= 1e-12 for n in CSV) == 122
+    assert fields.OPEN == ("F", "gain", "gain100", "gain300", "gain1000", "gain3000", "gain10000", "gain30000",
+                           "gain140000")
+    assert all(table[n][column] == "" for n in CSV for column in fields.OPEN)
 
 
 def test_why_our_numbers_differ(golden):

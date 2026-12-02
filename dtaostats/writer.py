@@ -399,9 +399,9 @@ def render_json(snapshot, found, run, now, bar):
 
 
 def _csv_row(netuid, legacy, observed, site, values, forecast=None):
-    """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f; the OPEN ones empty),
-    with today's text rules; then the `observed` group as JSON writes it, under `observed.` names. forecast: the
-    row's forecast columns (forecast.legacy.cells), in today's 4-decimal text; empty cells without one."""
+    """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f, the trade model; the OPEN
+    ones empty), with today's text rules; then the `observed` group as JSON writes it, under `observed.` names.
+    forecast: the row's forecast columns (forecast.legacy.cells), in today's 4-decimal text; empty cells without one."""
     cells = {
         "sn": netuid,
         **site,

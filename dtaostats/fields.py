@@ -55,12 +55,15 @@ DIRECT = {
 LATE_DEFAULTS = {"TotalAlphaStaked": 0, "SubnetEpochConsensus": "Yuma"}
 
 # Fields whose formula is not known are null (JSON) / an empty cell (CSV), never a guessed number.
+# No known formula: F does not match the site yet, and the site's gain = tao_in x (1 - F), so the gains wait for F
 OPEN = (
-    "stakef", "phi",  # TH0f = stakef + phi holds on the site, but neither term is known
-    "adebt",  # = alpha_in x phi, open while phi is
-    "X1", "X2", "abought", "underwater", "F",
-    "gain", "gain100", "gain300", "gain1000", "gain3000", "gain10000", "gain30000", "gain140000",
+    "F", "gain", "gain100", "gain300", "gain1000", "gain3000", "gain10000", "gain30000", "gain140000",
 )
+# The site's trade model of a TH-TAO position, the CSV columns stakef .. underwater: closed forms that fit the capture
+# of golden block 2 on 128 of 128 rows (tests/test_site.py). SITE_PHI caps phi, the debt share.
+SITE_PHI = 0.05
+TRADE = ("stakef", "phi", "adebt", "X1", "X2", "abought", "underwater")
+WEIGHT = "balancer weight w2 not in (0, 1)"
 
 
 def not_started(snapshot):
@@ -207,6 +210,24 @@ def site_yields(row, site_root_prop):
     return {key: day * days / parts for key, days, parts in YIELDS}, {}
 
 
+def trade_model(th0f, alpha_in, w2):
+    """The site's trade-model columns from TH0f = TH / tao_in, alpha_in (alpha) and the pool's quote weight w2,
+    0 < w2 < 1: stakef = max(0, TH0f - 0.05), phi = TH0f - stakef, adebt = alpha_in x phi; Q = (1 - phi)^(-1 / w2),
+    X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1); with e = w2 / (1 - w2), abought = alpha_in x X1^e x
+    (1 - X2^-e); underwater = abought < adebt. Q and abought are computed in the float order closest to the site's
+    numbers (tests/test_site.py)."""
+    stakef = max(0, th0f - SITE_PHI)  # an int 0 when nothing is staked, written "0" as the site writes it
+    phi = th0f - stakef
+    q = 1 / (1 - phi) ** (1 / w2)
+    x1 = 1 / (1 + stakef * q)
+    x2 = 1 + x1 * (q - 1)
+    e = w2 / (1 - w2)
+    abought = alpha_in * x1 ** e * (1 - 1 / x2 ** e)
+    adebt = alpha_in * phi
+    return {"stakef": stakef, "phi": phi, "adebt": adebt, "X1": x1, "X2": x2, "abought": abought,
+            "underwater": abought < adebt}
+
+
 def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol, weight,
                  registered_at, refund_block, miner_burned, miner_slot, unit=1):
     """One row's derived fields, each by the formula the site's rows fit.
@@ -259,9 +280,17 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     # T - Hd x eq_price when eq_price > price (that is, A > Hd), else 0; with T, A > 0 it equals
     # T (A - Hd)^2 / (A + Hd)^2, computed here without the float cancellation.
     excess = T * (A - Hd) ** 2 if A > Hd else 0
+    th0f = ratio("TH0f", SITE_TH * unit, T, "tao_in")  # site-fitted: TH / tao_in, 128/128
+    w2 = quote / scale
+    why = undefined.get("TH0f") or (None if 0 < w2 < 1 else WEIGHT)
+    if why is None:
+        trade = trade_model(th0f, A / unit, w2)
+    else:  # 0.0 (False for underwater) and named, as an undefined ratio
+        trade = {**dict.fromkeys(TRADE, 0.0), "underwater": False}
+        undefined.update(dict.fromkeys(TRADE, why))
     return {
         "price": price,  # T / A; 128/128
-        "w2": quote / scale,  # the quote weight
+        "w2": w2,  # the quote weight
         "low_price": low_price,  # tao_locked / (A + Hd - P); 128/128
         "eq_price": eq_price,  # 4 T A / (A + Hd)^2; 128/128
         "alpha_ratio": ratio("alpha_ratio", A, Hd, "alpha_held"),  # A / Hd; 128/128
@@ -279,7 +308,8 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
         "liq_ratio_pct": ratio("liq_ratio_pct", 100 * liq_price, price, "price", of=("liq_price", "price")),
         "alpha_burned_pct": ratio("alpha_burned_pct", 100 * alpha_burned, alpha_out, "alpha_out"),
         "TH": SITE_TH,  # site-fitted, kept: 128/128
-        "TH0f": ratio("TH0f", SITE_TH * unit, T, "tao_in"),  # site-fitted, kept: TH / tao_in, 128/128
+        "TH0f": th0f,
+        **trade,  # the site's trade model (trade_model), each column 128/128
         **dict.fromkeys(OPEN),  # no known formula
         "undefined": undefined,  # filled as the outputs above are computed
     }

@@ -28,8 +28,9 @@ The same: the started non-root subnets in ascending price (128 rows at block 9,6
 order), today's 15 JSON keys and 48 CSV columns in today's order and types, each computed the way the site computes
 it unless a modelling choice below says otherwise. At that block, with the default choices, `price`, `trading_price`,
 `low_price`, `tao_in`, `alpha_in`, `alpha_held`, `alpha_ratio`, `tao_locked`, `liq_price` and the CSV
-`registered_at`, `alpha_protocol`, `w2`, `TH` and `TH0f` equal today's on 128 of 128 rows (rel 1e-9); with
-`ALPHA_OUT=site`, so do `alpha_out`, `alpha_burned`, `root_prop` and the four yield columns (at 4 decimals).
+`registered_at`, `alpha_protocol`, `w2`, `TH`, `TH0f` and the trade-model columns `stakef`, `phi`, `adebt`, `X1`,
+`X2`, `abought` and `underwater` (Data) equal today's on 128 of 128 rows (rel 1e-9); with `ALPHA_OUT=site`, so do
+`alpha_out`, `alpha_burned`, `root_prop` and the four yield columns (at 4 decimals).
 `trading_price` is the chain's spot: `observed.trading_price_bits` / 2^64.
 
 New, per subnet in `observed` and at the top level:
@@ -101,7 +102,7 @@ the ledger below lists the v497 runtime changes by number.
 | miner_burn (CSV) | 37 | SN43 0.0000 | 78.9895 | +78.9895 | the chain's MinerBurned at the block; today's is that value floored to 65535 parts on 123 of 128 rows and shows 0 or 100 on 5 (SN12, 43, 44, 93, 120) (26) | test_the_sites_miner_burn_is_floored_to_65535_parts_or_stale |
 | tao_dereg_excess | 40 | SN3 2661.490976 | 2661.491226 | +0.00025 | rounding only: the same sign on 128 of 128 rows, within 2.5e-4 TAO | test_dereg_excess_sign_mask_and_tolerance |
 | yield_4wpct, 5 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built | meta.model_pending |
-| X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | no known formula yet | test_open_fields_relations_hold_but_their_inputs_are_unknown |
+| F, gain, gain100 ... gain140000 (9 CSV columns) | 128 | numbers | empty | - | F is not matched yet; today's gain = tao_in x (1 - F) on 128 of 128 rows and gain3000 = gain, so the gains wait for F | test_f_and_the_gains_stay_open |
 
 ### The runtime-change ledger (37 rows)
 
@@ -209,7 +210,14 @@ a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cel
 `observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), and
 `drain_note` last: 104 unique header names. Today's columns keep two site rules: `registered_at` =
 max(NetworkRegisteredAt, 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in
-`alpha_protocol` and `tao_dereg_excess` is written `0`.
+`alpha_protocol`, `tao_dereg_excess` and `stakef` is written `0`.
+
+The trade-model columns, the site's model of a TH-TAO position in the pool (TH = 3000, today's constant):
+TH0f = TH / tao_in, stakef = max(0, TH0f - 0.05), phi = TH0f - stakef, adebt = alpha_in x phi,
+Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1), and with e = w2 / (1 - w2),
+abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is the pool's quote weight. When
+tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
+`F` and the gains have no known formula yet: empty cells.
 
 The contract is `schema/dtaostats.schema.json` (sha12 8de96e4da629; the frontend and the docs copy it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
@@ -314,9 +322,9 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 session, and `tests/test_network.py` holds the public endpoints to one place (`dtaostats/rpc.py`) and the default
 node to one line (`docker-compose.yml`).
 
-`601 passed, 4 skipped, 6395 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
+`609 passed, 4 skipped, 6395 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
 at its own hash, the catch-up and the jump, the restart from the resume point, the past-block folder, retention,
-backoff, the stop); the golden-2 run writes files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...);
+backoff, the stop); the golden-2 run writes files with fixed sha256 (JSON f82439ca9add..., CSV e6baa2ac0c45...);
 function 1 equals the chain's DynamicInfo;
 section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks; the chain
 functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
@@ -351,11 +359,10 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
 
 - No `sim`, and `next` holds only a refreshed gate bar: `yield_4wpct`, the 9 CSV yield / drop columns and
   `totals.root_sell_tao_per_block` are null or empty (`meta.model_pending`).
-- 16 CSV-only columns (X1, X2, stakef, phi, adebt, abought, underwater, F, gain, gain100 ... gain140000) are
-  empty: their formulas are unknown. TH0f = stakef + phi and adebt = alpha_in x phi hold on today's rows,
-  but phi is not a constant (0.05 on 122 of 128).
+- 9 CSV-only columns (F, gain, gain100 ... gain140000) are empty: F has no known formula yet, and today's
+  gain = tao_in x (1 - F) on 128 of 128 rows, so the gains wait for F.
 - TH is a site constant ("3000" on 128 of 128 rows of both cached captures, blocks 9,631,583 and 9,631,888)
-  and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open (MATRIX D06).
+  and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open.
 - alpha_held is the chain-counter form, not today's sum of holdings; the alpha_out and miner_burn gaps with
   today's site are open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
