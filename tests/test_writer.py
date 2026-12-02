@@ -2,6 +2,7 @@
 
 import csv
 import dataclasses
+import io
 import json
 import logging
 import os
@@ -14,10 +15,12 @@ from dtaostats.chain.etao import accrue_split
 from dtaostats.chain.fixed import Q32, Q64, U64_MAX
 from dtaostats.reads import Snapshot
 from .fakes import FIXTURES, SELFCHECK_NETUID
+from .test_main import golden_run
 
 RAO = 10**9
 QUARTER = U64_MAX // 4  # 4 slot parts: a U96F32 fraction of 2^30 - 1, just under 1/4
 SITE = FIXTURES / "dtaostats-io"
+CAPTURE = FIXTURES / "dtaostats-io-044910Z"  # the site's own files at golden block 2 (9,631,888)
 VALUES = {
     "SubnetTAO": 300 * RAO,
     "SubnetAlphaIn": 1000 * RAO,
@@ -92,6 +95,22 @@ def test_legacy_keys_are_todays():
 def test_legacy_columns_are_todays():
     with open(SITE / "dtaostats.csv", newline="") as f:
         assert writer.LEGACY_COLUMNS == tuple(next(csv.reader(f)))
+
+
+def test_the_written_golden_2_files_lead_with_the_sites_keys_and_columns_of_the_same_block(tmp_path):
+    """Against the site's own capture of golden block 2: the written golden-2 JSON has the capture's 128 rows, and
+    each row's first 15 keys are that row's keys there, in order; the written CSV's first 48 headers are the
+    capture's."""
+    files, _ = golden_run(tmp_path)
+    ours = json.loads(files["dtaostats.json"])
+    site = json.loads((CAPTURE / "dtaostats.json").read_text())
+    rows = [key for key in site if key.startswith("sn")]
+    assert len(rows) == 128 and set(rows) == {key for key in ours if key.startswith("sn")}
+    assert sum(len(site[key]) == 15 and list(ours[key])[:15] == list(site[key]) for key in rows) == 128
+    with open(CAPTURE / "dtaostats.csv", newline="") as f:
+        header = next(csv.reader(f))
+    assert len(header) == 48
+    assert next(csv.reader(io.StringIO(files["dtaostats.csv"].decode())))[:48] == header
 
 
 def site_day(alpha_emission, root_prop, staked):
