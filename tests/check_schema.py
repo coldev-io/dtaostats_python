@@ -3,8 +3,7 @@
   python -I check_schema.py [--p2] SCHEMA DATA  exit 0 = pass, 1 = data mismatch, 2 = schema fault
   python -I check_schema.py --table SCHEMA      print every declared key path with its type
 
---p2 checks a P2 file: meta, optional in the schema so that site files
-validate, is then required (Addendum C1).
+--p2 requires the meta object. It is optional when checking a site file.
 
 Implements the part of JSON Schema 2020-12 the schema uses: $ref (local JSON
 pointers), type, enum, const, pattern, properties, patternProperties,
@@ -24,11 +23,14 @@ Four rules beyond JSON Schema, each reporting one mismatch line:
   under one of those keys, anywhere in the data, must be listed in the
   data's meta.model_pending.
 - order: in each row, the legacy keys (the row schema's required list) come
-  first, in that order (Addendum C4).
-- equal: a row's yield_4wpct equals its sim.root_miner.201600.est_yield_pct
-  when both exist and are numbers (Addendum C4).
-- not started: no sn<netuid> row for a netuid that meta.not_started lists
-  (Addendum C4).
+  first, in the schema's order.
+- equal: a numeric yield_4wpct must match the four-week return selected by
+  meta.choices. ROOT_SELL and MINER_SELL each default to "all". With both
+  selling, use root_miner's estimated yield. With only root selling, use
+  root's net yield. Compare when the inputs are numeric. With neither selling,
+  compare nothing because the file does not carry the forecast's own observed
+  four-week yield. Selling by miners alone has no scenario.
+- not started: a netuid listed in meta.not_started cannot have a subnet row.
 """
 import functools
 import hashlib
@@ -52,7 +54,6 @@ ANNOTATIONS = {"$schema", "$id", "$defs", "$comment", "title", "description", "f
 OBJECT_KEYWORDS = ("properties", "patternProperties", "additionalProperties",
                    "propertyNames", "required")
 SINGLE_SUBSCHEMAS = ("additionalProperties", "propertyNames", "items")
-EQUAL_PAIRS = [("yield_4wpct", ("sim", "root_miner", "201600", "est_yield_pct"))]
 SCENARIO = re.compile(r"sell_scenario: ([^.(]+)")
 MAX_SHOWN = 50
 
@@ -301,7 +302,7 @@ class Schema:
         self.check(data, self.root, "")
         meta = data.get("meta") if isinstance(data, dict) else None
         if p2 and isinstance(data, dict) and "meta" not in data:
-            self.fail("", "required key meta missing (--p2: every P2 file carries meta, Addendum C1)")
+            self.fail("", "required key meta missing (--p2 requires it)")
         listed = meta.get("model_pending") if isinstance(meta, dict) else None
         self.check_pending(data, listed if isinstance(listed, list) else [])
         self.check_order(data)
@@ -330,16 +331,30 @@ class Schema:
             head = list(fields)[:len(wanted)]
             if head != wanted:
                 i = next(i for i, (a, b) in enumerate(zip(head, wanted)) if a != b)
-                self.fail(join("", row), "legacy key order: key %d is %s, the schema order wants %s (Addendum C4)"
+                self.fail(join("", row), "legacy keys must come first in the schema's order (key %d is %s, expected %s)"
                           % (i + 1, head[i], wanted[i]))
 
     def check_equal(self, data):
+        choices = dig(data, ("meta", "choices"))
+        choices = choices if isinstance(choices, dict) else {}
+        pair = (choices.get("ROOT_SELL", "all"), choices.get("MINER_SELL", "all"))
+        if pair == ("none", "all"):
+            self.fail("meta.choices", "ROOT_SELL=none with MINER_SELL=all has no forecast scenario")
+            return
+        if pair == ("all", "none"):
+            path = ("sim", "root", "201600", "net_yield_pct")
+        elif pair == ("none", "none"):
+            return
+        else:
+            path = ("sim", "root_miner", "201600", "est_yield_pct")
+        source = ".".join(path)
         for row, fields in self.rows(data):
-            for flat, deep in EQUAL_PAIRS:
-                a, b = fields.get(flat), dig(fields, deep)
-                if TYPES["number"](a) and TYPES["number"](b) and a != b:
-                    self.fail(join(join("", row), flat), "%r, but %s is %r; they must be equal (Addendum C4)"
-                              % (a, ".".join(deep), b))
+            flat, expected = fields.get("yield_4wpct"), dig(fields, path)
+            if not TYPES["number"](flat) or not TYPES["number"](expected):
+                continue
+            where = join(join("", row), "yield_4wpct")
+            if flat != expected:
+                self.fail(where, "%r, expected %r from %s" % (flat, expected, source))
 
     def check_not_started(self, data, not_started):
         seen = set()
@@ -349,7 +364,7 @@ class Schema:
             seen.add(netuid)
             row = "sn%d" % netuid
             if isinstance(data, dict) and row in data and row not in self.failed:
-                self.fail(row, "a row for netuid %d, which meta.not_started lists (Addendum C4)" % netuid)
+                self.fail(row, "netuid %d appears in meta.not_started and cannot have a row" % netuid)
 
     def merged(self, node):
         if isinstance(node, bool):

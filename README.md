@@ -129,9 +129,11 @@ the ledger below lists the v497 runtime changes by number.
   `etao` are the terms of H+1's block-start hook computed from H's state (pure functions of H). On a bar
   refresh block ((H+1) % 360 == 0) they use the refreshed bar, shown in `next.EmissionGateBar`; on the real
   pair 9,632,519 / 9,632,520 it equals the bar the chain stored at H+1 (tests/test_pair3.py).
-- SA01b: sell_scenario per field: the 4 legacy yields = none; price drops and net 4w = root; `yield_4wpct` =
-  root_miner; new fields = none (`meta.sell_scenario`). SA02: oracle maintained (`meta.oracle`). SA03: a
-  block author is present. SA04: no user extrinsics after H. SA07 / SA08: chain integers, production Config.
+- SA01b: sell_scenario per field: the 4 legacy yields = none; price drops and net 4w = root by default
+  (`ROOT_SELL`); `yield_4wpct` equals the forecast cell its selling choices pick (`ROOT_SELL`, `MINER_SELL`;
+  root_miner by default), as checked by `tests/check_schema.py`; new fields = none (`meta.sell_scenario`). SA02:
+  oracle maintained (`meta.oracle`). SA03: a block author is present. SA04: no user extrinsics after H. SA07 /
+  SA08: chain integers, production Config.
   SA01-SA04 bind the simulation; no OBSERVED-H number depends on them.
 
 **Exact vs forecast.** Labels (`meta.labels`): OBSERVED-H, PROJECTED-H+1, SIMULATED. Exact = bit-equal:

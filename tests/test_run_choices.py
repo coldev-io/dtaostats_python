@@ -13,9 +13,10 @@ import pytest
 from dtaostats import choices, config, main, reads
 from dtaostats.forecast import adapter, publish
 from dtaostats.rpc import Client
+from .check_schema import main as check_schema
 from .fakes import (BLOCK, GOLDEN_CSV_SHA256, GOLDEN_SPACING, SELFCHECK_NETUID, WRITE_TIME, FakeClock,
                     FakeNode)
-from .test_sim_publish import HORIZONS, make_run
+from .test_sim_publish import HORIZONS, SCHEMA, make_run
 
 URL = "http://node.invalid"
 
@@ -93,9 +94,10 @@ def test_the_loop_gets_the_choices_read_at_start(tmp_path, monkeypatch):
                                           "MINER_SELL": "none"}
 
 
-def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios(tmp_path):
+def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios(tmp_path, capsys):
     """ROOT_SELL=all, MINER_SELL=none: a run of the loop writes yield_4wpct and est_yield_per_4week% from the root
-    scenario's net 4-week yield, not root_miner's."""
+    scenario's net 4-week yield, not root_miner's, and the file passes the shared checker, whose equal rule follows
+    meta.choices."""
     node, clock = FakeNode(), FakeClock()
     client = Client(URL, spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
@@ -122,3 +124,6 @@ def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios
     rows = {int(r["sn"]): r for r in csv.DictReader(io.StringIO((tmp_path / "dtaostats.csv").read_text()))}
     assert rows[1]["est_yield_per_4week%"] == rows[1]["net_yield_per_4week%"]
     assert float(rows[1]["est_yield_per_4week%"]) == pytest.approx(root, abs=5e-5)  # within 4-decimal rounding
+    capsys.readouterr()
+    assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "PASS"

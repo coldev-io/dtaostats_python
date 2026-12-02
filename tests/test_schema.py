@@ -27,7 +27,7 @@ def sha256(path):
 
 def test_the_schema_and_the_checker_are_the_pinned_files():
     assert sha256(SCHEMA).startswith("8de96e4da629")
-    assert sha256(CHECKER).startswith("80d858823058")
+    assert sha256(CHECKER).startswith("b63364e07b6b")
 
 
 def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
