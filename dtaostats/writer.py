@@ -157,15 +157,18 @@ def subnet_record(values, refund_block, terms=None):
 
     terms = this subnet's emission_terms entry; None outside the emit set, where the TAO emission, the
     share and every etao part are 0 and there is no gate factor (no `gate` / `gate_bits` keys).
+    trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism: 1.0 when it is not 1), the
+    same U64F64 bits as observed.trading_price_bits, / 2^64.
     """
     row = subnet_fields(values)
     site = subnet_metrics(row, refund_block)
     tao, alpha_in, alpha_out, burned = row["tao_in"], row["alpha_in"], row["alpha_out"], row["alpha_burned"]
     held = alpha_out - burned
     protocol, quote = row["alpha_protocol"], row["quote"]
+    spot = spot_bits(values)
     legacy = {
         "price": site["price"],
-        "trading_price": site["trading_price"],
+        "trading_price": spot / FRAC64,
         "low_price": site["low_price"],
         "tao_in": tao / RAO,
         "alpha_in": alpha_in / RAO,
@@ -215,7 +218,7 @@ def subnet_record(values, refund_block, terms=None):
         "tao_emission_rao": str(tao_emission),
         "tao_reservoir_rao": str(row["tao_reservoir"]),
         "alpha_reservoir_rao": str(row["alpha_reservoir"]),
-        "trading_price_bits": str(spot_bits(values)),  # the chain's U64F64 spot (chain.amm.spot)
+        "trading_price_bits": str(spot),  # the chain's U64F64 spot (chain.amm.spot)
         "root_prop_bits": str(row["root_prop"]),
         "moving_price_bits": str(row["moving_price"]),
         "balancer_weight_bits": str(quote),

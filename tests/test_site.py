@@ -96,10 +96,19 @@ def test_d05_dereg_excess_sign_mask_and_tolerance(site):
     assert count(pairs) == 88  # the 81 zeros + 7 positives at rel 1e-9
 
 
-def test_d09_quote_weight_and_trading_price(golden, site):
+def d09(row):
+    """D09, swap pallet/balancer.rs:215-228 (price = (w1 / w2) y / x): price x (1 - w2) / w2, on a capture row's own
+    inputs. The site's row formula only: we publish the chain's spot (chain.amm.spot), which takes the mechanism."""
+    w2 = float(row["w2"])
+    return (1.0 - w2) * float(row["tao_in"]) / (w2 * float(row["alpha_in"]))
+
+
+def test_d09_quote_weight_and_trading_price(golden):
+    """The site's trading_price is D09 on its own row (128 of 128); ours, the chain's spot bits / 2^64, equals it
+    within rel 1e-9 on the same 128 rows."""
     snap, ours = golden
     direct = fields.snapshot_fields(snap)
-    assert count((site[n]["trading_price"], SITE[n]["trading_price"]) for n in CSV) == 128
+    assert count((d09(CSV[n]), SITE[n]["trading_price"]) for n in CSV) == 128
     assert count((direct[n]["quote"] / 10**18, float(CSV[n]["w2"])) for n in CSV) == 128
     assert sum(direct[n]["quote"] / 10**18 == float(CSV[n]["w2"]) for n in CSV) == 94  # bit-equal floats
     assert sum(direct[n]["quote"] == 5 * 10**17 for n in CSV) == 11

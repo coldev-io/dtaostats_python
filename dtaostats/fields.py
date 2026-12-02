@@ -97,7 +97,8 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     are fractions 0..1. T = tao_in, A = alpha_in, Hd = alpha_held, P = alpha_protocol.
 
     Each output: its D id, its v497 cite where the chain defines it, and its parity count on the site capture
-    of golden block 2 (rel 1e-9 on the site's own inputs unless stated; tests/test_site.py).
+    of golden block 2 (rel 1e-9 on the site's own inputs unless stated; tests/test_site.py). The trading price
+    is the chain's own spot, written by the writer (chain.amm.spot), not a row formula.
     """
     T, A, Hd, P = tao_in, alpha_in, alpha_held, alpha_protocol
     quote, scale = weight
@@ -114,8 +115,6 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     excess = T * (A - Hd) ** 2 if A > Hd else 0
     return {
         "price": price,  # T / A; 128/128
-        # D09 swap pallet/balancer.rs:215-228 (price = (w1 / w2) y / x): price x (1 - w2) / w2; 128/128
-        "trading_price": _div((scale - quote) * T, quote * A),
         "w2": quote / scale,  # D09: the quote weight
         "low_price": low_price,  # D02: tao_locked / (A + Hd - P); 128/128
         "eq_price": eq_price,  # D03: 4 T A / (A + Hd)^2; 128/128

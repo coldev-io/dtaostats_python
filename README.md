@@ -16,10 +16,10 @@ read your own node instead (see Configuration); `docker compose down` stops all 
 
 ## What is the same, what is new
 
-The same: the started non-root subnets in ascending price (128 rows at block 9,631,888, the site's rows
-in the site's order), today's 15 JSON keys and 48 CSV columns in today's order and types. At that block
-`price`, `trading_price`, `tao_in`, `alpha_in` and the CSV `registered_at`, `alpha_protocol`, `w2`, `TH`
-and `TH0f` equal today's on 128 of 128 rows (rel 1e-9).
+The same: the started non-root subnets in ascending price (128 rows at block 9,631,888, the site's rows in the site's
+order), today's 15 JSON keys and 48 CSV columns in today's order and types. At that block `price`, `trading_price`,
+`tao_in`, `alpha_in` and the CSV `registered_at`, `alpha_protocol`, `w2`, `TH` and `TH0f` equal today's on 128 of 128
+rows (rel 1e-9). `trading_price` is the chain's spot: `observed.trading_price_bits` / 2^64.
 
 New, per subnet in `observed` and at the top level:
 - chain buys: the last block's chain-buy TAO (SubnetExcessTao) and the protocol alpha it holds;
@@ -206,8 +206,8 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`269 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
-writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
+`271 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+writes files with fixed sha256 (JSON c9288f12201f..., CSV 3479f7b97452...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
 The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tests/fakes.py`), `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.

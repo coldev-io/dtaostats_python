@@ -89,7 +89,7 @@ def test_subnet_record_uses_the_r3_formulas():
     assert tuple(legacy) == writer.LEGACY_KEYS
     assert legacy == {
         "price": 0.3,
-        "trading_price": 0.45,  # price x (1 - w2) / w2, w2 = 0.4
+        "trading_price": 0.45,  # the chain's spot, trading_price_bits / 2^64: price x (1 - w2) / w2, w2 = 0.4
         "low_price": 300_000 / 1495**2,  # tao_locked / (A + Hd - P)
         "tao_in": 300.0,
         "alpha_in": 1000.0,
@@ -243,6 +243,17 @@ def test_an_empty_pool_keeps_numbers():
     legacy, *_ = writer.subnet_record({**VALUES, "SubnetAlphaIn": 0}, refund_block=10)
     assert legacy["price"] == legacy["trading_price"] == legacy["tao_dereg_excess"] == 0
     assert None not in [value for key, value in legacy.items() if key != "yield_4wpct"]
+
+
+def test_the_trading_price_is_the_chains_spot_one_on_a_mechanism_0_subnet():
+    """gpt-1 fn 1/14 SHOULD 2: reserves 120 / 60, quote weight 1/4. The D09 row formula, price x (1 - w2) / w2,
+    gives 6 whatever the mechanism; the chain's spot (swap pallet/impls.rs:22-35) is 1 on a mechanism-0 subnet.
+    The legacy float is the observed U64F64 bits / 2^64 on both."""
+    pool = {**VALUES, "SubnetTAO": 120 * RAO, "SubnetAlphaIn": 60 * RAO, "Swap.SwapBalancer": 25 * 10**16}
+    stable, observed, _ = writer.subnet_record({**pool, "SubnetMechanism": 0}, refund_block=10)
+    assert (stable["trading_price"], observed["trading_price_bits"]) == (1.0, str(Q64))
+    dynamic, observed, _ = writer.subnet_record(pool, refund_block=10)
+    assert (dynamic["trading_price"], observed["trading_price_bits"]) == (6.0, str(6 * Q64))
 
 
 def test_not_started_subnets_get_no_row():

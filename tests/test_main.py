@@ -1,7 +1,9 @@
 """Run tests. The golden replay runs --once offline against the node recorded at block 9631888
 (fakes.FakeNode, answered by key), with the per-subnet self-checks on the recorded netuid 72."""
 
+import csv
 import hashlib
+import io
 import json
 import logging
 
@@ -61,6 +63,18 @@ def test_golden_replay(tmp_path, caplog):
     assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
     out = tmp_path / "b" / "dtaostats.json"
     assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={out}")
+
+
+def test_the_trading_price_is_the_chains_spot_bits_over_2_64(tmp_path):
+    """gpt-1 fn 1/14 SHOULD 2: in both golden-2 files, on all 128 rows, the legacy trading_price (JSON key and CSV
+    column) is the float of observed.trading_price_bits / 2^64, the chain's U64F64 spot (chain.amm.spot)."""
+    files, _ = golden_run(tmp_path)
+    doc = json.loads(files["dtaostats.json"])
+    rows = [doc[key] for key in doc if key.startswith("sn")]
+    assert sum(row["trading_price"] == int(row["observed"]["trading_price_bits"]) / 2**64 for row in rows) == 128
+    table = list(csv.DictReader(io.StringIO(files["dtaostats.csv"].decode())))
+    assert sum(float(row["trading_price"]) == int(row["observed.trading_price_bits"]) / 2**64
+               for row in table) == len(table) == 128
 
 
 def test_a_stage_line_carries_the_seconds_of_its_own_stage(caplog):

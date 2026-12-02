@@ -335,7 +335,7 @@ BAD_CLOCKS = [
 def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value, why):
     code, out = run_main(golden, monkeypatch, capsys, served(golden, **{key: value}))
     assert (code, out[-1]) == (1, "SMOKE FAIL")
-    pin = "FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) pin c952d2d0f16e"
+    pin = "FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) pin c9288f12201f"
     assert [line for line in out if line.startswith("FAIL ")] == [pin] * (why == NOT_READ) + [
         f"FAIL the run's own clock: {why}"]
 
