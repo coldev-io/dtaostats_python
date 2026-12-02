@@ -131,6 +131,10 @@ DOUBLE_MAPS = {i.name: i for i in [
     Item(SM, "RootAlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
 ]}
 TOTAL_HOTKEY_ALPHA = Item(SM, "TotalHotkeyAlpha", S.u64, 0, (B2, ID))
+# miners: who receives each miner's incentive (miner_incentive_shares)
+KEYS = Item(SM, "Keys", S.account, bytes(32), (ID, ID))
+OWNER = Item(SM, "Owner", S.account, bytes(32), (B2,))
+AUTO_STAKE_DESTINATION = Item(SM, "AutoStakeDestination", S.account, None, (B2, ID))
 # beta baskets: the escrow account's stake on each validator hotkey, per subnet
 ALPHA_V2 = Item(SM, "AlphaV2", S.safe_float, 0.0, (B2, B2, ID))
 TOTAL_HOTKEY_SHARES_V2 = Item(SM, "TotalHotkeySharesV2", S.safe_float, 0.0, (B2, ID))
@@ -244,6 +248,7 @@ class ChainState:
     basket_queue: dict = field(default_factory=dict)     # (hotkey, netuid) -> queued alpha (rao)
     root_credits: dict = field(default_factory=dict)     # (hotkey, netuid) -> last root credit (rao)
     basket_holdings: dict = field(default_factory=dict)  # (hotkey, netuid) -> escrow stake (rao)
+    miner_own: dict = field(default_factory=dict)        # netuid -> incentive share staked on miners' own hotkeys
 
 
 def _decode(item: Item, raw: bytes | None):
@@ -320,7 +325,8 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
         st.root_credits[(hk, n)] = divs
         st.root_divs[n] = st.root_divs.get(n, 0) + divs
         st.root_gross[n] = st.root_gross.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
-    await _read_baskets(source, st, sorted(basket_hotkeys | {hk for _, hk, _ in root_pairs}))
+    await asyncio.gather(_read_baskets(source, st, sorted(basket_hotkeys | {hk for _, hk, _ in root_pairs})),
+                         _read_miners(source, st))
     log.info("state: %d subnets, %d basket credits (%d hotkeys), %d dividend earners, "
              "%d root dividend earners", len(st.subnets), len(dmap_keys[0]), st.basket_hotkeys,
              len(dividend_pairs), len(root_pairs))
@@ -344,3 +350,28 @@ async def _read_baskets(source, st: ChainState, hotkeys: list):
         shares, total = _decode(ALPHA_V2, vals[k]), _decode(TOTAL_HOTKEY_SHARES_V2, vals[ks])
         if shares > 0 and total > 0:
             st.basket_holdings[(hk, n)] = shares / total * _decode(TOTAL_HOTKEY_ALPHA, vals[ka])
+
+
+async def _read_miners(source, st: ChainState):
+    """Per subnet, the share of miner incentive that is staked on the earning miner's own
+    hotkey. Incentive of the owner's hotkey is withheld (MinerBurned); a miner whose coldkey
+    set an AutoStakeDestination, or who also validates, adds it to another position."""
+    miners = [(n, uid, v) for n, sub in st.subnets.items() if n
+              for uid, v in enumerate(sub["Incentive"]) if v]
+    keys = [KEYS.key(n.to_bytes(2, "little"), uid.to_bytes(2, "little")) for n, uid, _ in miners]
+    hk_raw = await source.query(keys)
+    hotkeys = [_decode(KEYS, hk_raw[k]) for k in keys]
+    owner_keys = [OWNER.key(hk) for hk in hotkeys]
+    owners = await source.query(owner_keys)
+    dest_keys = [AUTO_STAKE_DESTINATION.key(_decode(OWNER, owners[ok]), n.to_bytes(2, "little"))
+                 for (n, _, _), ok in zip(miners, owner_keys)]
+    dests = await source.query(dest_keys)
+    own, total = {}, {}
+    for (n, _, v), hk, dk in zip(miners, hotkeys, dest_keys):
+        if hk == st.subnets[n]["SubnetOwnerHotkey"]:
+            continue
+        total[n] = total.get(n, 0) + v
+        dest = _decode(AUTO_STAKE_DESTINATION, dests[dk])
+        if (dest is None or dest == hk) and hk not in st.earners.get(n, ()):
+            own[n] = own.get(n, 0) + v
+    st.miner_own = {n: own.get(n, 0) / t for n, t in total.items() if t}

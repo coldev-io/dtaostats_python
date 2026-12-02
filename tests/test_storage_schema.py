@@ -16,7 +16,8 @@ class StorageSchemaTest(unittest.TestCase):
             cls.meta = json.load(f)["storage"]
         cls.items = {f"{i.pallet}.{i.name}": i for i in [
             *st.GLOBALS.values(), *st.SUBNET_MAPS.values(), *st.DOUBLE_MAPS.values(),
-            st.TOTAL_HOTKEY_ALPHA, st.DELEGATES, st.ALPHA_V2, st.TOTAL_HOTKEY_SHARES_V2]}
+            st.TOTAL_HOTKEY_ALPHA, st.DELEGATES, st.ALPHA_V2, st.TOTAL_HOTKEY_SHARES_V2,
+            st.KEYS, st.OWNER, st.AUTO_STAKE_DESTINATION]}
 
     def test_every_item_is_in_the_metadata(self):
         missing = set(self.items) - set(self.meta) - {"Timestamp.Now"}

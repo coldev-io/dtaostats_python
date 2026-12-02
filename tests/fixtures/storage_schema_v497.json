@@ -40,6 +40,14 @@
    ],
    "modifier": "Default"
   },
+  "SubtensorModule.AutoStakeDestination": {
+   "default": "0x00",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Optional"
+  },
   "SubtensorModule.CKBurn": {
    "default": "0x0000000000000000",
    "hashers": [],
@@ -98,6 +106,14 @@
    ],
    "modifier": "Default"
   },
+  "SubtensorModule.Keys": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Identity",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
   "SubtensorModule.LastEpochBlock": {
    "default": "0x0000000000000000",
    "hashers": [
@@ -140,6 +156,13 @@
    "default": "0x00",
    "hashers": [
     "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Owner": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Blake2_128Concat"
    ],
    "modifier": "Default"
   },
