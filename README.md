@@ -49,6 +49,18 @@ New, per subnet in `observed` and at the top level:
 - `drain_note`, per row: "null consensus: if no UID holds stake, this drain goes to miners, not validators" on a
   subnet whose SubnetEpochConsensus is Null, else null.
 
+### Next-block check against the chain
+
+We compute the next block from block H's state with the chain's own integer arithmetic (`dtaostats/chain`) and
+compare it with what the chain actually wrote at H+1. These are all the recorded H / H+1 pairs in `tests/fixtures`
+(the two reads at 9,631,790 and 9,631,806 are single blocks); the H+1 counters are those the fixtures hold.
+
+| pair | H -> H+1 | counters | keys compared | mismatches | proof |
+|---|---|---|---|---|---|
+| golden 1 | 9,632,036 -> 9,632,037 | 13: 12 per subnet on 132 subnets, and EmissionGateBar | 1,585 (1,257 from H's state alone; the other 328 with the block's outcomes given: its buys, injections and refunds succeed, no later write) | 0 | `tests/test_golden.py::GoldenBlockTests::test_all_thirteen_counters` |
+| golden 2 | 9,631,888 -> 9,631,889 | 1: PendingValidatorEmission | 128 | 0 | `tests/test_yields.py::test_validator_alpha_is_the_chains_own_increment_at_the_child_block` |
+| pair 3 | 9,632,519 -> 9,632,520 | 1: EmissionGateBar, on a refresh block | 1 | 0 | `tests/test_pair3.py::test_the_refreshed_bar_the_writer_shows_at_h_is_the_bar_the_chain_stored_at_h_plus_1` |
+
 ### Modelling choices
 
 Eight settings, read at start (`dtaostats/choices.py`; compose passes each one through when it is set on the host);
