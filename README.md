@@ -27,9 +27,7 @@ Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration)
 
 ## What the owners asked for
 
-The owners' answers to our questions, 2026-12-02, and where each is met:
-
-| the owners' words | here |
+| the owners' words (their answers to our questions, 2026-12-02) | where it is met |
 |---|---|
 | "Scheme is free eventually, feel free. This is just a starting point; bw compatibility helps." | today's 15 JSON keys and 48 CSV columns in today's order, new keys beside them, the modelling choices as settings |
 | "Current live release is target. Dtaostats as it runs does not take them into account." | built for runtime 497 (`spec=497` in the start line); another version is detected and logged |
@@ -54,9 +52,7 @@ New, per subnet in `observed` and at the top level:
   validator / miner / gamma (`etao`), and `burn_share`, the subnet's own miner slot x MinerBurned;
 - the emission gate: the subnet's TAO award (`tao_emission`), its share after the gate and the enable
   switch (`emission_share`), its Hill factor (`gate`), the bar and its rank;
-- gamma: its part of the alpha split (the conversion is not built, see Known limits);
-- the observed yields: `yield_per_day`, `_week`, `_4week` and `_year` from the next block's validator alpha over
-  the staked alpha base (see Data);
+- the observed yields: `yield_per_day`, `_week`, `_4week` and `_year` from the next block's validator alpha (Data);
 - the chain's own numbers where the legacy keys follow the site: `alpha_out_rao` (SubnetAlphaOut),
   `alpha_out_unburned` (SubnetAlphaOut - AlphaAssets.AlphaBurned), `alpha_burned_counter` (AlphaBurned),
   `root_prop_stored` (RootProp), `burn_share`; each choice below can put one of them in its legacy key;
@@ -67,9 +63,8 @@ New, per subnet in `observed` and at the top level:
 
 ### Next-block check against the chain
 
-We compute the next block from block H's state with the chain's own integer arithmetic (`dtaostats/chain`) and
-compare it with what the chain actually wrote at H+1. These are all the recorded H / H+1 pairs in `tests/fixtures`
-(the two reads at 9,631,790 and 9,631,806 are single blocks); the H+1 counters are those the fixtures hold.
+We compute block H+1 from block H's state with the chain's own integer arithmetic (`dtaostats/chain`) and compare it
+with what the chain wrote at H+1, on every recorded H / H+1 pair in `tests/fixtures` (the H+1 counters they hold):
 
 | pair | H -> H+1 | counters | keys compared | mismatches | proof |
 |---|---|---|---|---|---|
@@ -79,13 +74,12 @@ compare it with what the chain actually wrote at H+1. These are all the recorded
 
 ### Modelling choices
 
-Eight settings, read at start (`dtaostats/choices.py`; compose passes each one through when it is set on the host);
-a bad value stops the start with one line naming the setting and its allowed values. Each run writes with them and
-records all eight in `meta.choices`. A default is today's site meaning, except where the site is provably wrong
-against the chain at the live release (a named chain fix, or a type cut that loses data): there the default is the
-chain's value and the option gives the site's. `observed` carries the chain's numbers whatever the choices, but for
-five keys made from the chosen inputs: `alpha_burned_pct` follows `ALPHA_OUT` and `ALPHA_BURNED`; `alpha_held_rao`,
-`eq_price`, `low_ratio_pct` and `liq_ratio_pct` follow `ALPHA_HELD`.
+Eight settings, read at start (`dtaostats/choices.py`); a bad value stops the start with one line naming the setting
+and its allowed values. Each run writes with them and records all eight in `meta.choices`. A default is today's site
+meaning, except where the site is provably wrong against the chain at the live release (a named chain fix, or a type
+cut that loses data): there the default is the chain's value and the option gives the site's. `observed` carries the
+chain's numbers whatever the choices, but for five keys made from the chosen inputs: `alpha_burned_pct` follows
+`ALPHA_OUT` and `ALPHA_BURNED`; `alpha_held_rao`, `eq_price`, `low_ratio_pct` and `liq_ratio_pct` follow `ALPHA_HELD`.
 
 | setting | default | other option | what it sets |
 |---|---|---|---|
@@ -95,18 +89,18 @@ five keys made from the chosen inputs: `alpha_burned_pct` follows `ALPHA_OUT` an
 | `ROOT_PROP` | `site`: R w / (R w + alpha_in + alpha_out), R = root's SubnetTAO, w = TaoWeight | `stored`: the RootProp the block-start hook stored | the legacy `root_prop` |
 | `BURN_PCT` | `site`: 0.41 x MinerBurned | `slot`: the subnet's own miner slot x MinerBurned (`observed.burn_share`) | the legacy `burnpct` |
 | `YIELD_BASE` | `site`: 100 x 7200 x the block's alpha-out emission x 0.41 x (1 - root_prop) / TotalAlphaStaked a day; x 7, 28, 365.25 | `stake`: the observed yields | today's four CSV yield columns. The site's base counts staked alpha only, at a flat 41% validator slot, while ours uses the subnet's real slot and the chain's root carve |
-| `ROOT_SELL` | `all` | `none` | the forecast's selling scenario of today's price-drop and net 4-week columns (`dtaostats/forecast/legacy.py`); `none` needs `MINER_SELL=none`: the pair none / all is refused at start |
-| `MINER_SELL` | `all` | `none` | with `ROOT_SELL`, the scenario of `est_yield_per_4week%` and `yield_4wpct` |
+| `ROOT_SELL` | `all` | `none` | a behaviour model, of stakers who claim root's dividend and sell it each epoch: the forecast's selling scenario of today's price-drop and net 4-week columns (`dtaostats/forecast/legacy.py`); `none` needs `MINER_SELL=none`: the pair none / all is refused at start. The chain itself makes no trade at a drain (pallets/subtensor/src/staking/basket_flush.rs:408-419), and root's baskets are redeemed only by a staker's `claim_root` call (pallets/subtensor/src/coinbase/block_step.rs:34; the sale is recorded at pallets/subtensor/src/staking/claim_root.rs:908-911) |
+| `MINER_SELL` | `all` | `none` | a behaviour model, of miners who sell their alpha: with `ROOT_SELL`, the scenario of `est_yield_per_4week%` and `yield_4wpct`. `ROOT_SELL=none` with `MINER_SELL=none` turns both models off |
 
-`miner_burn` is no choice: it is 100 x MinerBurned, the chain's value at the block.
+`ALPHA_HELD`, `ALPHA_BURNED`, `ROOT_PROP`, `BURN_PCT` and `YIELD_BASE` are the site's formulas: they feed the legacy
+columns and the five observed keys above, never the forecast's `sim` cells; `miner_burn` is no choice.
 
 ### Why our numbers differ
 
-Golden block 2 (9,631,888): our files with the default choices (the golden-2 run under Tests) against the site's
-capture of the same block (2026-12-02T04:49:10Z, `tests/fixtures/dtaostats-io-044910Z/`). One row per column that
-still differs; "rows" = rows of 128 not equal at rel 1e-9 (CSV cells at 4 decimals: not the same text); today / ours
-/ delta on the example subnet. The counts are asserted in `tests/test_site.py` (`python -m pytest tests/test_site.py`);
-the numbers in brackets are rows of the runtime-change ledger in docs/design.md.
+Golden block 2 (9,631,888) with the default choices against the site's capture of the same block
+(2026-12-02T04:49:10Z, `tests/fixtures/dtaostats-io-044910Z/`): one row per column that still differs; "rows" = rows
+of 128 not equal at rel 1e-9 (CSV cells at 4 decimals: not the same text); today / ours / delta on the example subnet.
+Counts asserted in `tests/test_site.py`; bracketed numbers: rows of docs/design.md's runtime-change ledger.
 
 | column | rows | today | ours | delta | cause (ledger row) | proof |
 |---|---|---|---|---|---|---|
@@ -124,21 +118,19 @@ the numbers in brackets are rows of the runtime-change ledger in docs/design.md.
 ## The forecast
 
 Beside the block loop, child processes run the chain forward from the newest block written, block by block with the
-chain's own integer arithmetic, to each horizon of `HORIZONS`, in three selling scenarios, `SIM_WORKERS` at a time:
-`none` (nobody sells), `root` (root sells the alpha it is paid at each epoch drain) and `root_miner` (root and the
-miners sell); the loop never waits for them. Each row gets `sim.<scenario>.<horizon>` with `alpha_yield_pct` and
-`price_drop_pct` (at 201,600 also root's `net_yield_pct` and root_miner's `est_yield_pct`); `meta.sim_block` is the
-forecast's base block, `meta.sim_age_blocks` the file's block less it. Today's forecast columns and
-`totals.root_sell_tao_per_block` come from the scenarios `ROOT_SELL` and `MINER_SELL` pick: by default the price
-drops and `net_yield_per_4week%` from root, `est_yield_per_4week%` and `yield_4wpct` from root_miner (docs/design.md
-has each pair). `yield_4wpct` equals the forecast cell its selling choices pick, as `tests/check_schema.py` checks.
+chain's own integer arithmetic, to each horizon of `HORIZONS`, in three selling scenarios, `SIM_WORKERS` at a time;
+the loop never waits for them. `sim.none.<h>` is the projection under the plain chain rules (no user calls; root's and
+the miners' alpha unsold), `sim.none.201600` its 4 weeks, and the cross-check compares it; the `root` (root's alpha
+sold at each drain) and `root_miner` (the miners' too) cells are named models beside it. Each row gets
+`sim.<scenario>.<horizon>` with `alpha_yield_pct` and `price_drop_pct` (at 201,600 also root's `net_yield_pct` and
+root_miner's `est_yield_pct`); `meta.sim_block` is the base block, `meta.sim_age_blocks` the file's block less it.
+Today's forecast columns and `totals.root_sell_tao_per_block` follow `ROOT_SELL` and `MINER_SELL` (by default drops
+and net yield from root, estimate and `yield_4wpct` from root_miner); `tests/check_schema.py` checks `yield_4wpct`.
 
 A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
 at most 21,600 blocks old. After a fresh start the 1-day cells come after 3 to 5 minutes, the 1-week cells after
 about 23 and the 4-week cells, with `yield_4wpct` and the net columns, after about 91 (estimated; Resources); until
-then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast.
-
-Limits:
+then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast. Its limits:
 - Validators are held active. Without weight sets the validator drain would be about 1.44x at 1 day, 2.31x at 1 week
   and 2.42x at 4 weeks after the 5,000-block activity cutoff at tempo 360; the forecast does not model that.
 - On a null-consensus subnet with no staked UID, the chain gives the validator share to miners and recycles root's
@@ -168,8 +160,7 @@ run's calls, requests, bytes and seconds, labels, `not_started`, `model_pending`
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
 denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
-all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line;
-a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cells empty.
+all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
 `observed.<key>`, `observed.etao.<part>`, and `drain_note` last: 104 unique header names. The forecast fills today's
@@ -182,7 +173,6 @@ TH0f = TH / tao_in, stakef = max(0, TH0f - 0.05), phi = TH0f - stakef, adebt = a
 Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1), and with e = w2 / (1 - w2),
 abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is the pool's quote weight. When
 tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
-`F` and the gains have no known formula yet: empty cells.
 
 The contract is `schema/dtaostats.schema.json` (sha12 f7c69ff0d9b7; the frontend keeps its own wording of it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9367 mismatches=0`,
@@ -255,8 +245,7 @@ The loop on the recorded golden-2 answers (`tests/golden_node.py`), with a resum
     2026-12-02T15:42:17Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
     2026-12-02T15:42:34Z INFO stopped: the last files stay
 
-A block's INFO line: POSTs / requests (not the head poll), MB received, seconds reading / computing / in all, the
-forecast's age, rows, self-check, undefined ratios; WARN/ERROR: jump, node error, self-check mismatch, failed forecast.
+docs/design.md explains the fields of these lines and lists every WARN and ERROR line.
 
 ## Tests
 
@@ -276,12 +265,23 @@ golden-2 run (`tests/test_main.py`): the JSON `f82439ca9add...` as `json.dumps(d
 with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own
 capture on 128 of 128 rows in every column computed the same way; docs/design.md lists what each test proves.
 
+## Cross-check
+
+The forecast's none scenario (`sim.none`) from golden block 2 (the recorded fixture): no user calls, and root's and
+the miners' alpha unsold, the chain's own rule (only a staker's `claim_root` sells root's alpha), so every
+implementation should agree on it. Ours, with each cell's exact inputs (`$IMAGE` as in Tests): `docker run --rm
+--network none -v "$PWD":/w:ro -v "$PWD/cross":/out -w /w $IMAGE python tools/cross_check.py --out /out`.
+
+| horizon | fields compared | equal | max difference | tolerance |
+|---|---|---|---|---|
+| 7,200 | pending | pending | pending | pending |
+| 50,400 | pending | pending | pending | pending |
+| 201,600 | pending | pending | pending | pending |
+
 ## Known limits
 
-- 9 CSV-only columns (F, gain, gain100 ... gain140000) are empty: F has no known formula yet, and today's
-  gain = tao_in x (1 - F) on 128 of 128 rows, so the gains wait for F.
-- TH is a site constant ("3000" on 128 of 128 rows of both cached captures, blocks 9,631,583 and 9,631,888)
-  and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open.
+- 9 CSV-only columns (F, gain, gain100 ... gain140000) stay empty: F has no known formula; gain = tao_in x (1 - F).
+- TH is a site constant ("3000" on 128 of 128 rows of both captures; TH0f = TH / tao_in); its meaning is open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
 - The gamma-arrears read is one page: a block with 1,000 or more UnconvertedGammaEmission pairs fails (pair 3 has 1).
 - `next` holds only a refreshed gate bar: a block file shows none of block H+1's other projected counters.
