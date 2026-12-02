@@ -150,9 +150,11 @@ def test_run_every_blocks_below_ten_fails_before_any_read(monkeypatch, capsys, e
     assert "RUN_EVERY_BLOCKS must be a whole number of at least 10" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("value", [None, "", "  ", "ws://x", "http://", "node.invalid:443", " http://node.invalid"])
+@pytest.mark.parametrize("value", [None, "", "  ", "ws://x", "http://", "node.invalid:443", " http://node.invalid",
+                                   "http://node.invalid "])
 def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value):
-    """R-NET: the code has no default node. Unset, empty, blank or another scheme: exit 2, no Client made."""
+    """R-NET: the code has no default node. Unset, empty, blank, another scheme, or white space around a URL:
+    exit 2, no Client made, and the value is not echoed (a node URL may carry a key)."""
     monkeypatch.setattr(main, "Client", no_client)
     monkeypatch.delenv("RUN_EVERY_BLOCKS", raising=False)
     if value is None:
@@ -164,6 +166,8 @@ def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value)
     assert stop.value.code == 2
     err = capsys.readouterr().err
     assert "NODE_URL must name a subtensor node, http:// or https://; the program has no default" in err
+    if value and value.strip() not in ("", "http://"):  # "http://" is part of the message itself
+        assert value.strip() not in err
     assert not hasattr(main, "DEFAULT_NODE_URL")
 
 

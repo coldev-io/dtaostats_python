@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from dtaostats.rpc import Client, http_post
-from .conftest import NetworkBlocked
+from .conftest import LOOPBACK, NetworkBlocked
 from .test_rpc import Loopback
 
 REPO = Path(__file__).resolve().parents[1]
@@ -24,18 +24,37 @@ ADDRESS = f"https://{HOST}:443"
 GUARD_TEST = "test_a_client_with_the_real_post_stops_at_the_guard_on_its_first_post"
 
 
+COMPOSE_LINE = '      NODE_URL: "${NODE_URL-' + ADDRESS + '}"'
+# Never committed, so never scanned: skipped by these names only. Any other directory, a new committed
+# dot-directory (.github/, ...) included, is scanned.
+SKIP = frozenset({".git", ".deps", ".pytest_cache", ".tmp", "__pycache__"})
+
+
 def files(top):
-    """Every file under top; hidden directories (.git, .deps, .pytest_cache, .tmp) and __pycache__ skipped."""
+    """Every file under top, the SKIP directories left out."""
     for root, dirs, names in os.walk(top):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+        dirs[:] = sorted(d for d in dirs if d not in SKIP)
         yield from (Path(root) / name for name in sorted(names))
+
+
+def places(top):
+    """The files under top that name the live node's host."""
+    return [path.relative_to(top).as_posix() for path in files(top) if HOST.encode() in path.read_bytes()]
 
 
 def test_the_live_node_is_named_once_on_the_compose_node_url_line_and_nowhere_else():
     lines = (REPO / "docker-compose.yml").read_text().splitlines()
-    assert [line for line in lines if HOST in line] == ['      NODE_URL: "${NODE_URL-' + ADDRESS + '}"']
-    found = [path.relative_to(REPO).as_posix() for path in files(REPO) if HOST.encode() in path.read_bytes()]
-    assert found == ["docker-compose.yml"]
+    assert [line for line in lines if HOST in line] == [COMPOSE_LINE]
+    assert places(REPO) == ["docker-compose.yml"]
+
+
+def test_the_scan_reads_new_dot_directories_and_skips_only_the_uncommitted_ones(tmp_path):
+    """A committed .github/ (or any other dot-directory) naming the live node is a second place and is found."""
+    (tmp_path / "docker-compose.yml").write_text(COMPOSE_LINE + "\n")
+    for folder in (".github/workflows", *SKIP):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "x.yml").write_text(f"url: {ADDRESS}\n")
+    assert sorted(places(tmp_path)) == [".github/workflows/x.yml", "docker-compose.yml"]
 
 
 def test_the_package_names_no_server():
@@ -88,6 +107,7 @@ def test_every_client_in_the_tests_has_a_fake_post_or_the_loopback_server():
 
 
 def test_the_guard_refuses_every_host_but_loopback():
+    assert LOOPBACK == frozenset({"127.0.0.1", "::1", "localhost"})  # exactly these: no extra host gets through
     assert not issubclass(NetworkBlocked, OSError)
     with pytest.raises(NetworkBlocked):
         socket.create_connection(("192.0.2.1", 443))
