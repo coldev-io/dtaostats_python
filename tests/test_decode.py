@@ -62,6 +62,13 @@ def test_compact(hex_value, value):
     ("0x0000", Reader.u64),
     ("0x" + "00" * 9, Reader.u64),
     ("0000000000000000", Reader.u64),
+    ("0x00 00 00 00 00 00 00 00", Reader.u64),  # bytes.fromhex alone would take the spaces
+    ("0x000000000000000", Reader.u64),  # odd length
+    ("0x00000000000000000", Reader.u64),
+    ("0x0000000000000000" + chr(10), Reader.u64),  # a trailing newline
+    ("0x00000000000000AB", Reader.u64),  # upper case: no node sends it
+    ("0x000000000000000g", Reader.u64),
+    (None, Reader.u64),
 ])
 def test_bad_bytes_are_refused(hex_value, read):
     with pytest.raises(ScaleError):

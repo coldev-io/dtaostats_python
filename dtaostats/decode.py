@@ -5,6 +5,7 @@ must be 0 or 1, compact integers must be canonical and fit their type, and a
 BoundedVec must stay within its bound. Any violation raises ScaleError.
 """
 
+import re
 from functools import cache
 
 M64 = (1 << 64) - 1
@@ -13,6 +14,9 @@ P2 = 0xC2B2AE3D27D4EB4F
 P3 = 0x165667B19E3779F9
 P4 = 0x85EBCA77C2B2AE63
 P5 = 0x27D4EB2F165667C5
+
+
+HEX = re.compile(r"0x(?:[0-9a-f]{2})*")  # what a node sends: lower case, whole bytes, nothing else
 
 
 class ScaleError(ValueError):
@@ -36,6 +40,9 @@ class Reader:
 
     def uint(self, size):
         return int.from_bytes(self.take(size), "little")
+
+    def u8(self):
+        return self.uint(1)
 
     def u16(self):
         return self.uint(2)
@@ -95,8 +102,8 @@ class Reader:
 
 def decode(hex_value, read):
     """Decode a 0x-hex SCALE value with read(reader); every byte must be used."""
-    if not hex_value.startswith("0x"):
-        raise ScaleError("value is not 0x-hex")
+    if not isinstance(hex_value, str) or not HEX.fullmatch(hex_value):
+        raise ScaleError(f"not 0x-hex of whole bytes: {str(hex_value)[:24]!r}")
     reader = Reader(bytes.fromhex(hex_value[2:]))
     value = read(reader)
     reader.done()
