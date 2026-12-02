@@ -7,10 +7,14 @@ import os
 import pytest
 
 from dtaostats import __version__, reads, writer
+from dtaostats.chain.emission import alpha_issuance, schedule
+from dtaostats.chain.etao import accrue_split
+from dtaostats.chain.fixed import Q32, Q64, U64_MAX
 from dtaostats.reads import Snapshot
 from .fakes import FIXTURES, SELFCHECK_NETUID
 
 RAO = 10**9
+QUARTER = U64_MAX // 4  # 4 slot parts: a U96F32 fraction of 2^30 - 1, just under 1/4
 SITE = FIXTURES / "dtaostats-io"
 VALUES = {
     "SubnetTAO": 300 * RAO,
@@ -34,9 +38,18 @@ VALUES = {
     "Swap.BalancerAlphaReservoir": 12,
     "SubnetRootSellTao": 7 * RAO,
     "SubnetMechanism": 1,
+    "NetworksAdded": True,
+    "NetworkRegistrationAllowed": True,
+    "SubnetEmissionWeights": (0, 0, QUARTER, QUARTER, U64_MAX - 2 * QUARTER),
+    "SubnetGammaEmission": (),
 }
 GLOBALS = {"TaoInRefundDeploymentBlock": 10, "EmissionGateBar": 1 << 62, "EmissionBarRank": 32,
-           "Timestamp.Now": 1_796_183_253_104}
+           "Timestamp.Now": 1_796_183_253_104, "TotalIssuance": 0, "Balances.TotalIssuance": 0,
+           "TaoWeight": U64_MAX, "EmissionBarQuantile": 3 << 62, "EmissionGateExponent": 3 << 64}
+# One subnet's emission_terms entry: share 1/4, gate 3/4, 5 TAO, the slots of VALUES at 1 alpha.
+TERMS = {"emission_share": 1 << 62, "gate": 3 << 62, "tao_emission_rao": 5 * RAO,
+         "etao": {"burn": 0, "recycle": 0, "owner": 249_999_999, "validator": 249_999_999,
+                  "miner": 500_000_000, "gamma": 0}}
 RUN = {"calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_seconds": 0.5,
        "wall_seconds": 3.5, "selfcheck": {"netuid": 5, "ok": True, "mismatches": 0}}
 META_KEYS = [
@@ -49,7 +62,7 @@ META_KEYS = [
 def snapshot(subnets, **globals_):
     return Snapshot(
         block=9_631_806, block_hash="0xabc", spec_version=497, globals={**GLOBALS, **globals_},
-        root={"SubnetRootSellTao": 1},
+        root={"SubnetRootSellTao": 1, "SubnetTAO": 100 * RAO},
         subnets=subnets, alpha_prices={}, block_emission=500_000_000, subnet_to_prune=None, selfcheck={},
     )
 
@@ -66,7 +79,7 @@ def test_legacy_columns_are_todays():
 
 def test_subnet_record_uses_the_r3_formulas():
     """T 300, A 1000, Hd = 600 - 100 = 500, P 5 (in TAO / alpha): r3 section 4."""
-    legacy, observed = writer.subnet_record(VALUES, refund_block=10)
+    legacy, observed = writer.subnet_record(VALUES, refund_block=10, terms=TERMS)
     assert tuple(legacy) == writer.LEGACY_KEYS
     assert legacy == {
         "price": 0.3,
@@ -96,6 +109,12 @@ def test_subnet_record_uses_the_r3_formulas():
         "alpha_emission": 2.0,
         "alpha_injected": 3.0,
         "chain_buy_tao": (1 << 70) / RAO,
+        "tao_emission": 5.0,
+        "emission_share": 0.25,
+        "gate": 0.75,
+        "etao": {"burn": 0.0, "recycle": 0.0, "owner": 0.249999999, "validator": 0.249999999, "miner": 0.5,
+                 "gamma": 0.0, "burn_rao": "0", "recycle_rao": "0", "owner_rao": "249999999",
+                 "validator_rao": "249999999", "miner_rao": "500000000", "gamma_rao": "0"},
         "eq_price": 1_200_000 / 1500**2,
         "low_ratio_pct": 100 * (300_000 / 1495**2) / 0.3,
         "liq_ratio_pct": 100 * 0.6 / 0.3,
@@ -109,6 +128,7 @@ def test_subnet_record_uses_the_r3_formulas():
         "alpha_emission_rao": "2000000000",
         "alpha_injected_rao": "3000000000",
         "chain_buy_tao_rao": "1180591620717411303424",
+        "tao_emission_rao": "5000000000",
         "tao_reservoir_rao": "11",
         "alpha_reservoir_rao": "12",
         # U64F64: weight ratio 0.6 / 0.4 = 1.5 exactly, times the floored 0.3, floored
@@ -116,7 +136,59 @@ def test_subnet_record_uses_the_r3_formulas():
         "root_prop_bits": str(1 << 31),
         "moving_price_bits": str(-(1 << 30)),
         "balancer_weight_bits": "400000000000000000",
+        "emission_share_bits": str(1 << 62),
+        "gate_bits": str(3 << 62),
     }
+
+
+def test_outside_the_emit_set_the_emission_is_zero_and_there_is_no_gate():
+    _, observed = writer.subnet_record(VALUES, refund_block=10)
+    assert "gate" not in observed and "gate_bits" not in observed
+    assert (observed["tao_emission"], observed["tao_emission_rao"]) == (0.0, "0")
+    assert (observed["emission_share"], observed["emission_share_bits"]) == (0.0, "0")
+    assert observed["etao"] == {**dict.fromkeys(writer.ETAO_PARTS, 0.0),
+                                **{f"{part}_rao": "0" for part in writer.ETAO_PARTS}}
+
+
+def test_a_zero_demand_share_under_a_positive_bar_has_no_gate_key():
+    _, observed = writer.subnet_record(VALUES, refund_block=10, terms={**TERMS, "gate": None})
+    assert tuple(observed) == tuple(key for key in writer.OBSERVED_KEYS if key not in ("gate", "gate_bits"))
+
+
+def test_etao_split_takes_each_slot_and_the_summed_gamma_parts_of_the_whole_alpha_out():
+    """run_coinbase.rs:313-392: every slot is a fraction of alpha_out; gamma parts are summed, then converted."""
+    gamma = ((3, U64_MAX // 16), (9, U64_MAX // 16))
+    split = writer.etao_split(1000 * Q32, (QUARTER, 0, 0, QUARTER), gamma)
+    # floor(1000 x (2^30 - 1) / 2^32) = 249; the padded slots are 0; 2 x 1/16 summed = 1/8 - 2^-32 -> 124
+    assert split == {"burn": 249, "recycle": 0, "owner": 0, "validator": 249, "miner": 0, "gamma": 124}
+    assert writer.etao_split(8 * Q32, None, ()) == writer.etao_split(8 * Q32, writer.canonical_weights(), ())
+
+
+EMITTING = {**VALUES, "SubnetEmissionEnabled": True, "MinerBurned": 0, "SubnetMovingPrice": 1 << 32}
+
+
+def test_emission_terms_runs_the_chain_functions_on_the_state_at_h():
+    """Two emitting subnets at the same moving price: demand shares 1/2. The bar 1/2 (no refresh: H+1 =
+    9,631,807 is not a multiple of 360) gives theta / s = 1, so the Hill factor is exactly 1 / (1 + 1^3) =
+    1/2 for both; renormalised, the shares stay 1/2 of the 1 TAO credit at TotalIssuance 0.
+    Subnet 6 is outside the emit set (registration closed): no entry."""
+    subnets = {4: EMITTING, 5: EMITTING, 6: {**EMITTING, "NetworkRegistrationAllowed": False}}
+    terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
+    assert sorted(terms) == [4, 5]
+    assert [terms[n]["emission_share"] for n in (4, 5)] == [Q64 // 2, Q64 // 2]
+    assert [terms[n]["gate"] for n in (4, 5)] == [Q64 // 2, Q64 // 2]
+    assert [terms[n]["tao_emission_rao"] for n in (4, 5)] == [RAO // 2, RAO // 2]
+    # alpha issuance 1600 alpha + 12 rao is far from a halving: alpha_out = 1 alpha
+    assert terms[4]["etao"] == TERMS["etao"]
+
+
+def test_the_disabled_emission_switch_moves_the_share_to_the_enabled_subnets():
+    """gate.gate_and_awards: a disabled subnet keeps its alpha (etao) but its TAO share goes to the others."""
+    subnets = {4: EMITTING, 5: {**EMITTING, "SubnetEmissionEnabled": False}}
+    terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
+    assert [terms[n]["emission_share"] for n in (4, 5)] == [Q64, 0]
+    assert [terms[n]["tao_emission_rao"] for n in (4, 5)] == [RAO, 0]
+    assert terms[5]["etao"] == TERMS["etao"]
 
 
 def test_the_dereg_excess_is_int_zero_when_eq_price_is_not_above_price():
@@ -146,7 +218,11 @@ def test_not_started_subnets_get_no_row():
     }
     snap = snapshot(subnets)
     assert writer.not_started(snap) == [3]
-    assert [row[0] for row in writer.rows(snap)] == [4, 5]
+    found = writer.rows(snap)
+    assert [row[0] for row in found] == [4, 5]
+    # Both are started but outside the emit set (it needs both): no TAO, no alpha split, no gate.
+    assert writer.emission_terms(snap) == {}
+    assert all("gate" not in observed and observed["tao_emission_rao"] == "0" for _, _, observed, _ in found)
 
 
 def test_rows_are_in_ascending_price():
@@ -194,6 +270,10 @@ def test_write(tmp_path):
     assert row["est_yield_per_4week%"] == row["yield_per_day%"] == row["TH"] == row["gain140000"] == ""
     assert [row["trading_price"], row["emission_enabled"], row["chain_buy_tao_rao"]] == [
         "0.45", "False", "1180591620717411303424"]
+    # MinerBurned 1 and a negative moving price: no demand, so no TAO and no gate factor; alpha still splits
+    assert [row[c] for c in ("tao_emission_rao", "emission_share", "gate", "etao.miner_rao", "etao.owner")] == [
+        "0", "0.0", "", "500000000", "0.249999999"]
+    assert doc["sn4"]["observed"]["etao"]["validator_rao"] == "249999999"
     assert dict(zip(header, second))["registered_at"] == "9000000"
 
 
@@ -206,6 +286,40 @@ def test_the_golden_block_rows(node, client):
         assert None not in [value for key, value in legacy.items() if key != "yield_4wpct"]
         assert legacy["trading_price"] >= legacy["price"] > 0
         assert observed["eq_price"] <= legacy["price"] or legacy["tao_dereg_excess"] > 0
+
+
+def test_the_golden_block_emission_terms(node, client):
+    """At 9631888 all 128 rows are in the emit set. The awards floor each subnet's share of the 0.5 TAO
+    credit; 20 subnets have no demand under the positive bar, so no gate factor (SN72: MinerBurned 1)."""
+    snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
+    terms = writer.emission_terms(snap)
+    assert sorted(terms) == sorted(netuid for netuid, *_ in writer.rows(snap))
+    credit, shares = snap.block_emission, [t["emission_share"] for t in terms.values()]
+    assert credit - len(terms) < sum(t["tao_emission_rao"] for t in terms.values()) <= credit
+    assert Q64 - len(terms) < sum(shares) <= Q64
+    assert len([t for t in terms.values() if t["gate"] is None]) == 20
+    # SN72, the owner-set 0/0/20/46.999/33.001 vector at 1 alpha a block (gpt-1 README-t2, part 3)
+    assert terms[72]["tao_emission_rao"] == terms[72]["emission_share"] == 0 and terms[72]["gate"] is None
+    assert terms[72]["etao"] == {"burn": 0, "recycle": 0, "owner": 199_999_999, "validator": 469_989_999,
+                                 "miner": 330_009_999, "gamma": 0}
+
+
+def test_etao_split_equals_accrue_split_without_roots_carve(node, client):
+    """On every golden row: the slots are chain.etao.accrue_split's legs; with root's carve at zero (no
+    root stake) its local validator leg is the whole validator slot."""
+    snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
+    state = dict.fromkeys(("SubnetAlphaOut", "TotalAlphaIssuance", "AlphaRecycled", "AlphaBurned",
+                           "PendingServerEmission", "PendingValidatorEmission", "PendingRootAlphaDivs",
+                           "PendingGammaEmission", "PendingOwnerCut", "SubnetOwnerCutAccrued"), 0)
+    for netuid, terms in writer.emission_terms(snap).items():
+        values = snap.subnets[netuid]
+        alpha_out_q32 = schedule(alpha_issuance(values["SubnetAlphaIn"], values["SubnetAlphaOut"],
+                                                values["Swap.BalancerAlphaReservoir"])) * Q32
+        split = accrue_split(snap.block, alpha_out_q32=alpha_out_q32, weights=values["SubnetEmissionWeights"],
+                             gamma_targets=values["SubnetGammaEmission"], root_allowed=True, root_tao=0,
+                             tao_weight_parts=0, alpha_in=0, alpha_reservoir=0, state=state)["split_alpha_rao"]
+        legs = ("burn", "recycle", "owner", "validator_local", "miner", "gamma_pending")
+        assert terms["etao"] == {part: int(split[leg]) for part, leg in zip(writer.ETAO_PARTS, legs)}
 
 
 def test_a_failed_write_keeps_the_last_good_file(tmp_path, monkeypatch):

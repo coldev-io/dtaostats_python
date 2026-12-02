@@ -36,13 +36,22 @@ Tests (offline, from recorded node answers at block 9631888):
   moving price, registration block, protocol alpha, balancer weight, fee rate (raw u16), emission flag,
   last-block alpha emission, injected alpha and chain-buy TAO, eq_price, the low / liq ratio and
   alpha-burned percentages, and raw twins as decimal strings (`*_rao` amounts, `*_bits` fixed point).
+  - `tao_emission`, `emission_share`, `gate` and `etao` come from the chain's own functions
+    (`dtaostats.chain`: emission, gate, buys, etao) run on the state at the block, which is the input of the
+    next block's coinbase: the subnet's TAO award, its share after the gate and the enable switch, its
+    Hill gate factor, and its block alpha split by SubnetEmissionWeights and SubnetGammaEmission into
+    burn / recycle / owner / validator / miner / gamma (`validator` is the whole slot; root's part comes
+    out of it later in the block, from the issuance after the pool step).
+  - A subnet with no demand share under a positive gate bar has no gate factor: no `gate` key. A started
+    subnet outside the emit set gets 0 TAO, share 0 and a zero split.
 - Top level: `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission` (+ `_rao`),
   `dereg_next` (the chain's get_subnet_to_prune), `totals`, and a closed `meta` (block, hash, block time,
   spec version, the run's calls, requests, bytes and seconds, labels, self-check result).
-- Not written yet: `next` (PROJECTED-H+1) and `sim` (SIMULATED), the gate / emission-share / etao split,
-  and `totals.root_sell_tao_per_block` (`null`, in `meta.model_pending`).
+- Not written yet: `next` (PROJECTED-H+1) and `sim` (SIMULATED), `gamma_sell_alpha` (the gamma
+  conversion is not built), and `totals.root_sell_tao_per_block` (`null`, in `meta.model_pending`).
 
-`dtaostats.csv`: today's 48 columns in today's order, then `trading_price` and the `observed` keys.
+`dtaostats.csv`: today's 48 columns in today's order, then `trading_price` and the `observed` keys
+(`etao` as `etao.<part>` columns).
 Cells this version does not compute (yields, price drops, TH ... gain140000) are empty. Two site rules
 are copied, not derived from the chain: `registered_at` = max(NetworkRegisteredAt, 4,920,350), fitted on
 128 of 128 rows (`SITE_REGISTERED_AT_FLOOR`; the raw block is in `observed`), and an exact zero in
