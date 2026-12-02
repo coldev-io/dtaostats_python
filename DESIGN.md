@@ -25,12 +25,12 @@ Every run reads at a single block hash (default: the latest finalized head):
 | step | calls |
 | --- | --- |
 | head + header + runtime version | 3 |
-| enumerate `NetworksAdded` and three double maps (`state_getKeysPaged`, 1000/page) | 16 |
+| enumerate `NetworksAdded` and four double maps (`state_getKeysPaged`, 1000/page) | 23 |
 | all 14 globals + 43 per-subnet items for every subnet, built keys (`state_queryStorageAt`, 1000 keys/call) | 7 |
-| double-map values, then `TotalHotkeyAlpha` + `Delegates` of the dividend earners | 24 |
+| double-map values, then `TotalHotkeyAlpha` + `Delegates` of the dividend earners | 26-30 |
 
-That is **46-50 RPC calls, ~7 MB, ~3 s** on the public entrypoint, then
-**~4 s CPU** for metrics and simulation: ~7 s per refresh at 132 subnets.
+That is **55-65 RPC calls, ~9 MB, ~4 s** on the public entrypoint, then
+**~4.5 s CPU** for metrics and simulation: ~9 s per refresh at 132 subnets.
 The daemon refreshes every 5 blocks (1 minute) by default. Per-subnet maps are
 read by building the key for each netuid instead of enumerating, so their cost
 does not depend on how many accounts are on the chain; only the account-keyed
@@ -56,6 +56,40 @@ metadata on every connect, and we only need ~60 storage items with simple
 types. The xxhash storage hasher is ~40 lines of pure Python, blake2 comes
 with `hashlib`.
 
+## The four chain features
+
+The owners named four things the backend must follow. What each is in v497
+and where it enters:
+
+* **Chain buys.** When a subnet's TAO emission would inject more TAO than its
+  alpha side may match (alpha injection is capped at root_prop · alpha
+  emission), the excess TAO buys alpha from the pool and the chain keeps it as
+  protocol alpha (`coinbase/run_coinbase.rs::get_subnet_terms`,
+  `inject_and_maybe_swap`; `SubnetExcessTao`, `SubnetProtocolAlpha`). This is
+  `chain.py::subnet_terms` and simulation step 2. It shows in `chain_buy_tao`,
+  `alpha_protocol`, `chain_buy_per_block` and every drop and yield. A backtest
+  is in Simulation.
+* **eTAO.** This is the per-subnet emission weight vector
+  `[burn, recycle, owner, validator, miner]` (`SubnetEmissionWeights`,
+  `subnets/emission_weights.rs`, runtime v480/v481; the subtensor docs call
+  it "Etao"). Root is paid its baseline share off the top of the validator
+  slot, min(V, V0 · root_prop) with V0 = (1 − 18 %)/2
+  (`get_root_emission_share`); alpha validators share the rest of the slot.
+  It enters through `model.py` (`split`), `chain.py::root_emission_share`,
+  simulation step 3 and the yield denominator. It shows in the `*_share`
+  keys, `root_share`, `burnpct` and the yields.
+* **Gamma tokens.** A subnet can direct up to 10 % of its alpha emission to
+  each whitelisted target (`SubnetGammaEmission`). That alpha is sold on the
+  source pool and the TAO buys and burns the target's alpha
+  (`gamma.rs::mint_gamma_emission_share`). This is `simulate.py::_gamma`. It
+  shows in `gamma_share`, `gamma_targets` and the drops of sources and targets.
+* **Emission gate.** A Hill function of each subnet's price share against a
+  bar that is refreshed every 360 blocks (`subnet_emissions.rs`,
+  `EmissionGateBar`). This is `chain.py::apply_emission_gate` and simulation
+  step 1. It shows in `tao_emission` and `meta.emission_gate_bar`. The test
+  suite checks the shares against the TAO the chain emitted in the fixture
+  block (≤ 1e-6 τ).
+
 ## Metrics
 
 Units: TAO and alpha (not rao). x = `SubnetAlphaIn`, y = `SubnetTAO`,
@@ -65,23 +99,8 @@ spot = (w1/w2)·y/x; selling dx alpha returns y·(1 - (x/(x+dx))^(w1/w2)).
 Today every pool has w = 0.5, which reduces to constant product, but all
 formulas use w.
 
-### Keys of the original JSON (same names, same units)
-
-| key | formula | chain source |
-| --- | --- | --- |
-| `price` | y / x | `SubnetTAO`, `SubnetAlphaIn` |
-| `trading_price` | (w1/w2)·y/x, the price a swap starts at | `balancer.rs::calculate_price` |
-| `tao_in`, `alpha_in`, `alpha_out` | storage values | `SubnetTAO`, `SubnetAlphaIn`, `SubnetAlphaOut` |
-| `alpha_held` | staked + protocol + pending (see below) | `TotalAlphaStaked`, `SubnetProtocolAlpha`, pending maps |
-| `alpha_burned` | alpha_out - alpha_held | conservation of `SubnetAlphaOut` |
-| `alpha_ratio` | alpha_in / alpha_held | |
-| `tao_locked` | TAO left in the pool after all holders sell, i.e. y - sell(held - protocol) | balancer swap |
-| `low_price` | spot after that dump | balancer swap |
-| `liq_price` | y / dissolution base: (staked + protocol), plus alpha_in for subnets registered after `TaoInRefundDeploymentBlock` | `staking/remove_stake.rs::destroy_alpha_in_out_stakes` |
-| `tao_dereg_excess` | profit of buying alpha until spot = liquidation price, then dissolution; 0 for subnets with the alpha_in-diluted dissolution (buying then always loses) | same, plus balancer swap |
-| `root_prop` | x_root/(x_root + alpha issuance), x_root = root TAO · `TaoWeight` (stored `RootProp`) | `coinbase/block_step.rs::root_proportion` |
-| `yield_4wpct` | = `est_yield_per_4week` (as in the original) | simulation |
-| `burnpct` | fraction of this subnet's alpha emission that reaches nobody: burn + recycle + miner share · `MinerBurned` | `SubnetEmissionWeights`, `MinerBurned` |
+Every key, with its unit, source and whether it is in the default JSON, is
+in [SCHEMA.md](SCHEMA.md). This section covers what needs more explanation.
 
 *alpha_held* counts alpha that is already in `SubnetAlphaOut` but not yet
 staked: pending epoch emissions (`Pending{Server,Validator}Emission`,
@@ -170,52 +189,17 @@ of gain on the deepest pools), which is a fit, not their formula, so it is
 not emitted. `takeover_possible` / `takeover_alpha` / `takeover_tao` give the
 chain's actual takeover rule next to these columns.
 
-### Added per-subnet keys
+### Added keys
 
-| key | meaning (chain source) |
-| --- | --- |
-| `moving_price` | `SubnetMovingPrice`, the EMA that orders deregistration and splits TAO emission |
-| `dereg_rank` | position in the deregistration order, 1 = next; null while immune. Mirrors `coinbase/root.rs::get_network_to_prune`: all added non-root subnets past `NetworkImmunityPeriod` at the next block, lowest moving price first (stable mechanism counts as 1.0), ties to the earliest registration |
-| `immune`, `immune_days_left` | registration + `NetworkImmunityPeriod` not yet reached |
-| `dereg_unfavorable` | dissolution also counts alpha_in (registered after `TaoInRefundDeploymentBlock`); the 💀 of the original |
-| `owner_lock_refund` | registered before `NetworkRegistrationStartBlock`: the owner's lock is refunded on dissolution |
-| `age_days`, `takeover_possible` | subnet age; ownership can change after `ONE_YEAR` (`staking/lock.rs::change_subnet_owner_if_needed`) |
-| `takeover_alpha`, `takeover_tao` | conviction needed for a takeover: 18 % of (alpha_out - protocol - `AlphaBurned`), and the TAO to buy that much from the pool now |
-| `balancer_weight_tao` | w (also CSV `w2`) |
-| `alpha_staked`, `alpha_protocol`, `alpha_pending` | the parts of alpha_held |
-| `alpha_burned_counter` | `AlphaAssets.AlphaBurned` (see open questions) |
-| `tao_emission`, `tao_in_emission`, `chain_buy_tao` | this block's TAO emission to the subnet, its injected part and the part spent on a chain buy (`SubnetTaoInEmission`, `SubnetExcessTao`) |
-| `alpha_emission`, `alpha_in_emission` | alpha emission per block and the part injected into the pool |
-| `burn_share`, `recycle_share`, `owner_share`, `validator_share`, `miner_share` | `SubnetEmissionWeights` as fractions |
-| `gamma_share`, `gamma_targets` | `SubnetGammaEmission` total and per target netuid |
-| `root_share` | fraction of alpha emission paid to root |
-| `dividend_stake`, `validator_take` | the yield denominator and take described above |
-| `price_drop_four_weeks_no_root_sell`, `net_yield_per_4week_no_root_sell` | the same simulation with root dividends kept in the baskets |
-| `emitting` | in `get_subnets_to_emit_to` |
-| `owner` | `SubnetOwner` (SS58) |
-
-### Top-level keys
-
-`time` (block timestamp, `Timestamp.Now`) and `block` as in the original,
-then the numbers of the original page's summary line as scalars:
-
-| key | meaning |
-| --- | --- |
-| `emission_per_block`, `emission_per_day` | TAO block emission (`get_block_emission_for_issuance(TotalIssuance)`) |
-| `tao_injected_per_block` | sum of `SubnetTaoInEmission` |
-| `chain_buy_per_block` | sum of `SubnetExcessTao` (TAO spent buying alpha back) |
-| `root_selling_per_block` | value at spot of the root alpha dividends of one block; what root sells if every dividend is claimed and sold |
-| `root_claims_sold_last_block` | sum of `SubnetRootSellTao`: root claims actually sold in this block |
-| `burned_per_block` | value at spot of the alpha emission that reaches nobody (burn, recycle, burned miner incentive) |
-| `alpha_burned_total` | sum of `alpha_burned` |
-| `locked_increase_per_block` | change of total `tao_locked` over the first simulated day, per block |
-| `dereg_next` | netuid `get_network_to_prune` would pick now (can be a subnet that has not started emitting and is therefore not listed) |
-
-`meta` (nested) holds generator, block hash, spec version, simulation
-parameters, root TAO, `TaoWeight`, the emission gate bar and TAO issuance.
-
-Subnets are listed when they have started emitting
-(`FirstEmissionBlockNumber` set), as on dtaostats.io.
+Per-subnet and top-level additions are listed in [SCHEMA.md](SCHEMA.md).
+`dereg_rank` mirrors `coinbase/root.rs::get_network_to_prune`: it covers all
+added non-root subnets past `NetworkImmunityPeriod` at the next block, lowest
+moving price first (the stable mechanism counts as 1.0), with ties going to the
+earliest registration. `dereg_next` is that function's pick and can be a
+subnet that has not started emitting yet. Subnets are listed once
+`FirstEmissionBlockNumber` is set, as on dtaostats.io. The default JSON
+carries the core keys (37 per subnet, about 140 KB); `--json-extras` adds
+the emission and takeover diagnostics.
 
 ## Simulation
 
@@ -245,13 +229,24 @@ all scenarios as one numpy array, per step doing what
    recycle leaves it, owner/validator/miner (minus `MinerBurned`) and gamma
    shares are held. Root takes min(V, V0·root_prop) off the validator slot;
    if the sum of EMA prices is ≤ 1 the root part is recycled instead
-   (`get_network_root_sell_flag`).
-4. **Sellers.** Root dividends (scenario), miner incentive (scenario) and
-   gamma shares are sold into the pools with the pool fee; a gamma share's
-   TAO buys and burns the target subnet's alpha (`gamma.rs::mint_gamma_emission_share`).
-5. **Moving price** follows the new spot with
+   (`get_network_root_sell_flag`). Root alpha then goes through the root
+   dividend pipeline below.
+4. **Sellers.** Root dividends that reached a basket (scenario), miner
+   incentive (scenario) and gamma shares are sold into the pools with the
+   pool fee. A gamma share's TAO buys and burns the target subnet's alpha
+   (`gamma.rs::mint_gamma_emission_share`).
+5. **Moving prices.** The slow EMA follows the new spot with
    α = `SubnetMovingAlpha`·b/(b + `EMAPriceHalvingBlocks`), spot clamped at 1
-   (`stake_utils.rs::update_moving_price`); this feeds the next shares.
+   (`stake_utils.rs::update_moving_price`). It feeds the next shares. The fast
+   EMA (`SubnetFastMovingPrice`, half-life 600 blocks) anchors the basket's
+   price check.
+
+Validators stay active. Dividends keep going to the stake that earned them
+at the last epoch, and validator take stays at its recorded value. Literally
+replaying empty blocks would also drop every validator after `ActivityCutoff`
+(no `set_weights`), which changes who earns what. "Nobody trades" does not
+mean "no validators", and the native backend keeps its validators setting
+weights for the same reason.
 
 Scenarios (one run, three rows of the arrays):
 
@@ -261,13 +256,81 @@ Scenarios (one run, three rows of the arrays):
 | root and miners sell | `est_yield_per_4week`, `yield_4wpct` |
 | nobody sells | `*_no_root_sell` |
 
-**Root selling.** The original page models root dividends being sold every
-block. Since root dividends go into validator beta baskets
-(`deferred_dividends.rs::enqueue_root_dividend`) the chain no longer sells
-them by itself; they are sold only when a root staker claims. The headline
-columns keep the original meaning (everything claimed and sold), which is
-the pessimistic bound; the `_no_root_sell` columns give the other bound.
-The truth is in between and depends on claim behaviour.
+### Root dividends
+
+The original page modelled root dividends as sold every block. In v497 the
+chain sells nothing by itself. A root dividend passes through these stages
+before anyone can sell it:
+
+1. **Accrual.** Every block the root part of the validator slot is added to
+   `PendingRootAlphaDivs` (`run_coinbase.rs::emit_to_subnets`).
+2. **Epoch.** At the subnet's epoch (every `Tempo` blocks after
+   `LastEpochBlock`, `drain_pending`), the pending amount is split over root
+   validators. Each validator's take is staked to the validator itself and
+   stays held. The rest is queued in `PendingBasketDeposits`
+   (`distribute_dividends_and_incentives`, `enqueue_root_dividend`). The
+   simulation reads the take per subnet from the last epoch:
+   `RootAlphaDividendsPerSubnet` (after take) against the `Delegates` take,
+   about 9 % in the median.
+3. **Basket flush.** The flush credits one queued hotkey per block,
+   round-robin (`staking/basket_flush.rs::flush_pending_basket_deposits_block`).
+   Credits below `RootClaimableThreshold` and credits whose mint fails the
+   price checks are re-queued, so the queue is much longer than one round:
+   about 1,000 blocks of root dividends at block 9.63M (61 hotkeys). The
+   simulation drains the queue first-order, with the time constant that keeps
+   its current size steady (queue / inflow, by Little's law), and never
+   faster than one round (hotkeys + 1 blocks).
+4. **Price check.** A deposit is refused while the origin's spot is more
+   than 2 % off its fast EMA (`basket_dividend_reference_value`,
+   `ensure_basket_dividend_price_impact`). On a subnet whose price falls
+   quickly, the basket stops taking dividends until the EMA catches up, so
+   selling pressure limits itself. The simulation applies the check per
+   subnet. On chain the 2 % budget is shared by one validator's whole batch,
+   and holdings outside the band can stall the batch through a 0.1 % NAV
+   budget; that coupling is not modelled.
+5. **Claim.** Root stakers claim and sell basket alpha
+   (`staking/claim_root.rs`). `--root-sell` is the share of what reaches the
+   baskets that is assumed claimed and sold: 1 (the original's meaning) by
+   default, 0 for the `_no_root_sell` columns.
+
+Earlier versions of this backend sold every root dividend at accrual, take
+included.
+
+### Reconciliation with the native backend
+
+The native backend (`dtaostats_native`) executes the v497 runtime on empty
+blocks, with its own root-sell scenario (credits sold as they reach the
+baskets). Its forecast was compared with this backend's previous version
+from block 9630693. The table re-measures this backend on the same block:
+
+| key | native | this backend, before | this backend, now |
+| --- | --- | --- | --- |
+| `yield_per_day`, median ratio to native | 1 | 1.000 | 1.000 (unchanged) |
+| `price_drop_one_day`, median ratio native / this | | 0.83 (p10 0.79, p90 1.08) | about 0.89 (now/before median 0.932) |
+| `price_drop_one_day` sn78 | 22.5 % | 36.0 % | 18.7 % |
+| `price_drop_one_day` sn35 | 20.6 % | 26.9 % | 18.1 % |
+| `locked_increase_per_block` | −0.0281 τ | −0.0275 τ | −0.0276 τ |
+
+The "before" column reproduces the native backend's published numbers for
+this backend exactly (sn78 36.0 %, sn35 26.9 %, −0.0275), so both runs start
+from the same state. The native per-subnet output was not available here;
+the "now" ratio is derived from the native ratio and this backend's own
+change (0.83 / 0.932).
+
+Two effects make up most of the gap:
+
+* **Take.** The take, about 9 %, is never queued. Before, it was sold.
+* **Price check.** On fast-falling subnets the basket refuses deposits. This
+  explains the large cases (sn78, sn35).
+
+The timing alone (accrual to epoch to queue) changes little over a day,
+because a steady queue releases as much as it receives.
+
+The remaining gap, about 10 % in the median, matches the batch coupling of
+the price check, which is not modelled. On chain the queue grew from 65 to
+112 τ of value between blocks 9622940 and 9630140. That is 6 % of the day's
+root dividends that did not get through. On sn78 and sn35 the per-subnet
+check is now slightly stricter than the chain's batch-level one.
 
 **Validation.** `scripts/backtest.py` simulates from block A and compares
 with the chain at block B. Over the day 9622940 → 9630140 the simulated
@@ -288,7 +351,7 @@ the exact rows automatically). 128 subnets on both sides.
 | `liq_price` | exact (≤ 4e-15 relative), 128/128 | |
 | `tao_dereg_excess` | equal (≤ 0.01 τ) on all 104 subnets with the old dissolution rule; 0 = 0 on 19 of the 24 others | for subnets with the alpha_in-diluted dissolution we report 0: buying then always lowers the payout per alpha. The original shows small positive values on 5 of them (sn7, 40, 86, 103, 130) |
 | `alpha_protocol` | exact | |
-| `alpha_out` | exact on 63 subnets | the original adds a fixed per-netuid offset (+17,473 α on netuids 1-64, +4,950 on 65, +2,003 on 66). The chain already applied that RAO-launch correction itself (`migrate_fix_rao_alpha_out_accounting`, `HasMigrationRun` = true), only to the subnet generations it was meant for. The offset is counted twice, also on the 13 netuids whose current subnet was registered later (e.g. sn7, 9 days old: 17,473 extra α "burned") |
+| `alpha_out` | exact on 63 subnets | the original's value is higher by a fixed amount per netuid (17,473 α on netuids 1-64, 4,950 on 65, 2,003 on 66). We report `SubnetAlphaOut` as stored. The chain applied its own correction for the RAO-launch accounting issue in `migrate_fix_rao_alpha_out_accounting.rs` (doc comment lines 10-16; per-netuid amounts, applied at lines 106-125 only where `NetworkRegisteredAt` matches the affected generation; `HasMigrationRun` is set). The original's offset also appears on 13 netuids whose current subnet was registered after that issue (e.g. sn7, 9 days old) |
 | `alpha_burned` | median 1.3 % | follows from `alpha_out`, plus the pending alpha we count as held |
 | `root_prop` | exact on 45, median 5e-4 | the original computes it from its offset alpha_out; ours is the chain's `RootProp` (recomputed to 2e-9) |
 | `alpha_held`, `alpha_ratio` | median 8e-5; exact with `--alpha-held staked-only` | pending alpha (up to one epoch of emission; 4.6 % on the 2-day-old sn78) |
@@ -307,10 +370,11 @@ Where the chain does not decide the answer, the default is listed first and
 the alternative is an option (README, "Choices"); the values used are written
 to `meta.choices`.
 
-1. **Root selling** (`--root-sell`, default 1): the fraction of root basket
-   dividends assumed claimed and sold in the headline drop/yield columns.
-   1 keeps the original page's meaning; the `_no_root_sell` columns always
-   show 0.
+1. **Root selling** (`--root-sell`, default 1): the fraction of root
+   dividends reaching the baskets (after take, queue and price check; see
+   Root dividends) that is assumed claimed and sold in the headline drop and
+   yield columns. 1 keeps the original page's meaning; the `_no_root_sell`
+   columns always use 0.
 2. **alpha_held** (`--alpha-held`, default `with-pending`): include alpha
    already emitted but not yet staked; `staked-only` reproduces the
    original's alpha_held exactly.
