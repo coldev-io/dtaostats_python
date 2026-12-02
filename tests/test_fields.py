@@ -127,3 +127,38 @@ def test_liq_price_switches_regime_after_the_refund_block():
     after = fields.site_metrics(**{**SITE_ROW, "registered_at": 3})
     assert (before["liq_price"], before["dissolve_regime_b"]) == (3 / 5, False)
     assert (after["liq_price"], after["dissolve_regime_b"]) == (3 / 15, True)
+
+
+def test_inconsistent_holdings_are_undefined_never_a_negative_number():
+    """gpt-1 fn 1/14 SHOULD 3: T 120, A 60, Hd 60. P 121 (P > A + Hd) gave tao_locked -7200 and low_price 7200, P 120
+    (P = A + Hd) a silent 0. Both are UNDEFINED: 0.0 (r3: a legacy key is never null), named with their denominator,
+    and so is the percent made from low_price; the ratios that do not divide by A + Hd - P stay."""
+    row = {**SITE_ROW, "tao_in": 120.0, "alpha_in": 60.0, "alpha_out": 70.0, "alpha_held": 60.0, "alpha_burned": 10.0}
+    why = "alpha_in + alpha_held - alpha_protocol <= 0"
+    for protocol in (121.0, 120.0):
+        metrics = fields.site_metrics(**{**row, "alpha_protocol": protocol})
+        assert (metrics["tao_locked"], metrics["low_price"], metrics["low_ratio_pct"]) == (0.0, 0.0, 0.0)
+        assert metrics["undefined"] == {"low_price": why, "tao_locked": why, "low_ratio_pct": why}
+        assert (metrics["price"], metrics["eq_price"], metrics["liq_price"]) == (2.0, 2.0, 2.0)
+    metrics = fields.site_metrics(**{**row, "alpha_protocol": 119.0})
+    assert (metrics["tao_locked"], metrics["low_price"], metrics["undefined"]) == (7200.0, 7200.0, {})
+
+
+def test_every_zero_denominator_is_undefined_and_named():
+    """SHOULD 3: each zero denominator of site_metrics gives 0.0 and its name in `undefined`; a ratio of an
+    undefined value is undefined with it, under the first cause."""
+    def undefined(**change):
+        return fields.site_metrics(**{**SITE_ROW, **change})["undefined"]
+
+    dump = "alpha_in + alpha_held - alpha_protocol <= 0"
+    assert undefined() == {}
+    assert undefined(alpha_in=0.0) == dict.fromkeys(("price", "low_ratio_pct", "liq_ratio_pct"), "alpha_in = 0")
+    assert undefined(alpha_held=0.0) == dict.fromkeys(("liq_price", "alpha_ratio", "liq_ratio_pct"), "alpha_held = 0")
+    assert undefined(alpha_in=0.0, alpha_held=0.0, registered_at=3) == {
+        "low_price": dump, "tao_locked": dump, "price": "alpha_in = 0", "eq_price": "alpha_in + alpha_held = 0",
+        "liq_price": "alpha_in + alpha_held = 0", "alpha_ratio": "alpha_held = 0", "low_ratio_pct": dump,
+        "liq_ratio_pct": "alpha_in + alpha_held = 0"}
+    assert undefined(alpha_out=0.0) == {"alpha_burned_pct": "alpha_out = 0"}
+    assert undefined(tao_in=0.0) == {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0", "TH0f": "tao_in = 0"}
+    metrics = fields.site_metrics(**{**SITE_ROW, "alpha_in": 0.0, "alpha_held": 0.0, "registered_at": 3})
+    assert all(metrics[key] == 0.0 for key in metrics["undefined"])

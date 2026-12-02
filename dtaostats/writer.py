@@ -13,6 +13,7 @@ no header name repeats and each column carries its label.
 import csv
 import io
 import json
+import logging
 import os
 import tempfile
 import time
@@ -25,6 +26,8 @@ from .chain.fixed import U64_MAX, udiv, umul, whole_rao
 from .chain.gate import gate_and_awards
 from .fields import not_started, site_metrics, subnet_fields
 from .selfcheck import spot_bits
+
+log = logging.getLogger("dtaostats")
 
 RAO = 10**9
 PERQUINTILL = 10**18  # Swap.SwapBalancer quote weight parts
@@ -158,7 +161,8 @@ def subnet_record(values, refund_block, terms=None):
     terms = this subnet's emission_terms entry; None outside the emit set, where the TAO emission, the
     share and every etao part are 0 and there is no gate factor (no `gate` / `gate_bits` keys).
     trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism: 1.0 when it is not 1), the
-    same U64F64 bits as observed.trading_price_bits, / 2^64.
+    same U64F64 bits as observed.trading_price_bits, / 2^64. A ratio site_metrics names undefined keeps its 0.0
+    in the legacy keys (and today's CSV columns) and is null in `observed`.
     """
     row = subnet_fields(values)
     site = subnet_metrics(row, refund_block)
@@ -166,6 +170,10 @@ def subnet_record(values, refund_block, terms=None):
     held = alpha_out - burned
     protocol, quote = row["alpha_protocol"], row["quote"]
     spot = spot_bits(values)
+
+    def defined(key):
+        return None if key in site["undefined"] else site[key]
+
     legacy = {
         "price": site["price"],
         "trading_price": spot / FRAC64,
@@ -202,10 +210,10 @@ def subnet_record(values, refund_block, terms=None):
         "emission_share": share / FRAC64,
         "gate": None if gate is None else gate / FRAC64,
         "etao": etao,
-        "eq_price": site["eq_price"],
-        "low_ratio_pct": site["low_ratio_pct"],
-        "liq_ratio_pct": site["liq_ratio_pct"],
-        "alpha_burned_pct": site["alpha_burned_pct"],
+        "eq_price": defined("eq_price"),
+        "low_ratio_pct": defined("low_ratio_pct"),
+        "liq_ratio_pct": defined("liq_ratio_pct"),
+        "alpha_burned_pct": defined("alpha_burned_pct"),
         "tao_in_rao": str(tao),
         "alpha_in_rao": str(alpha_in),
         "alpha_out_rao": str(alpha_out),
@@ -327,11 +335,26 @@ def render_csv(found):
     return out.getvalue()
 
 
+def undefined_ratios(found):
+    """'sn<netuid> <denominator>: <outputs>' joined by '; ', in netuid order, for the rows that have an undefined
+    site_metrics ratio; "" when none has."""
+    parts = []
+    for netuid, *_, site, _ in sorted(found, key=lambda row: row[0]):
+        outputs = {}
+        for output, why in site["undefined"].items():
+            outputs.setdefault(why, []).append(output)
+        parts += [f"sn{netuid} {why}: {', '.join(names)}" for why, names in outputs.items()]
+    return "; ".join(parts)
+
+
 def write(out_dir, snapshot, run, now, terms=None):
     """Render both files first, then replace each one atomically; return (JSON path, rows written).
-    terms = emission_terms(snapshot), computed when not given."""
+    terms = emission_terms(snapshot), computed when not given. One WARN line a run names every undefined ratio."""
     bar, terms = emission_terms(snapshot) if terms is None else terms
     found = rows(snapshot, terms)
+    undefined = undefined_ratios(found)
+    if undefined:
+        log.warning("undefined ratios (legacy 0.0, observed null): %s", undefined)
     texts = {
         "dtaostats.json": render_json(snapshot, found, run, now, bar),
         "dtaostats.csv": render_csv(found),

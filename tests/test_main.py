@@ -57,6 +57,7 @@ def test_golden_replay(tmp_path, caplog):
     assert {"time": doc["time"], **{key: meta[key] for key in ("http_seconds", "wall_seconds")}} == GOLDEN_CLOCK
     lines = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert len(lines) == 2 * 7  # per run: 6 stage lines and the summary, at most 10 (r3 section 8)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no undefined ratio at golden 2
     # the client's clock moves only in the pacing waits, all inside the read stage (POSTs 2 and 3)
     assert lines[7:13] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
                            "stage=selfcheck s=0.000", "stage=terms s=0.000", "stage=write s=0.000"]

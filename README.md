@@ -121,7 +121,8 @@ the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_b
 calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result).
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. A ratio with a zero
-denominator is 0.0, so legacy keys stay numbers; only `yield_4wpct` is null, listed in `meta.model_pending`.
+denominator, and `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, are undefined: 0.0 in
+the legacy keys (null there only for `yield_4wpct`, in `meta.model_pending`), null in `observed`, one WARN line a run.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
 `observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95 unique
@@ -188,10 +189,9 @@ A real run against the recorded golden-2 answers on loopback (no network; from t
     2026-12-02T07:36:31Z INFO stage=write s=0.051
     2026-12-02T07:36:31Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
 
-Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs only in `time` and the run's seconds.
-
-`read` is mostly pacing (2 s a request); `terms` runs the chain functions for H+1's hook terms. WARN lines:
-a retried POST, a skipped run (head not moved), a spec change, a self-check mismatch. DEBUG adds none of its own.
+Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs only in `time` and the run's seconds. `read` is
+mostly pacing (2 s a request); `terms` runs the chain functions for H+1's hook terms. WARN lines: a retried POST, a
+skipped run (head not moved), a spec change, a self-check mismatch, undefined ratios (Data). DEBUG adds none of its own.
 
 ## Tests
 
@@ -206,7 +206,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`271 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`274 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c9288f12201f..., CSV 3479f7b97452...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.

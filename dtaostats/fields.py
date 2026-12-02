@@ -83,9 +83,8 @@ def snapshot_fields(snapshot):
             for netuid, values in sorted(snapshot.subnets.items()) if netuid != 0 and netuid not in skip}
 
 
-def _div(numerator, denominator):
-    """A ratio as a float; 0.0 when it is undefined (an empty pool), so legacy keys stay numbers."""
-    return numerator / denominator if denominator else 0.0
+# The one denominator that is not a plain zero test: the pool's alpha once every holder but the protocol has sold.
+DUMP = "alpha_in + alpha_held - alpha_protocol <= 0"
 
 
 def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol, weight,
@@ -96,20 +95,43 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     weight = (quote, scale): the pool's quote weight is quote / scale (w2). miner_burned and miner_slot
     are fractions 0..1. T = tao_in, A = alpha_in, Hd = alpha_held, P = alpha_protocol.
 
+    UNDEFINED (gpt-1 fn 1/14 SHOULD 3): a ratio whose denominator is 0, the two whose A + Hd - P <= 0 (low_price,
+    tao_locked: inconsistent holdings, never a negative or sign-flipped number), and a ratio of an undefined one.
+    Each is 0.0 here (r3: a legacy key is never null) and named in `undefined` ({output: the denominator}); the
+    writer makes its `observed` key null and logs one WARN line a run.
+
     Each output: its D id, its v497 cite where the chain defines it, and its parity count on the site capture
     of golden block 2 (rel 1e-9 on the site's own inputs unless stated; tests/test_site.py). The trading price
     is the chain's own spot, written by the writer (chain.amm.spot), not a row formula.
     """
     T, A, Hd, P = tao_in, alpha_in, alpha_held, alpha_protocol
     quote, scale = weight
+    undefined = {}
+
+    def ratio(output, numerator, denominator, name, of=()):
+        """numerator / denominator; 0.0, named in `undefined`, for a zero denominator or an undefined input."""
+        why = next((undefined[key] for key in of if key in undefined), None)
+        if why is None and not denominator:
+            why = f"{name} = 0"
+        if why is not None:
+            undefined[output] = why
+            return 0.0
+        return numerator / denominator
+
     dump = A + Hd - P  # the pool's alpha once every holder but the protocol has sold
-    price = _div(T, A)
-    low_price = _div(T * A, dump**2)
-    eq_price = _div(4 * T * A, (A + Hd) ** 2)
+    if dump > 0:
+        low_price = T * A / dump**2
+        tao_locked = T * A / (dump * unit)
+    else:
+        undefined["low_price"] = undefined["tao_locked"] = DUMP
+        low_price = tao_locked = 0.0
+    price = ratio("price", T, A, "alpha_in")
+    eq_price = ratio("eq_price", 4 * T * A, (A + Hd) ** 2, "alpha_in + alpha_held")
     # D04: the dissolve split (staking/remove_stake.rs:733-744): a subnet registered after
     # TaoInRefundDeploymentBlock shares the pot with the pool alpha (the site's 24 skull rows).
     regime_b = registered_at > refund_block
-    liq_price = _div(T, A + Hd) if regime_b else _div(T, Hd)
+    liq_price = (ratio("liq_price", T, A + Hd, "alpha_in + alpha_held") if regime_b
+                 else ratio("liq_price", T, Hd, "alpha_held"))
     # D05: T - Hd x eq_price when eq_price > price (that is, A > Hd), else 0; with T, A > 0 it equals
     # T (A - Hd)^2 / (A + Hd)^2, computed here without the float cancellation.
     excess = T * (A - Hd) ** 2 if A > Hd else 0
@@ -118,20 +140,23 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
         "w2": quote / scale,  # D09: the quote weight
         "low_price": low_price,  # D02: tao_locked / (A + Hd - P); 128/128
         "eq_price": eq_price,  # D03: 4 T A / (A + Hd)^2; 128/128
-        "alpha_ratio": _div(A, Hd),  # A / Hd; 128/128
-        "tao_locked": _div(T * A, dump * unit),  # D01: T A / (A + Hd - P), NOT SubnetLocked; 128/128
+        "alpha_ratio": ratio("alpha_ratio", A, Hd, "alpha_held"),  # A / Hd; 128/128
+        "tao_locked": tao_locked,  # D01: T A / (A + Hd - P), NOT SubnetLocked; 128/128
         # D05 (remove_stake.rs:733-744): sign mask 128/128 (47 + 81 zeros), abs <= 2.5e-4 128/128
-        "tao_dereg_excess": excess / ((A + Hd) ** 2 * unit) if excess else 0,
+        "tao_dereg_excess": (ratio("tao_dereg_excess", excess, (A + Hd) ** 2 * unit, "alpha_in + alpha_held")
+                             if excess else 0),
         "liq_price": liq_price,  # D04: 104/104 regime a + 24/24 regime b
         "dissolve_regime_b": regime_b,  # D04 / D13: the skull marker; the same 24 rows
         # D15 (SubnetEmissionWeights miner slot, run_coinbase.rs:380; MinerBurned): the subnet's own slot.
         # Today's fixed 0.41 x miner_burn / 100 fits 128/128; ours differs where the slot is not 0.41.
         "burnpct": miner_slot * miner_burned,
         "miner_burn": 100 * miner_burned,  # CSV miner_burn, percent
-        "low_ratio_pct": _div(100 * low_price, price),  # D16: 4-decimal text 128/128
-        "liq_ratio_pct": _div(100 * liq_price, price),  # D16: 4-decimal text 128/128
-        "alpha_burned_pct": _div(100 * alpha_burned, alpha_out),  # D16: 4-decimal text 128/128
+        # D16: 4-decimal text 128/128 (each of the three)
+        "low_ratio_pct": ratio("low_ratio_pct", 100 * low_price, price, "price", of=("low_price", "price")),
+        "liq_ratio_pct": ratio("liq_ratio_pct", 100 * liq_price, price, "price", of=("liq_price", "price")),
+        "alpha_burned_pct": ratio("alpha_burned_pct", 100 * alpha_burned, alpha_out, "alpha_out"),
         "TH": SITE_TH,  # D06 site-fitted, kept: 128/128
-        "TH0f": _div(SITE_TH * unit, T),  # D07 site-fitted, kept: TH / tao_in, 128/128
+        "TH0f": ratio("TH0f", SITE_TH * unit, T, "tao_in"),  # D07 site-fitted, kept: TH / tao_in, 128/128
         **dict.fromkeys(OPEN),  # D06-D08, D10, D11: OPEN (D00)
+        "undefined": undefined,  # filled as the outputs above are computed
     }

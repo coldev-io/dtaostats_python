@@ -3,6 +3,7 @@
 import csv
 import dataclasses
 import json
+import logging
 import os
 
 import pytest
@@ -254,6 +255,34 @@ def test_the_trading_price_is_the_chains_spot_one_on_a_mechanism_0_subnet():
     assert (stable["trading_price"], observed["trading_price_bits"]) == (1.0, str(Q64))
     dynamic, observed, _ = writer.subnet_record(pool, refund_block=10)
     assert (dynamic["trading_price"], observed["trading_price_bits"]) == (6.0, str(6 * Q64))
+
+
+def test_inconsistent_holdings_keep_legacy_numbers_null_observed_ratios_and_one_warn_line(tmp_path, caplog):
+    """gpt-1 fn 1/14 SHOULD 3 through the writer: T 120, A 60, Hd = 70 - 10 = 60; P 121 (sn7, P > A + Hd) and
+    P 120 (sn8, P = A + Hd). The legacy keys and today's columns keep 0.0 (r3), the observed ratio made from
+    them is null (an empty CSV cell), and the run logs one WARN line naming each subnet and its denominator."""
+    pool = {**VALUES, "SubnetTAO": 120 * RAO, "SubnetAlphaIn": 60 * RAO, "SubnetAlphaOut": 70 * RAO,
+            "AlphaAssets.AlphaBurned": 10 * RAO}
+    subnets = {8: {**pool, "SubnetProtocolAlpha": 120 * RAO}, 4: VALUES, 7: {**pool, "SubnetProtocolAlpha": 121 * RAO}}
+    caplog.set_level(logging.DEBUG)
+    writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
+    why = "alpha_in + alpha_held - alpha_protocol <= 0: low_price, tao_locked, low_ratio_pct"
+    assert [(r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == [
+        (logging.WARNING, f"undefined ratios (legacy 0.0, observed null): sn7 {why}; sn8 {why}")]
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    with open(tmp_path / "dtaostats.csv", newline="") as f:
+        table = {row["sn"]: row for row in csv.DictReader(f)}
+    for netuid in (7, 8):
+        legacy, row = doc[f"sn{netuid}"], table[str(netuid)]
+        assert (legacy["tao_locked"], legacy["low_price"], legacy["price"]) == (0.0, 0.0, 2.0)
+        assert (legacy["observed"]["low_ratio_pct"], legacy["observed"]["eq_price"]) == (None, 2.0)
+        assert [row[c] for c in ("tao_locked", "low_price", "low_price/price%", "eq_price",
+                                 "observed.low_ratio_pct", "observed.eq_price")] == [
+            "0.0", "0.0", "0.0000", "2.0", "", "2.0"]
+    assert doc["sn4"]["observed"]["low_ratio_pct"] == 100 * (300_000 / 1495**2) / 0.3
+    caplog.clear()
+    writer.write(str(tmp_path), snapshot({4: VALUES}), RUN, 1_796_183_300.25)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_not_started_subnets_get_no_row():
