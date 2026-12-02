@@ -48,6 +48,11 @@ class Subnets:
     locked: np.ndarray            # SubnetLocked (registration lock)
     immune: np.ndarray            # bool: inside NetworkImmunityPeriod, cannot be deregistered
     dereg_rank: np.ndarray        # position in the chain's dereg order (1 = next), 0 if immune
+    last_epoch: np.ndarray        # LastEpochBlock (epochs run every `tempo` blocks after it)
+    pending_root: np.ndarray      # PendingRootAlphaDivs: root dividends accrued since the last epoch
+    queued_root: np.ndarray       # PendingBasketDeposits: credited, waiting for the basket flush
+    root_take: np.ndarray         # validator take withheld from root dividends (staked, not queued)
+    fast_price: np.ndarray        # SubnetFastMovingPrice: basket price anchor (spot if unset)
     owner: list = field(default_factory=list)
     dereg_next: int | None = None  # netuid the chain would deregister next (may be unstarted)
     # globals
@@ -58,6 +63,7 @@ class Subnets:
     gate_bar: float = 0.0
     gate_exponent: float = 3.0
     bar_rank: int = 0
+    basket_hotkeys: int = 0       # hotkeys in the basket queue (flush visits one per block)
     bar_quantile: float = 0.0
     immunity_period: int = 0
     tao_in_refund_block: int = 0
@@ -116,6 +122,13 @@ def build(st: ChainState) -> Subnets:
     nominator = np.array([st.nominator_divs.get(n, 0.0) for n in nets])
     take = np.where(gross > 0, 1.0 - nominator / np.where(gross > 0, gross, 1.0),
                     C.DEFAULT_DELEGATE_TAKE)
+    # Root dividends lose the validator's take before they are queued for the basket
+    # (run_coinbase.rs::distribute_dividends_and_incentives). Per subnet from the last
+    # epoch's credits; subnets without any use the chain-wide average.
+    r_net = np.array([st.root_divs.get(n, 0.0) for n in nets])
+    r_gross = np.array([st.root_gross.get(n, 0.0) for n in nets])
+    avg_take = 1.0 - r_net.sum() / r_gross.sum() if r_gross.sum() > 0 else C.DEFAULT_DELEGATE_TAKE
+    root_take = np.where(r_gross > 0, 1.0 - r_net / np.where(r_gross > 0, r_gross, 1.0), avg_take)
     order = dereg_order(st)
     rank = {n: i + 1 for i, n in enumerate(order)}
     return Subnets(
@@ -143,6 +156,13 @@ def build(st: ChainState) -> Subnets:
         locked=col("SubnetLocked", RAO),
         immune=np.array([n not in rank for n in nets]),
         dereg_rank=np.array([rank.get(n, 0) for n in nets]),
+        last_epoch=col("LastEpochBlock", dtype=np.int64),
+        pending_root=col("PendingRootAlphaDivs", RAO),
+        queued_root=np.array([st.pending_basket.get(n, 0) for n in nets]) / RAO,
+        root_take=root_take,
+        fast_price=np.array([S[n]["SubnetFastMovingPrice"] if S[n]["SubnetFastMovingPrice"]
+                             else float(C.balancer_price(S[n]["SubnetAlphaIn"] / RAO, S[n]["SubnetTAO"] / RAO,
+                                                         S[n]["SwapBalancer"] / 1e18)) for n in nets]),
         owner=[S[n]["SubnetOwner"] for n in nets],
         dereg_next=order[0] if order else None,
         root_tao=S[0]["SubnetTAO"] / RAO,
@@ -151,6 +171,7 @@ def build(st: ChainState) -> Subnets:
         moving_alpha=g["SubnetMovingAlpha"],
         gate_bar=g["EmissionGateBar"], gate_exponent=g["EmissionGateExponent"],
         bar_rank=g["EmissionBarRank"], bar_quantile=g["EmissionBarQuantile"],
+        basket_hotkeys=st.basket_hotkeys,
         immunity_period=g["NetworkImmunityPeriod"],
         tao_in_refund_block=g["TaoInRefundDeploymentBlock"],
         registration_start_block=g["NetworkRegistrationStartBlock"],

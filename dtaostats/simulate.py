@@ -20,6 +20,25 @@ miners selling their incentive (``miner_sell``) and root stakers claiming
 their basket dividends to TAO (``root_sell``, the fraction claimed and sold).
 Unclaimed root dividends stay in the validators' beta baskets: the chain no
 longer swaps root alpha automatically (staking/claim_root.rs sells only on claim).
+
+Root dividends follow the chain's timing. They accrue in PendingRootAlphaDivs
+until the subnet's epoch (every ``tempo`` blocks after LastEpochBlock); the
+epoch stakes the validator's take to the validator and queues the rest in
+PendingBasketDeposits; the basket flush credits one queued hotkey per block,
+round-robin (basket_flush.rs). Credits below RootClaimableThreshold and credits
+whose deposit fails the mint's price checks are re-queued, so the queue holds
+far more than one flush cycle (about 1,000 blocks of root dividends at block
+9.63M). The queue drains first-order with the time constant that keeps its
+current size steady (queue / inflow, at least one flush cycle of
+``basket_hotkeys + 1`` blocks). A deposit is also refused while the origin's
+spot is more than 2 % off its fast price EMA (half-life 600 blocks), so on a
+subnet that falls quickly the basket stops taking (and root stakers stop
+selling) its dividends until the EMA catches up. Only what reaches a basket can
+be claimed and sold.
+
+Validators stay active: dividends keep going to the stake that earned them at
+the last epoch. Empty blocks carry no set_weights, so a literal replay would
+drop every validator after ActivityCutoff; "no trading" is not "no validators".
 """
 from __future__ import annotations
 
@@ -70,6 +89,14 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     chain_buy = np.zeros((k_s, sn.n))
     alpha_bought = np.zeros((k_s, sn.n))
     root_paid = np.zeros((k_s, sn.n))
+    # root dividend pipeline: accrued -> (epoch) queued -> (basket flush) claimable
+    pend_root = tile(sn.pending_root)
+    queue = tile(sn.queued_root)
+    flush_tau = root_flush_time(sn)
+    fast = tile(sn.fast_price)
+    tempo = np.where(sn.tempo > 0, sn.tempo, 0)
+    next_epoch = np.where(tempo > 0, np.maximum(sn.last_epoch + tempo, sn.block + 1),
+                          np.iinfo(np.int64).max)
 
     emit = sn.emit
     enabled = emit & sn.emission_enabled
@@ -117,13 +144,27 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         out = np.where(root_sell_flag, out, out - root_alpha)     # recycled when root may not sell
         held = np.where(root_sell_flag, held, held - root_alpha)
         root_paid += np.where(root_sell_flag, root_alpha, 0.0)
+        pend_root += np.where(root_sell_flag, root_alpha, 0.0)
         val_alpha = alpha_emission * validator - root_alpha
         growth *= 1.0 + val_alpha * (1.0 - sn.validator_take) / np.maximum(div_stake, 1e-9)
         div_stake = div_stake + val_alpha
 
+        # -- epochs (run_coinbase.rs::drain_pending) queue root dividends net of take;
+        #    the take stays staked on the validator (still held, never sold here)
+        due = next_epoch <= block + k
+        if due.any():
+            queue = queue + np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
+            pend_root = np.where(due, 0.0, pend_root)
+            next_epoch = np.where(due, next_epoch + tempo * ((block + k - next_epoch) // np.maximum(tempo, 1) + 1),
+                                  next_epoch)
+        # -- basket flush (basket_flush.rs::flush_pending_basket_deposits_block)
+        admit = C.basket_admits(fast, C.balancer_price(x, y, w))
+        flushed = np.where(admit, queue * -np.expm1(-k / flush_tau), 0.0)
+        queue = queue - flushed
+
         # -- 4. automatic sellers: miners, root claims, gamma conversion
         sell = np.where(miner_sell, alpha_emission * miner * (1.0 - miner_burned), 0.0) \
-            + np.where(root_sell_flag, root_alpha * root_sell, 0.0)
+            + flushed * root_sell
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
         if gamma_to is not None:
             x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,
@@ -131,14 +172,31 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
 
         # -- 5. moving prices after the coinbase (block_step.rs::update_moving_prices)
         since_start += k
-        mp = C.update_moving_price(mp, C.balancer_price(x, y, w), since_start,
-                                   sn.halving_blocks, sn.moving_alpha, steps=k)
+        spot = C.balancer_price(x, y, w)
+        mp = C.update_moving_price(mp, spot, since_start, sn.halving_blocks, sn.moving_alpha, steps=k)
+        fast = C.update_fast_price(fast, spot, steps=k)
         tao_iss += C.block_emission_for_issuance(tao_iss) * k
         block += k
         done += k
         for mark in [m for m in marks if done - k < m <= done]:
             _record(results, marks[mark], x, y, w, held - prot, growth)
     return results
+
+
+def root_flush_time(sn: Subnets) -> np.ndarray:
+    """Mean time (blocks) a queued root dividend waits for the basket flush, per subnet.
+
+    By Little's law the current queue over its inflow (root dividends net of take,
+    at the current emission) is the wait that keeps the queue at its present size.
+    It is never shorter than one round of the flush over all queued hotkeys.
+    """
+    cycle = float(max(sn.basket_hotkeys, 1) + 1)
+    issuance = sn.x + sn.alpha_out + sn.alpha_reservoir
+    alpha_emission = np.where(sn.emit, C.block_emission_for_issuance(issuance), 0.0)
+    rp = C.root_proportion(sn.root_tao, sn.tao_weight, issuance)
+    inflow = alpha_emission * C.root_emission_share(sn.split[:, 3], rp) * (1.0 - sn.root_take)
+    tau = np.where(inflow > 0, sn.queued_root / np.where(inflow > 0, inflow, 1.0), cycle)
+    return np.clip(tau, cycle, 28 * C.BLOCKS_PER_DAY)
 
 
 def _record(results, day, x, y, w, sellable, growth):

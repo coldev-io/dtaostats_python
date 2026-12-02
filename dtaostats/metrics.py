@@ -44,7 +44,8 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
             choices: Choices = Choices()) -> tuple[dict, dict, dict]:
     """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta")."""
     if choices.alpha_held == "staked-only":
-        sn = dataclasses.replace(sn, pending=np.zeros(sn.n))
+        z = np.zeros(sn.n)       # pending alpha, root dividends in the pipeline included, ignored
+        sn = dataclasses.replace(sn, pending=z, pending_root=z, queued_root=z)
     if choices.yield_base == "held":
         sn = dataclasses.replace(sn, dividend_stake=sn.staked + sn.protocol + sn.pending,
                                  validator_take=np.zeros(sn.n))

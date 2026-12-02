@@ -20,7 +20,7 @@ import unittest
 import numpy as np
 
 from dtaostats import chain as C
-from dtaostats import metrics, model, output
+from dtaostats import metrics, model, output, simulate
 from dtaostats.storage import SnapshotSource, fetch_state, load_snapshot
 
 HERE = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -105,6 +105,26 @@ class GoldenTest(unittest.TestCase):
             # no root selling: headline drop equals the no-root-sell variant
             self.assertAlmostEqual(m["price_drop_four_weeks"],
                                    m["price_drop_four_weeks_no_root_sell"], places=9)
+
+    def test_root_take_from_recorded_dividends(self):
+        # root dividends are recorded after take; the take is the delegates' take
+        self.assertTrue(np.all((self.sn.root_take > 0.0) & (self.sn.root_take < 0.2)))
+        n = int(np.argmax(self.sn.netuid == 1))
+        st = self.st
+        self.assertAlmostEqual(self.sn.root_take[n], 1.0 - st.root_divs[1] / st.root_gross[1])
+
+    def test_root_pipeline(self):
+        import dataclasses
+        sn = self.sn
+        hold, sell, all_take = simulate.run(
+            sn, (simulate.Scenario(), simulate.Scenario(root_sell=1.0)), days=1, step=20) + \
+            simulate.run(dataclasses.replace(sn, root_take=np.ones(sn.n), queued_root=np.zeros(sn.n)),
+                         (simulate.Scenario(root_sell=1.0),), days=1, step=20)
+        # selling lowers prices; a dividend fully taken by the validator is never sold
+        self.assertTrue(np.all(sell.price[1] <= hold.price[1] * (1 + 1e-12)))
+        np.testing.assert_allclose(all_take.price[1], hold.price[1], rtol=1e-12)
+        # queue waits are at least one round of the flush over all queued hotkeys
+        self.assertTrue(np.all(simulate.root_flush_time(sn) >= sn.basket_hotkeys + 1))
 
     def test_output_matches_golden(self):
         with gzip.open(GOLDEN, "rt") as f:
