@@ -131,10 +131,11 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(_sale(p["number"],state,2,10**9,True), (10**9,0))
         self.assertEqual(state["subnets"][0]["SubnetTAO"]-root,proceeds)
 
-    def test_rnet_guard(self):
-        """Project rule R-NET. Synthetic audit events exercise the guard without a socket or DNS lookup."""
+    def test_network_guard(self):
+        """The network guard of tests/conftest.py: synthetic audit events exercise it without a socket or DNS
+        lookup."""
         for name in ("socket.__new__", "socket.getaddrinfo","urllib.Request"):
-            with self.assertRaisesRegex(RuntimeError, "R-NET"):
+            with self.assertRaisesRegex(RuntimeError, "^network guard: "):
                 sys.audit(name)
 
     def test_public_contract_at_full_horizons(self):

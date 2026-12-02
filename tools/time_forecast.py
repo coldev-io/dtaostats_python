@@ -8,7 +8,6 @@ from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import tests  # R-NET hook, also used by the local replay suite
 from dtaostats.chain.forecast import SCENARIOS, forecast
 
 

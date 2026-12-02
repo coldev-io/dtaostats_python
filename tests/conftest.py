@@ -15,18 +15,18 @@ def _audit(event, args):
     """A second layer under the guard below, for the whole test process: a Python audit hook, which sees name lookups
     and connections made below the patched functions. A lookup of, or a connection to, a host other than loopback
     raises; so does a network event raised with no arguments (the forecast tests check the hook that way, and match
-    the text "R-NET" in its message). Creating a socket reaches nothing and passes."""
+    the text "network guard" in its message). Creating a socket reaches nothing and passes."""
     if not event.startswith(("socket.", "http.client.", "urllib.Request")):
         return
     if not args:
-        raise RuntimeError(f"R-NET: {event} refused")
+        raise RuntimeError(f"network guard: {event} refused")
     host = None
     if event == "socket.getaddrinfo":
         host = args[0]
     elif event == "socket.connect" and isinstance(args[1], tuple) and args[1]:
         host = args[1][0]
     if host is not None and (host.decode() if isinstance(host, bytes) else host) not in LOOPBACK:
-        raise RuntimeError(f"R-NET: {event} {host!r} refused: tests reach only loopback")
+        raise RuntimeError(f"network guard: {event} {host!r} refused: tests reach only loopback")
 
 
 sys.addaudithook(_audit)
