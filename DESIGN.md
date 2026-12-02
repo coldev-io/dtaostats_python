@@ -124,11 +124,51 @@ chain: the last epoch's recorded dividends, grossed up by the takes, equal
 tempo · alpha emission · (V - root share) to within 1e-5 on the median
 subnet.
 
-The takeover-simulation columns of the original CSV (`TH`, `TH0f`, `X1`,
-`X2`, `stakef`, `phi`, `adebt`, `abought`, `underwater`, `F`, `gain*`) are not
-reproduced: their definitions are not public and could not be derived
-unambiguously. `takeover_possible` / `takeover_alpha` / `takeover_tao`
-(below) give the chain's actual takeover condition instead.
+### Takeover columns of the original CSV
+
+The original CSV ends with a block of columns that have no description
+anywhere on the site: `TH`, `TH0f`, `w2`, `X1`, `X2`, `stakef`, `phi`,
+`adebt`, `abought`, `underwater`, `F`, `gain`, `gain100` … `gain140000`.
+They were reverse-engineered from its 128 rows at block 9630140
+(`tests/fixtures/dtaostats_io_9630140.csv`). All of them turn out to depend
+only on the pool (alpha_in x, tao_in y, weight w) and a TAO budget TH; the
+`gain<N>` columns are the same computation for TH = N, and `gain` = `gain3000`.
+
+With t = TH/y, φ = min(5 %, t), s = t - φ and a = (1 - φ)^(1/w), which is
+the inverse price factor of buying a fraction φ of the pool's alpha in a
+balancer pool:
+
+| column | formula | max error vs original |
+| --- | --- | --- |
+| `TH` | budget, 3000 τ (`--takeover-tao`) | exact |
+| `TH0f` | t = TH / tao_in | exact |
+| `w2` | balancer TAO weight | exact |
+| `phi` | φ = min(0.05, t) | 1e-14 |
+| `stakef` | s = t - φ | exact |
+| `adebt` | φ · alpha_in | 1e-14 |
+| `X1` | a / (a + s) | 3e-15 |
+| `X2` | (1 + s) / (a + s) | 2e-16 |
+| `abought` | alpha_in · (1 - (1-φ)^(1/(1-w))) · (X1/(1+s))^(1/(2(1-w))); at w = 0.5 this is alpha_in · X1 · (1 - 1/X2) | 7e-10 (exact at w = 0.5) |
+| `underwater` | abought < adebt | 128/128 |
+
+(Pools deviate from w = 0.5 by at most 2e-7, so how w enters the exponents
+of `abought` cannot be told apart beyond 1e-9.)
+
+`F` and `gain` are **not** reproduced. What the data does pin down:
+
+* gain = tao_in · (1 - F) exactly (so gain is TAO, F a TAO ratio);
+* for t ≤ 5 % (s = 0): F = 1 + t and gain = -TH, the whole budget is lost;
+* for s > 0, F is one universal function of s: all 703 (subnet, budget)
+  points collapse onto one curve. F tends to (1-φ)² for large s and has a shallow minimum
+  of ~0.9017 near s ≈ 50;
+* F ≈ X1·(1 + t) - D(s) where X1·(1+t) is a pro-rata share of the TAO pot
+  y + TH; D is small (≤ 0.019), D(a+s) grows like φ(1-φ)a·ln((a+s)/a) for
+  large s, which points at a continuous (integrated) process.
+
+The best closed form found has a maximum error of 7e-5 in F (up to ~13 τ
+of gain on the deepest pools), which is a fit, not their formula, so it is
+not emitted. `takeover_possible` / `takeover_alpha` / `takeover_tao` give the
+chain's actual takeover rule next to these columns.
 
 ### Added per-subnet keys
 
@@ -251,8 +291,9 @@ the exact rows automatically). 128 subnets on both sides.
 | `alpha_out` | exact on 63 subnets | the original adds a fixed per-netuid offset (+17,473 α on netuids 1-64, +4,950 on 65, +2,003 on 66). The chain already applied that RAO-launch correction itself (`migrate_fix_rao_alpha_out_accounting`, `HasMigrationRun` = true), only to the subnet generations it was meant for. The offset is counted twice, also on the 13 netuids whose current subnet was registered later (e.g. sn7, 9 days old: 17,473 extra α "burned") |
 | `alpha_burned` | median 1.3 % | follows from `alpha_out`, plus the pending alpha we count as held |
 | `root_prop` | exact on 45, median 5e-4 | the original computes it from its offset alpha_out; ours is the chain's `RootProp` (recomputed to 2e-9) |
-| `alpha_held`, `alpha_ratio` | median 8e-5 | pending alpha (up to one epoch of emission; 4.6 % on the 2-day-old sn78) |
+| `alpha_held`, `alpha_ratio` | median 8e-5; exact with `--alpha-held staked-only` | pending alpha (up to one epoch of emission; 4.6 % on the 2-day-old sn78) |
 | `tao_locked`, `low_price`, `eq_price` | median 4e-5 to 8e-5 | same formula, differ only through the pending alpha |
+| `TH` … `underwater` (takeover block) | exact on the original's inputs (≤ 7e-10); `X1` on our own state ≤ 1e-9 | `F`, `gain*` not reproduced (see Takeover columns) |
 | `miner_burn` | equal on 123 subnets | 5 subnets differ (e.g. sn44: original 100 %, chain `MinerBurned` 0); we use the value that drives emission |
 | `burnpct` | equal on 68 subnets (default split) | the original uses a fixed 41 % miner share; we use the subnet's split and include burn/recycle shares |
 | `yield_per_day%` | median 9.5 % lower | per-subnet split, root share min(V, V0·rp), validator take (median 9 %), and dividend-earning stake as denominator instead of fixed 41 %·(1 - rp) over all alpha held |
@@ -260,21 +301,36 @@ the exact rows automatically). 128 subnets on both sides.
 | summary: root selling | 0.1170 vs 0.117 τ/block | |
 | summary: burned | 0.073 vs 0.085 τ/block | fixed 41 % miner share in the original |
 
+## Choices
+
+Where the chain does not decide the answer, the default is listed first and
+the alternative is an option (README, "Choices"); the values used are written
+to `meta.choices`.
+
+1. **Root selling** (`--root-sell`, default 1): the fraction of root basket
+   dividends assumed claimed and sold in the headline drop/yield columns.
+   1 keeps the original page's meaning; the `_no_root_sell` columns always
+   show 0.
+2. **alpha_held** (`--alpha-held`, default `with-pending`): include alpha
+   already emitted but not yet staked; `staked-only` reproduces the
+   original's alpha_held exactly.
+3. **alpha_burned** (`--alpha-burned`, default `conservation`): alpha_out -
+   held. `counter` uses `AlphaAssets.AlphaBurned`, which equals conservation
+   to < 0.01 α on every subnet registered after block 9.0M but is 1.4k-5.9k α
+   higher on subnets registered before 8.4M, whose counters start from a
+   reconstructed history (`migrate_backfill_historical_alpha_burned`, block
+   8,283,784).
+4. **Yield denominator** (`--yield-base`, default `dividend-stake`): the
+   stake of hotkeys that earned dividends at the last epoch, net of their
+   take, which is what a nominator actually shares with. `held` divides by
+   all alpha held without take, as the original did.
+5. **Takeover budget** (`--takeover-tao`, default 3000 τ): TH of the takeover
+   columns.
+
 ## Open questions for the owners
 
-1. **Root selling assumption.** Should the headline drop/yield columns
-   assume all basket dividends are claimed and sold (current, like the old
-   page), none, or a measured claim rate? Both bounds are in the output.
-2. **AlphaBurned counter.** `AlphaAssets.AlphaBurned` equals our
-   alpha_out - held (with pending) to < 0.01 α on every subnet registered
-   after block 9.0M, which confirms the held/pending accounting. On subnets
-   registered before 8.4M the counter is 1.4k-5.9k α higher; those counters
-   start from a reconstructed history (`migrate_backfill_historical_alpha_burned`,
-   at block 8,283,784). We report the conservation value as `alpha_burned`
-   and the counter as `alpha_burned_counter`; which one should be shown?
-3. **Takeover columns.** What exactly are `TH`, `X1`, `X2`, `phi`, `adebt`,
-   `gain*` in the old CSV? With a definition they can be added.
-4. **Yield denominator.** We divide by the stake of hotkeys that earned
-   dividends (what a nominator actually shares with), not by all held alpha.
-5. **alpha_held** includes pending alpha (see above); say if strict
-   staked + protocol is preferred for compatibility.
+1. Which root-sell assumption should be the default (all, none, or a measured
+   claim rate)?
+2. What do `F` and `gain` compute? Everything else in that block is
+   reproduced; their definition would let us add the last two.
+3. Should alpha_burned show conservation or the chain counter?
