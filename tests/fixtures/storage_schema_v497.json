@@ -31,6 +31,15 @@
    ],
    "modifier": "Default"
   },
+  "SubtensorModule.AlphaV2": {
+   "default": "0x000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
   "SubtensorModule.CKBurn": {
    "default": "0x0000000000000000",
    "hashers": [],
@@ -377,6 +386,14 @@
   },
   "SubtensorModule.TotalHotkeyAlpha": {
    "default": "0x0000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalHotkeySharesV2": {
+   "default": "0x000000000000000000000000000000000000000000000000",
    "hashers": [
     "Blake2_128Concat",
     "Identity"

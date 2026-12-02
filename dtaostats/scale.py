@@ -178,6 +178,12 @@ def i96f32(r: Reader) -> float:
     return i128(r) / 2.0**32
 
 
+def safe_float(r: Reader) -> float:
+    """share-pool SafeFloat { mantissa: u128, exponent: i64 } = mantissa * 10^exponent."""
+    mantissa = u128(r)
+    return mantissa * 10.0 ** _sint(8)(r)
+
+
 def decode(decoder, data: bytes):
     r = Reader(data)
     out = decoder(r)

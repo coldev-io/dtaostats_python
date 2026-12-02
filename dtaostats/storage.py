@@ -131,6 +131,11 @@ DOUBLE_MAPS = {i.name: i for i in [
     Item(SM, "RootAlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
 ]}
 TOTAL_HOTKEY_ALPHA = Item(SM, "TotalHotkeyAlpha", S.u64, 0, (B2, ID))
+# beta baskets: the escrow account's stake on each validator hotkey, per subnet
+ALPHA_V2 = Item(SM, "AlphaV2", S.safe_float, 0.0, (B2, B2, ID))
+TOTAL_HOTKEY_SHARES_V2 = Item(SM, "TotalHotkeySharesV2", S.safe_float, 0.0, (B2, ID))
+# PalletId(*b"subtensr").into_sub_account_truncating(b"beta/esc") (claim_root.rs)
+BASKET_ESCROW = (b"modl" + b"subtensr" + b"beta/esc").ljust(32, b"\0")
 DELEGATES = Item(SM, "Delegates", S.u16, 11_796, (B2,))   # hotkey take, u16::MAX parts
 
 def _split_dmap_key(item: Item, key: bytes) -> tuple:
@@ -236,6 +241,9 @@ class ChainState:
     root_divs: dict = field(default_factory=dict)        # netuid -> root dividends queued, last epoch
     root_gross: dict = field(default_factory=dict)       # netuid -> the same before validator take
     basket_hotkeys: int = 0                              # hotkeys with queued basket credits
+    basket_queue: dict = field(default_factory=dict)     # (hotkey, netuid) -> queued alpha (rao)
+    root_credits: dict = field(default_factory=dict)     # (hotkey, netuid) -> last root credit (rao)
+    basket_holdings: dict = field(default_factory=dict)  # (hotkey, netuid) -> escrow stake (rao)
 
 
 def _decode(item: Item, raw: bytes | None):
@@ -283,6 +291,7 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
             v = _decode(item, dmap_values[k])
             if name == "PendingBasketDeposits":
                 st.pending_basket[b] = st.pending_basket.get(b, 0) + v
+                st.basket_queue[(a, b)] = v
                 basket_hotkeys.add(a)
             elif name == "UnconvertedGammaEmission":
                 st.unconverted_gamma[a] = st.unconverted_gamma.get(a, 0) + v
@@ -308,9 +317,30 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
         st.earners.setdefault(n, set()).add(hk)
         st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
     for n, hk, divs in root_pairs:
+        st.root_credits[(hk, n)] = divs
         st.root_divs[n] = st.root_divs.get(n, 0) + divs
         st.root_gross[n] = st.root_gross.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
+    await _read_baskets(source, st, sorted(basket_hotkeys | {hk for _, hk, _ in root_pairs}))
     log.info("state: %d subnets, %d basket credits (%d hotkeys), %d dividend earners, "
              "%d root dividend earners", len(st.subnets), len(dmap_keys[0]), st.basket_hotkeys,
              len(dividend_pairs), len(root_pairs))
     return st
+
+
+async def _read_baskets(source, st: ChainState, hotkeys: list):
+    """Each validator's beta basket: the escrow account's stake on the hotkey per subnet
+    (root slot included), value = shares / TotalHotkeySharesV2 * TotalHotkeyAlpha."""
+    import asyncio
+    esc = S.hash_key(B2, BASKET_ESCROW)
+    prefixes = [ALPHA_V2.prefix + S.hash_key(B2, hk) + esc for hk in hotkeys]
+    found = await asyncio.gather(*(source.keys(p) for p in prefixes))
+    pairs = [(hk, int.from_bytes(k[-2:], "little"), k) for hk, ks in zip(hotkeys, found) for k in ks]
+    if not pairs:
+        return
+    ths = [TOTAL_HOTKEY_SHARES_V2.key(hk, n.to_bytes(2, "little")) for hk, n, _ in pairs]
+    tha = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for hk, n, _ in pairs]
+    vals = await source.query([k for _, _, k in pairs] + ths + tha)
+    for (hk, n, k), ks, ka in zip(pairs, ths, tha):
+        shares, total = _decode(ALPHA_V2, vals[k]), _decode(TOTAL_HOTKEY_SHARES_V2, vals[ks])
+        if shares > 0 and total > 0:
+            st.basket_holdings[(hk, n)] = shares / total * _decode(TOTAL_HOTKEY_ALPHA, vals[ka])
