@@ -161,6 +161,34 @@ class GoldenTest(unittest.TestCase):
         self.assertAlmostEqual(full["sn1"]["yield_per_day"], self.out[1]["yield_per_day"], places=6)
 
 
+class SchemaTest(unittest.TestCase):
+    """SCHEMA.md lists every key, and its C/X flag matches the JSON core set."""
+
+    def test_schema_lists_every_key(self):
+        import re
+        with open(os.path.join(os.path.dirname(HERE), "..", "SCHEMA.md")) as f:
+            text = f.read()
+        flags, top = {}, set()
+        section = None
+        for line in text.splitlines():
+            if line.startswith("## "):
+                section = line
+            if not line.startswith("| `"):
+                continue
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            keys = re.findall(r"`([^`]+)`", cells[0])
+            if section == "## Top level":
+                top.update(keys)
+                continue
+            flag = next(c for c in cells[1:3] if c in ("C", "X", "–"))
+            for k in keys:
+                flags[k] = flag
+        _, sn, (out, summary, _) = load()
+        self.assertEqual(set(out[1]), set(flags))
+        self.assertEqual({k for k, f in flags.items() if f == "C"}, set(output.JSON_CORE))
+        self.assertTrue(set(summary) | {"time", "block", "meta"} <= top)
+
+
 def regenerate():
     st, sn, (out, summary, _) = load()
     doc = {"block": sn.block, "summary": summary}
