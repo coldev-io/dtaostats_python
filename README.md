@@ -98,7 +98,8 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
   written twice or out of order. A restart resumes after the block in `state/loop.json`, which the writer replaces
   (temp file, rename) after each block; with no record it starts at the head, and block files never move it. A
   record more than `CATCH_UP_BLOCKS` past the head (another chain or node) gives one WARN line, and the writer
-  follows the chain from the head.
+  follows the chain from the head; 2 to `CATCH_UP_BLOCKS` past (a node still syncing), one INFO line, and the
+  writer waits for the head.
 - Keeping up: a block is 3 POSTs, 14 requests. Unpaced on the owners' node that is far below the 12 s block time
   (0.1 s on the recorded answers over loopback), so the writer keeps up. On a public endpoint the 2 s floor makes a
   block about 28 s: the writer falls behind, and about every 40 minutes it jumps.
@@ -240,7 +241,7 @@ past the head or unreadable, a retried POST, a spec change, a self-check mismatc
 from the node, one line a backoff step (2, 4, 8 ... 60 s); an answer that does not decode (one line naming the block
 and the error type, the traceback at DEBUG, the same backoff); HTTP 403 / 429 from a public endpoint (an hour of no
 reads); a bug (one traceback, the same backoff). After a pause, one INFO line when the node answers again. The last
-good files stay.
+good files stay. INFO, once a wait: the node's head 2 or more blocks behind the last block written.
 
 ## Tests
 
@@ -256,7 +257,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 session, and `tests/test_network.py` holds the public endpoints to one place (`dtaostats/rpc.py`) and the default
 node to one line (`docker-compose.yml`).
 
-`437 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
+`438 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
 at its own hash, the catch-up and the jump, the restart from the resume point, the past-block folder, retention,
 backoff, the stop); the golden-2 run writes files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...);
 function 1 equals the chain's DynamicInfo;

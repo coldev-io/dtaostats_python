@@ -249,11 +249,18 @@ def test_a_head_not_past_the_newest_block_writes_nothing(tmp_path, caplog):
     assert written(caplog) == [BLOCK + 1] and loud(caplog) == []
 
 
-def test_a_resume_point_a_little_past_the_head_waits_for_the_head(tmp_path, caplog):
-    """At most CATCH_UP_BLOCKS past (a node a few blocks behind): no WARN, nothing until the head passes it."""
-    state_record(tmp_path, BLOCK + 3)
-    run_loop(tmp_path, [BLOCK, BLOCK + 3, BLOCK + 4])
-    assert written(caplog) == [BLOCK + 4] and loud(caplog) == []
+@pytest.mark.parametrize("gap", [1, 5])
+def test_a_resume_point_a_little_past_the_head_waits_for_the_head(tmp_path, caplog, gap):
+    """At most CATCH_UP_BLOCKS past (a node a few blocks behind, or still syncing): no WARN and nothing written until
+    the head passes it, then every block in order. A gap of 2 or more gives one INFO line for the whole wait, over
+    every poll; a one-block step back none."""
+    state_record(tmp_path, BLOCK + gap)
+    run_loop(tmp_path, [BLOCK, BLOCK + 1, BLOCK + gap - 1, BLOCK + gap, BLOCK + gap + 2])
+    assert written(caplog) == [BLOCK + gap + 1, BLOCK + gap + 2] and loud(caplog) == []
+    waiting = [r.getMessage() for r in caplog.records if "waiting for it" in r.getMessage()]
+    assert waiting == [f"the node's head {BLOCK} is 5 blocks behind the last written block {BLOCK + 5}; waiting for "
+                       "it"] * (gap == 5)
+    assert all(r.levelno == logging.INFO for r in caplog.records if "waiting for it" in r.getMessage())
 
 
 def test_a_resume_point_far_past_the_head_warns_once_and_the_loop_follows_from_the_head(tmp_path, caplog):

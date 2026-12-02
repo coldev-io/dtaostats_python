@@ -218,7 +218,8 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
     one attempt each). When the head is 1 to CATCH_UP_BLOCKS blocks past the newest block written, each missing block
     runs in ascending order at its own hash; further behind, only the head runs (one WARN once it is written). A
     start resumes after the block of the state record (resume_point), which the loop rewrites after each block; a
-    resume point more than CATCH_UP_BLOCKS past the head gives one WARN, and the loop follows from the head. After a
+    resume point more than CATCH_UP_BLOCKS past the head gives one WARN, and the loop follows from the head; 2 to
+    CATCH_UP_BLOCKS past, one INFO line, and the loop waits for the head (a node still syncing). After a
     pass that ran, the next poll is at once (the client's pacing still holds); after one that did not, POLL_SECONDS
     later. Waits are `wait(seconds)`, which returns True when the stop flag is set (stop.wait by default): a stop ends
     a wait at once. A client made with the same stop flag sends no request after it (rpc.Stopped): a block whose
@@ -233,6 +234,7 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
     wait = stop.wait if wait is None else wait
     state = State(block=resume_point(settings.out_dir))
     seen = None  # the head hash whose blocks are all written
+    waiting = False  # the head is 2 or more blocks behind the newest block written, and that wait is logged
     failures, down_since = 0, None
     while not stop.is_set():
         ran = False
@@ -244,6 +246,11 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
             if head != seen and not stop.is_set():
                 number = int(client.call("chain_getHeader", head, retry=False)["number"], 16)
                 blocks, warning = to_run(state.block, number, settings.catch_up_blocks)
+                behind = 0 if blocks or state.block is None else state.block - number
+                if behind >= 2 and not waiting:  # one line a wait; a one-block step back stays silent
+                    log.info("the node's head %d is %d blocks behind the last written block %d; waiting for it",
+                             number, behind, state.block)
+                waiting = not blocks and (waiting or behind >= 2)
                 for block in blocks:
                     if stop.is_set():
                         break
