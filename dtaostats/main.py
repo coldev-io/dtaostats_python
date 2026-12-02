@@ -27,6 +27,21 @@ class State:
     spec_version: int = reads.SPEC_VERSION
 
 
+class Stages:
+    """One INFO line per finished stage of a run, with its elapsed seconds on the client's clock
+    (r3 section 8, C2091 A31 / A43: at most 10 INFO lines a run). Today a run has 5 stages: head, read
+    (POSTs 2 and 3), decode, selfcheck, write; then the summary line. step and sim are not built yet."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.mark = clock()
+
+    def done(self, name):
+        now = self.clock()
+        log.info("stage=%s s=%.3f", name, now - self.mark)
+        self.mark = now
+
+
 def run(client, state, out_dir, netuid=None, now=time.time):
     """One run at the finalized head; skipped when the head has not moved since the last run.
 
@@ -35,25 +50,31 @@ def run(client, state, out_dir, netuid=None, now=time.time):
     """
     before = client.counters()
     started = client.clock()
+    stages = Stages(client.clock)
     head = client.call("chain_getFinalizedHead")
+    stages.done("head")
     if head == state.block_hash:
         log.warning("skipped run: the finalized head %s has not moved", head)
         return
     answers = reads.fetch(client, head, state.netuids, netuid)
+    stages.done("read")
     spec = answers.runtime_version["specVersion"]
     if spec != state.spec_version:
         log.warning("spec change %d -> %d", state.spec_version, spec)
         state.spec_version = spec
     snap = reads.snapshot(answers)
+    stages.done("decode")
     checked, mismatches = selfcheck.check(snap)
     if mismatches:
         log.warning("selfcheck failed: %s", "; ".join(mismatches))
     check = {"netuid": checked, "ok": not mismatches, "mismatches": len(mismatches)}
+    stages.done("selfcheck")
     after = client.counters()
     counters = {key: after[key] - before[key] for key in RUN_KEYS}
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
     path, subnets = writer.write(out_dir, snap, {**counters, "selfcheck": check}, now())
+    stages.done("write")
     log.info(
         "block=%d spec=%d posts=%d reqs=%d kb=%d s=%.1f sim_s=0.0 step=1 subnets=%d selfcheck=%s out=%s",
         snap.block, spec, counters["calls"], counters["requests"],

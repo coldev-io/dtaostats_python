@@ -88,7 +88,7 @@ At block 9631888 (the site's capture 2026-12-02T04:49:10Z is of the same block):
   subnet including root, and get_block_emission must equal the emission schedule of TotalIssuance. The
   per-subnet check rotates through the subnets, one every 10 blocks: get_subnet_emission_weights must
   equal the stored SubnetEmissionWeights. get_subnet_to_prune and the two sim_swaps are read and decoded
-  but not compared yet. A mismatch is a WARN line, `selfcheck=fail` in the run's INFO line and
+  but not compared yet. A mismatch is a WARN line, `selfcheck=fail` in the run's summary line and
   `meta.selfcheck.ok` false.
 - **Zero runtime dependencies.** A small strict SCALE reader written for the v497 types replaces
   scalecodec and the 0.9 MB runtime metadata download. Each value must use exactly its bytes, so a runtime
@@ -99,3 +99,7 @@ At block 9631888 (the site's capture 2026-12-02T04:49:10Z is of the same block):
   overlap. One client serves the whole process: it spaces POSTs by 2 s per request they carried, also
   across runs, retries a failed POST after 4 s and 8 s, and on HTTP 403 or 429 stops reading for an hour.
   Its User-Agent is `dtaostats-python/<version>`.
+- **Logs.** One INFO line per stage of a run with its seconds (`stage=head`, `read` for POSTs 2 and 3,
+  `decode`, `selfcheck`, `write`), then one summary line (`block= spec= posts= reqs= kb= s= sim_s= step=
+  subnets= selfcheck= out=`): 6 INFO lines a run, at most 10 once the step and the simulation are added.
+  WARN lines for a retried POST, a skipped run, a spec change and a self-check mismatch.
