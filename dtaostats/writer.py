@@ -162,7 +162,8 @@ def subnet_record(values, refund_block, terms=None):
     share and every etao part are 0 and there is no gate factor (no `gate` / `gate_bits` keys).
     trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism: 1.0 when it is not 1), the
     same U64F64 bits as observed.trading_price_bits, / 2^64. A ratio site_metrics names undefined keeps its 0.0
-    in the legacy keys (and today's CSV columns) and is null in `observed`.
+    in the legacy keys (and today's CSV columns) and is null in `observed`; so does a negative alpha_held itself
+    (legacy alpha_held 0.0, observed alpha_held_rao null).
     """
     row = subnet_fields(values)
     site = subnet_metrics(row, refund_block)
@@ -181,7 +182,7 @@ def subnet_record(values, refund_block, terms=None):
         "tao_in": tao / RAO,
         "alpha_in": alpha_in / RAO,
         "alpha_out": alpha_out / RAO,
-        "alpha_held": held / RAO,
+        "alpha_held": 0.0 if "alpha_held" in site["undefined"] else held / RAO,
         "alpha_burned": burned / RAO,
         "alpha_ratio": site["alpha_ratio"],
         "tao_locked": site["tao_locked"],
@@ -217,7 +218,7 @@ def subnet_record(values, refund_block, terms=None):
         "tao_in_rao": str(tao),
         "alpha_in_rao": str(alpha_in),
         "alpha_out_rao": str(alpha_out),
-        "alpha_held_rao": str(held),
+        "alpha_held_rao": None if "alpha_held" in site["undefined"] else str(held),
         "alpha_burned_rao": str(burned),
         "alpha_protocol_rao": str(protocol),
         "alpha_emission_rao": str(row["last_participant_alpha"]),

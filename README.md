@@ -120,9 +120,9 @@ the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_b
 `{"EmissionGateBar": "<bits>"}`) and a closed `meta` (block, hash, block time, spec version, the run's
 calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result).
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
-fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. A ratio with a zero
-denominator, and `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, are undefined: 0.0 in
-the legacy keys (null there only for `yield_4wpct`, in `meta.model_pending`), null in `observed`, one WARN line a run.
+fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
+denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
+all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
 `observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95 unique

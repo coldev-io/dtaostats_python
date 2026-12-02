@@ -83,8 +83,16 @@ def snapshot_fields(snapshot):
             for netuid, values in sorted(snapshot.subnets.items()) if netuid != 0 and netuid not in skip}
 
 
-# The one denominator that is not a plain zero test: the pool's alpha once every holder but the protocol has sold.
+# The two undefined causes that are not a plain zero test: the pool's alpha once every holder but the protocol has
+# sold, and a negative alpha_held. alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters v497 keeps
+# apart and never compares: burn_subnet_alpha adds to AlphaBurned and leaves SubnetAlphaOut (coinbase/alpha.rs:52-58),
+# recycle_subnet_alpha cuts SubnetAlphaOut and leaves AlphaBurned (:39-49), a migration adds past burns
+# (migrate_backfill_historical_alpha_burned.rs:182). Nothing keeps AlphaBurned <= SubnetAlphaOut.
 DUMP = "alpha_in + alpha_held - alpha_protocol <= 0"
+HELD = "alpha_held < 0"
+# alpha_held itself (the writer's legacy alpha_held and observed alpha_held_rao) and every output that uses it
+USES_HELD = ("alpha_held", "low_price", "tao_locked", "eq_price", "alpha_ratio", "tao_dereg_excess", "liq_price",
+             "low_ratio_pct", "liq_ratio_pct")
 
 
 def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol, weight,
@@ -95,10 +103,11 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     weight = (quote, scale): the pool's quote weight is quote / scale (w2). miner_burned and miner_slot
     are fractions 0..1. T = tao_in, A = alpha_in, Hd = alpha_held, P = alpha_protocol.
 
-    UNDEFINED (gpt-1 fn 1/14 SHOULD 3): a ratio whose denominator is 0, the two whose A + Hd - P <= 0 (low_price,
-    tao_locked: inconsistent holdings, never a negative or sign-flipped number), and a ratio of an undefined one.
-    Each is 0.0 here (r3: a legacy key is never null) and named in `undefined` ({output: the denominator}); the
-    writer makes its `observed` key null and logs one WARN line a run.
+    UNDEFINED (gpt-1 fn 1/14 SHOULD 3; cm round 7b): a ratio whose denominator is 0, the two whose A + Hd - P <= 0
+    (low_price, tao_locked), every output that uses Hd when Hd < 0 (USES_HELD: inconsistent holdings, never a
+    negative or sign-flipped number), and a ratio of an undefined one. Each is 0.0 here (r3: a legacy key is never
+    null) and named in `undefined` ({output: its first cause}); the writer makes its `observed` key null and logs one
+    WARN line a run.
 
     Each output: its D id, its v497 cite where the chain defines it, and its parity count on the site capture
     of golden block 2 (rel 1e-9 on the site's own inputs unless stated; tests/test_site.py). The trading price
@@ -107,10 +116,13 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     T, A, Hd, P = tao_in, alpha_in, alpha_held, alpha_protocol
     quote, scale = weight
     undefined = {}
+    if Hd < 0:
+        undefined.update(dict.fromkeys(USES_HELD, HELD))
 
     def ratio(output, numerator, denominator, name, of=()):
-        """numerator / denominator; 0.0, named in `undefined`, for a zero denominator or an undefined input."""
-        why = next((undefined[key] for key in of if key in undefined), None)
+        """numerator / denominator; 0.0, named in `undefined`, for an output named already (Hd < 0), an undefined
+        input or a zero denominator."""
+        why = undefined.get(output) or next((undefined[key] for key in of if key in undefined), None)
         if why is None and not denominator:
             why = f"{name} = 0"
         if why is not None:
@@ -120,10 +132,11 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
 
     dump = A + Hd - P  # the pool's alpha once every holder but the protocol has sold
     if dump > 0:
-        low_price = T * A / dump**2
-        tao_locked = T * A / (dump * unit)
+        low_price = ratio("low_price", T * A, dump**2, DUMP)
+        tao_locked = ratio("tao_locked", T * A, dump * unit, DUMP)
     else:
-        undefined["low_price"] = undefined["tao_locked"] = DUMP
+        for output in ("low_price", "tao_locked"):
+            undefined.setdefault(output, DUMP)
         low_price = tao_locked = 0.0
     price = ratio("price", T, A, "alpha_in")
     eq_price = ratio("eq_price", 4 * T * A, (A + Hd) ** 2, "alpha_in + alpha_held")

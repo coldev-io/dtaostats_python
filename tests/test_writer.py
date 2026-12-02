@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from dtaostats import __version__, reads, writer
+from dtaostats import __version__, fields, reads, writer
 from dtaostats.chain.emission import alpha_issuance, schedule
 from dtaostats.chain.etao import accrue_split
 from dtaostats.chain.fixed import Q32, Q64, U64_MAX
@@ -283,6 +283,31 @@ def test_inconsistent_holdings_keep_legacy_numbers_null_observed_ratios_and_one_
     caplog.clear()
     writer.write(str(tmp_path), snapshot({4: VALUES}), RUN, 1_796_183_300.25)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_negative_alpha_held_keeps_legacy_zeros_null_observed_and_one_warn_line(tmp_path, caplog):
+    """cm round 7b through the writer: sn9 has AlphaAssets.AlphaBurned 150 above SubnetAlphaOut 100, so
+    alpha_held = -50. The legacy alpha_held and every legacy key and column made from it are 0.0, alpha_held_rao
+    and the observed ratios made from it are null; the raw counters and the outputs without it stay."""
+    subnets = {4: VALUES, 9: {**VALUES, "SubnetAlphaOut": 100 * RAO, "AlphaAssets.AlphaBurned": 150 * RAO}}
+    caplog.set_level(logging.DEBUG)
+    writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
+    assert [(r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == [
+        (logging.WARNING, f"undefined ratios (legacy 0.0, observed null): sn9 alpha_held < 0: "
+                          f"{', '.join(fields.USES_HELD)}")]
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    legacy, observed = doc["sn9"], doc["sn9"]["observed"]
+    keys = ("alpha_held", "low_price", "alpha_ratio", "tao_locked", "tao_dereg_excess", "liq_price")
+    assert [legacy[key] for key in keys] == [0.0] * 6
+    assert (legacy["price"], legacy["alpha_out"], legacy["alpha_burned"]) == (0.3, 100.0, 150.0)
+    assert [observed[key] for key in ("alpha_held_rao", "eq_price", "low_ratio_pct", "liq_ratio_pct")] == [None] * 4
+    assert (observed["alpha_out_rao"], observed["alpha_burned_rao"], observed["alpha_burned_pct"]) == (
+        "100000000000", "150000000000", 150.0)
+    with open(tmp_path / "dtaostats.csv", newline="") as f:
+        row = {row["sn"]: row for row in csv.DictReader(f)}["9"]
+    assert [row[c] for c in ("alpha_held", "alpha_in/alpha_held", "liq_price/price%", "observed.alpha_held_rao")] == [
+        "0.0", "0.0", "0.0000", ""]
+    assert doc["sn4"]["observed"]["alpha_held_rao"] == "500000000000"
 
 
 def test_not_started_subnets_get_no_row():

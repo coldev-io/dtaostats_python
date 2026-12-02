@@ -162,3 +162,17 @@ def test_every_zero_denominator_is_undefined_and_named():
     assert undefined(tao_in=0.0) == {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0", "TH0f": "tao_in = 0"}
     metrics = fields.site_metrics(**{**SITE_ROW, "alpha_in": 0.0, "alpha_held": 0.0, "registered_at": 3})
     assert all(metrics[key] == 0.0 for key in metrics["undefined"])
+
+
+def test_a_negative_alpha_held_is_undefined_in_every_output_that_uses_it():
+    """cm round 7b: alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters v497 never compares, so it can
+    be negative. Then alpha_held and every output that uses it are UNDEFINED, named "alpha_held < 0" (also where
+    A + Hd - P <= 0), 0.0 here, in both D04 regimes; the outputs without it (price, alpha_burned_pct, TH0f) stay."""
+    held = dict.fromkeys(fields.USES_HELD, "alpha_held < 0")
+    for registered_at in (1, 3):  # D04 regime a (T / Hd), regime b (T / (A + Hd))
+        metrics = fields.site_metrics(**{**SITE_ROW, "alpha_held": -1.0, "registered_at": registered_at})
+        assert metrics["undefined"] == held
+        assert [metrics[key] for key in fields.USES_HELD[1:]] == [0.0] * 8
+        assert (metrics["price"], metrics["alpha_burned_pct"], metrics["TH0f"]) == (0.3, 100 / 6, 1000.0)
+    assert fields.site_metrics(**{**SITE_ROW, "alpha_held": -20.0})["undefined"] == held  # dump -10 as well
+    assert "alpha_held" not in fields.site_metrics(**{**SITE_ROW, "alpha_held": 0.0})["undefined"]
