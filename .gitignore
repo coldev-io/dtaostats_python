@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+.deps/
+.tmp/
+data/
+*.tmp
