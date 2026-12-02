@@ -16,6 +16,22 @@ runtime calls by name and arguments, whatever the request order.
 | selfcheck.resp.json | 572 | 833a1be65c5a | their answers |
 | head.json | 203 | 37eee0b8fb16 | the answer to chain_getFinalizedHead: the hash of B (synthetic: the recorder read B by number) |
 
+## pair3-9632519/ (1,163,394 B): the node's answers at block 9632519, a gate-refresh pair
+
+Copied unchanged from the team's recorded B / B+1 pair 9632519 / 9632520 (`pair-9632519`, one locked node run,
+manifest sha12 88c582465797): only the files a run at B reads, in the golden-9631888/ layout. Its addon/ folder
+and the B+1 files are not copied. 9,632,520 % 360 == 0, so B+1's hook refreshes the gate bar first;
+tests/test_pair3.py checks the bar the writer computes at B against the one the chain stored at B+1.
+
+| file | size | sha12 | what |
+|---|---|---|---|
+| 9632519.req.json | 456,787 | 616e02d25689 | the recorded batch at B, as golden-9631888/9631888.req.json |
+| 9632519.resp.json | 704,596 | 8c89ebfe2145 | its answers |
+| selfcheck.req.json | 970 | 542184de899d | the self-check calls at B (netuid 72) |
+| selfcheck.resp.json | 572 | 9218f033edbc | their answers |
+| head.json | 203 | d33672e7b44b | the answer to chain_getFinalizedHead: the hash of B (synthetic: the recorder read B by number) |
+| 9632520-emission-gate-bar.json | 266 | 896dd1659e73 | extracted: the EmissionGateBar key and raw value at B+1 from 9632520.resp.json (704,586 B, sha12 c5449aa44358, not copied) |
+
 ## dtaostats-io/ (1,770 B): excerpts of today's site files
 
 From the team's one-fetch cache of dtaostats.io, capture 2026-12-02T03:48:50Z. They pin today's JSON keys and

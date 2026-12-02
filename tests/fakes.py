@@ -6,7 +6,8 @@ from pathlib import Path
 FIXTURES = Path(__file__).parent / "fixtures"
 GOLDEN = FIXTURES / "golden-9631888"
 BLOCK = 9631888
-SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls
+PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
+SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
 
 
 class FakeClock:
@@ -22,25 +23,27 @@ class FakeClock:
         self.now += seconds
 
 
-def _recorded(name):
+def _recorded(name, folder=GOLDEN):
     """[(request, result)] of one recorded batch, paired by id."""
-    requests = json.loads((GOLDEN / f"{name}.req.json").read_text())
-    results = {answer["id"]: answer["result"] for answer in json.loads((GOLDEN / f"{name}.resp.json").read_text())}
+    requests = json.loads((folder / f"{name}.req.json").read_text())
+    results = {answer["id"]: answer["result"] for answer in json.loads((folder / f"{name}.resp.json").read_text())}
     return [(request, results[request["id"]]) for request in requests]
 
 
 class FakeNode:
-    """Answers any JSON-RPC batch by key from the answers recorded at BLOCK, whatever the request order.
+    """Answers any JSON-RPC batch by key from the answers recorded at one block, whatever the request order:
+    folder = a fixtures folder named <label>-<block> (golden-9631888 by default, or PAIR3).
 
     Storage keys it has no answer for come back absent (None) and are counted in unknown_keys;
     a state_call it has no answer for comes back as a JSON-RPC error.
     """
 
-    def __init__(self):
-        self.head = json.loads((GOLDEN / "head.json").read_text())["chain_getFinalizedHead"]
+    def __init__(self, folder=GOLDEN):
+        self.head = json.loads((folder / "head.json").read_text())["chain_getFinalizedHead"]
         self.calls = {}
         self.storage = {}
-        for request, result in _recorded("9631888") + _recorded("selfcheck"):
+        block = folder.name.rsplit("-", 1)[1]
+        for request, result in _recorded(block, folder) + _recorded("selfcheck", folder):
             if request["method"] == "state_queryStorageAt":
                 self.storage.update(result[0]["changes"])
             else:

@@ -84,7 +84,8 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
 **Assumptions** (SIM-ASSUMPTIONS r1a).
 - SA00: each output names its phase. `observed` is at-H; its `tao_emission`, `emission_share`, `gate` and
   `etao` are the terms of H+1's block-start hook computed from H's state (pure functions of H). On a bar
-  refresh block ((H+1) % 360 == 0) they use the refreshed bar, shown in `next.EmissionGateBar`.
+  refresh block ((H+1) % 360 == 0) they use the refreshed bar, shown in `next.EmissionGateBar`; on the real
+  pair 9,632,519 / 9,632,520 it equals the bar the chain stored at H+1 (tests/test_pair3.py).
 - SA01b: sell_scenario per field: the 4 legacy yields = none; price drops and net 4w = root; `yield_4wpct` =
   root_miner; new fields = none (`meta.sell_scenario`). SA02: oracle maintained (`meta.oracle`). SA03: a
   block author is present. SA04: no user extrinsics after H. SA07 / SA08: chain integers, production Config.
@@ -195,10 +196,10 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`221 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`223 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
-DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
-golden-1 coinbase replay.
+DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
+gpt-1's chain functions, including the golden-1 coinbase replay.
 
 ## Dependencies
 
