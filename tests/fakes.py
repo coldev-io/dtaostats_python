@@ -1,4 +1,6 @@
-"""Test doubles: a clock that only moves on sleep, and a node built from the answers recorded at one block."""
+"""Test doubles: a clock that only moves on sleep, and a node built from the answers recorded at one block; and
+the golden-2 pins, shared by the golden test (test_main.py) and the stack smoke's check (stack_smoke.py).
+Standard library only: the stack smoke imports this module without pytest."""
 
 import json
 from pathlib import Path
@@ -8,6 +10,14 @@ GOLDEN = FIXTURES / "golden-9631888"
 BLOCK = 9631888
 PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
 SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
+
+# The golden-2 run's files: main.run on FakeNode with FakeClock and the write time below.
+GOLDEN_JSON_SHA256 = "c952d2d0f16e15c0c4ef495624dac75dfa635601c085d7cb19d18097bb4ccceb"
+GOLDEN_CSV_SHA256 = "7fc58fc074fc2c48d92adb73e7431151a37cb115622bd8cf7434473c3e3316ca"
+WRITE_TIME = 1_796_186_923.25
+# The three JSON values that come from the run's clocks, as the golden run has them: FakeClock moves only in the
+# pacing waits (2 s after POST 1, 14 s after POST 2) and spends no time inside a POST.
+GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 14.0}
 
 
 class FakeClock:

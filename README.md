@@ -8,10 +8,10 @@ from a finney node at one finalized block and writes the two files dtaostats.io 
 
     docker compose up
 
-This builds the image and starts the project `coldev-p2`: one run every 10 finalized blocks (2 minutes),
-7 INFO lines a run, the two files in the `data` volume at `/data` (`docker compose cp
-backend:/data/dtaostats.json .` copies one out). It reaches one host, the public finney entrypoint named on
-the `NODE_URL` line of `docker-compose.yml`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL` to
+This builds both images and starts the project `coldev-p2`: the writer (`backend`), one run every 10 finalized
+blocks (2 minutes) with 7 INFO lines a run, and the page (`web`, Part 1's image) on port 8080, which serves the
+writer's two files from the shared `data` volume. The writer reaches one host, the public finney entrypoint named
+on the `NODE_URL` line of `docker-compose.yml`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL` to
 read your own node instead (see Configuration); `docker compose down` stops all reads.
 
 ## What is the same, what is new
@@ -144,6 +144,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `--once` | off | one run, exit 0 or 1 |
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
+| `PORT`, `P1_CONTEXT` | `8080`, Part 1's repo | `web`'s published port and build context (Running with the other parts) |
 
 The live node is named in one place only: the `NODE_URL` line of `docker-compose.yml`
 (`"${NODE_URL-<the public finney entrypoint>}"`), used when `NODE_URL` is not set. To read another node:
@@ -153,12 +154,22 @@ or run can reach a node by accident.
 
 ## Running with the other parts
 
-Part 1 (the page) reads `dtaostats.json` and `dtaostats.csv` from its `DATA_URL`; serve this service's `/data`
-there. The one-stack compose file (P1 + this writer, one `docker compose up`) is placed at G1. Part 3 writes
-the same schema and can take this service's place.
+`docker compose up` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, Part 1's
+image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. Part 3 can replace the writer.
 
-Deploy: `restart: unless-stopped`; a healthcheck that fails when `dtaostats.json` is older than 5 runs; a
-read-only root filesystem, the files in the `data` volume; 2 CPUs, 1 GB; a non-root user.
+`web` builds Part 1's repo by git URL at a full sha, PROVISIONAL (Part 1's HEAD today): Part 1 freezes first,
+and cm then sets its frozen sha on the `context:` line. To build a sibling clone instead:
+`P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
+
+The stack smoke (profile `smoke`, offline: an internal network with no way out, no port) runs a node stand-in
+with the golden-2 answers, the writer once, the page, and a stdlib check that both served files come from the
+folder and equal the golden pins (the JSON with the golden run's clock values). Name only `smoke`:
+
+    P1_CONTEXT=../dtaostats_frontend docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
+    docker compose -p coldev-p2-smoke --profile smoke down -v
+
+Deploy: both restart unless stopped, on read-only root filesystems. The writer: a healthcheck on its file's age
+(5 runs), 2 CPUs, 1 GB, a non-root user; the page: Part 1's hardening (`/tmp` in memory, no capabilities, `/healthz`).
 
 ## Logs
 
@@ -196,10 +207,10 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`225 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`234 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
-gpt-1's chain functions, including the golden-1 coinbase replay.
+gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
 
 ## Dependencies
 
@@ -221,7 +232,7 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
     tests/                    pytest; conftest.py (the network guard), fakes.py (recorded node), golden_node.py
     tests/fixtures/           recorded chain answers and site captures; its README lists each file
     schema/                   SCHEMA r1c, the shared contract; tests/check_schema.py is the team's checker
-    Dockerfile, docker-compose.yml, .dockerignore   the image and the service
+    Dockerfile, docker-compose.yml, .dockerignore   the writer's image; the stack and its smoke (tests/stack_smoke.py)
     requirements-dev.txt, pyproject.toml            the pinned test runner and its settings
     LICENSE, coldev.json, submit_work.py            upstream files, unchanged
 

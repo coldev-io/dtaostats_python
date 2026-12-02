@@ -9,12 +9,10 @@ import pytest
 
 from dtaostats import main
 from dtaostats.rpc import Client
-from .fakes import BLOCK, SELFCHECK_NETUID, FakeClock, FakeNode
+from .fakes import (BLOCK, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSON_SHA256, SELFCHECK_NETUID, WRITE_TIME,
+                    FakeClock, FakeNode)
 
 URL = "http://node.invalid"
-WRITE_TIME = 1_796_186_923.25
-GOLDEN_JSON_SHA256 = "c952d2d0f16e15c0c4ef495624dac75dfa635601c085d7cb19d18097bb4ccceb"
-GOLDEN_CSV_SHA256 = "7fc58fc074fc2c48d92adb73e7431151a37cb115622bd8cf7434473c3e3316ca"
 
 
 class Stop(BaseException):
@@ -54,6 +52,7 @@ def test_golden_replay(tmp_path, caplog):
     }
     assert len([key for key in doc if key.startswith("sn")]) == 128
     assert (doc["time"], doc["dereg_next"], doc["block_emission"]) == (WRITE_TIME, 40, 0.5)
+    assert {"time": doc["time"], **{key: meta[key] for key in ("http_seconds", "wall_seconds")}} == GOLDEN_CLOCK
     lines = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert len(lines) == 2 * 7  # per run: 6 stage lines and the summary, at most 10 (r3 section 8)
     # the client's clock moves only in the pacing waits, all inside the read stage (POSTs 2 and 3)

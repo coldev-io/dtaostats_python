@@ -1,5 +1,26 @@
 name: coldev-p2  # team rule: every compose project and container on the shared host starts with coldev-
 
+# The page (Part 1): P1's image built from P1's repo, with P1's runtime hardening (its compose file). web and
+# web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no capability.
+x-web: &web
+  build:
+    # P1's repo at a full sha. PROVISIONAL: P1's HEAD today; cm sets P1's frozen sha here at the freeze (P1 freezes
+    # before P2). To build a sibling clone instead: P1_CONTEXT=../dtaostats_frontend.
+    context: "${P1_CONTEXT-https://github.com/coldev-io/dtaostats_frontend.git#93fb050918e612a98582601aee5dec9e5e2d1cdc}"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+    interval: 30s
+    timeout: 3s
+    retries: 3
+    start_period: 5s
+
 services:
   backend:
     build: .
@@ -23,5 +44,93 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
+  # The page serves the writer's two files from the shared volume. DATA_URL is left out on purpose: the page
+  # then asks no other server.
+  web:
+    <<: *web
+    volumes:
+      - data:/srv/data:ro
+    ports:
+      - "${PORT:-8080}:8080"
+    restart: unless-stopped
+
+  # The stack smoke, offline (README, Running with the other parts):
+  #   P1_CONTEXT=../dtaostats_frontend docker compose -p coldev-p2-smoke --profile smoke up --build \
+  #     --exit-code-from smoke smoke
+  #   docker compose -p coldev-p2-smoke --profile smoke down -v
+  # node-standin answers with the golden-2 recorded answers; backend-smoke runs the writer once against it; web-smoke
+  # serves what it wrote; smoke checks the served files against the golden pins. All four are on the network smoke
+  # alone, which has no way out, and publish no port. The files are in memory: web-smoke holds the volume from the
+  # start, so they outlive backend-smoke.
+  node-standin:
+    profiles: ["smoke"]
+    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    user: "65534:65534"
+    read_only: true
+    working_dir: /repo
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/repo:ro
+    command: ["python", "-m", "tests.golden_node", "8765", "0.0.0.0"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8765), 1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - smoke
+
+  backend-smoke:
+    profiles: ["smoke"]
+    build: .
+    read_only: true
+    environment:
+      NODE_URL: http://node-standin:8765
+    command: ["--once", "--selfcheck-netuid", "72"]
+    volumes:
+      - smoke-data:/data
+    depends_on:
+      node-standin:
+        condition: service_healthy
+    networks:
+      - smoke
+
+  web-smoke:
+    <<: *web
+    profiles: ["smoke"]
+    volumes:
+      - smoke-data:/srv/data:ro
+    networks:
+      - smoke
+
+  smoke:
+    profiles: ["smoke"]
+    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    user: "65534:65534"
+    read_only: true
+    working_dir: /repo
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/repo:ro
+    command: ["python", "-m", "tests.stack_smoke", "http://web-smoke:8080"]
+    depends_on:
+      backend-smoke:
+        condition: service_completed_successfully
+      web-smoke:
+        condition: service_healthy
+    networks:
+      - smoke
+
+networks:
+  smoke:
+    internal: true
+
 volumes:
   data:
+  smoke-data:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=16m
