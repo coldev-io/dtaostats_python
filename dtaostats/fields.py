@@ -8,7 +8,10 @@ own rows (tests/test_site.py, the capture at block 9,631,888).
 
 from .chain.etao import canonical_weights
 
-SITE_TH = 3000  # D06: the site's TH column, 3000 on 128 of 128 rows of the capture (tests/test_site.py)
+# D06: the site's TH column is "3000", and TH0f = TH / tao_in, on 128 of 128 rows of both cached captures:
+# 034850Z (block 9,631,583; its excerpt is tests/fixtures/dtaostats-io) and 044910Z (block 9,631,888,
+# tests/fixtures/dtaostats-io-044910Z, asserted in tests/test_site.py). Its meaning is open.
+SITE_TH = 3000
 
 # Function 1: name -> the snapshot field (storage item) it is, unchanged (rao, or raw fixed-point bits).
 # Parity counts are on the site capture of golden block 2 (tests/test_site.py); cites are v497 subtensor.

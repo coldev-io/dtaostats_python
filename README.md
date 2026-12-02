@@ -131,8 +131,8 @@ unique header names. Today's columns keep two site rules: `registered_at` = max(
 
 The contract is SCHEMA r1c, `schema/dtaostats.schema.json` (sha12 18f9fa36cb9f, the same bytes in P1 and P3):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8192 mismatches=0`,
-and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp file and renamed into
-place: a reader never sees a partial file; a failed run keeps the last good files.
+and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
+file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
 
 ## Configuration
 
@@ -232,6 +232,8 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
 - 16 CSV-only columns (X1, X2, stakef, phi, adebt, abought, underwater, F, gain, gain100 ... gain140000) are
   empty: their formulas are unknown. TH0f = stakef + phi and adebt = alpha_in x phi hold on today's rows,
   but phi is not a constant (0.05 on 122 of 128).
+- TH is a site constant ("3000" on 128 of 128 rows of both cached captures, blocks 9,631,583 and 9,631,888)
+  and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open (MATRIX D06).
 - alpha_held is the chain-counter form, not today's sum of holdings; the alpha_out and miner_burn gaps with
   today's site are open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.

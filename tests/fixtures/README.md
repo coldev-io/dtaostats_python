@@ -54,6 +54,10 @@ section D parity and the "why our numbers differ" counts on them.
 | dtaostats.json | 63,458 | 778c8c24ff82 |
 | index.html | 102,602 | 573c07f42d0b |
 
+index.html stays whole (cm's ruling): it is the byte-exact capture the section D parity rests on. The tests read
+only its `<i id="snN">` cells (tests/test_site.py: the moving price and its "now" mark for D12, the "+" and
+skull markers for D13).
+
 ## spike/ (558,574 B): the P2 spike's answers at blocks 9631790 and 9631806
 
 For gpt-1's tests/test_prices.py: only the files it reads, copied from the spike fixture dirs

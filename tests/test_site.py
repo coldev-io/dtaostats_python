@@ -142,9 +142,10 @@ def test_d14_protocol_alpha(golden):
 
 
 def test_d15_burnpct(golden):
-    """Today = 0.41 x the site's own miner_burn on 128 of 128. Ours = the own miner slot x MinerBurned: equal on
-    the 68 rows with nothing burned; 59 rows burn (42 on the default 0.41000229 slot, 17 on an owner-set slot);
-    on 37 rows the site's miner_burn is not the chain's MinerBurned at H (one of them, SN44, burns 0 on chain)."""
+    """Today = 0.41 x the site's own miner_burn on 128 of 128. Ours = the own miner slot x MinerBurned. The chain
+    shows 0 burned on 69 rows, and 68 of them equal the site; the one that does not is SN44 (chain 0, site
+    100.0000). 59 rows burn (42 on the default 0.41000229 slot, 17 on an owner-set slot). On 37 rows the site's
+    miner_burn is not the chain's MinerBurned at H."""
     snap, ours = golden
     direct = fields.snapshot_fields(snap)
     assert sum(f"{100 * SITE[n]['burnpct'] / 0.41:.4f}" == CSV[n]["miner_burn"] for n in CSV) == 128
