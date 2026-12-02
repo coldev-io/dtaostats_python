@@ -77,7 +77,7 @@ HEIGHTS = (9_631_790, 9_631_806)
 
 def runtime_result(block, method):
     """One recorded runtime call at `block`: match the RPC id and the finalized hash before decoding."""
-    folder = FIXTURES / "spike" / str(block)
+    folder = FIXTURES / "recorded-reads" / str(block)
     stats = json.loads((folder / "run_stats.json").read_bytes())
     req = next(folder.glob("*runtime_apis-networksadded.req.json"))
     calls = json.loads(req.read_bytes())
@@ -107,7 +107,7 @@ def read_price_vector(block):
 
 def storage_changes(block):
     """The recorded state_queryStorageAt changes at the same hash."""
-    folder = FIXTURES / "spike" / str(block)
+    folder = FIXTURES / "recorded-reads" / str(block)
     receipt, = json.loads(next(folder.glob("*qsa-0.resp.json")).read_bytes())["result"]
     if receipt["block"] != json.loads((folder / "run_stats.json").read_bytes())["H"]:
         raise ValueError("storage hash mismatch")
@@ -192,7 +192,7 @@ class RecordedPriceTests(unittest.TestCase):
         for height in (*HEIGHTS, *map(int, pair)):
             inputs = json.loads((FIXTURES / f"p2-price-inputs-{height}.json").read_bytes())
             if height in HEIGHTS:
-                block_hash = json.loads((FIXTURES / "spike" / str(height) / "run_stats.json").read_bytes())["H"]
+                block_hash = json.loads((FIXTURES / "recorded-reads" / str(height) / "run_stats.json").read_bytes())["H"]
                 oracle = read_price_vector(height)
             else:
                 block = pair[str(height)]

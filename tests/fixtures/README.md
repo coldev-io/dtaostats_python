@@ -73,7 +73,7 @@ formulas, the modelling choices and the "why our numbers differ" counts on them.
 index.html stays whole: it is the byte-exact capture the site parity rests on. The tests read only its
 `<i id="snN">` cells (tests/test_site.py: the moving price and its "now" mark, the "+" and skull markers).
 
-## spike/ (558,574 B): the node's answers at blocks 9631790 and 9631806, the first recordings
+## recorded-reads/ (558,574 B): the node's answers at blocks 9631790 and 9631806, the first recordings
 
 For tests/test_prices.py: only the files it reads, copied from the first recorded node runs, one a block (their
 `fixtures/<block>/` folders).
