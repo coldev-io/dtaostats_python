@@ -1,15 +1,18 @@
 """docker-compose.yml, the one stack (cm C0037 item 3): the writer and P1's page on one shared volume, and an offline
 stack smoke. Read as text (standard library only, no docker): comments are dropped, a block is the lines under
-`name:` that are deeper than it.
+`name:` that are deeper than it. Then the smoke's own check (tests/stack_smoke.py) on crafted answers.
 """
 
 import inspect
 import json
+import math
 import re
 from pathlib import Path
 
+import pytest
+
 from . import golden_node, stack_smoke, test_main
-from .fakes import GOLDEN_CLOCK, SELFCHECK_NETUID
+from .fakes import GOLDEN_CLOCK, SELFCHECK_NETUID, WRITE_TIME
 from .test_network import HOST
 
 REPO = Path(__file__).resolve().parents[1]
@@ -18,9 +21,34 @@ TEXT = (REPO / "docker-compose.yml").read_text()
 LINES = ["" if line.lstrip().startswith("#") else re.sub(r"\s+#\s.*$", "", line) for line in TEXT.splitlines()]
 SMOKE = ("node-standin", "backend-smoke", "web-smoke", "smoke")
 CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-https://github\.com/coldev-io/dtaostats_frontend\.git#[0-9a-f]{40}\}"')
-SMOKE_UP = ("P1_CONTEXT=../dtaostats_frontend docker compose -p coldev-p2-smoke --profile smoke up --build "
+PYTHON = "    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b\n"
+SMOKE_CONTEXT = "mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>"
+SMOKE_UP = ("P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build "
             "--exit-code-from smoke smoke")
 SMOKE_DOWN = "docker compose -p coldev-p2-smoke --profile smoke down -v"
+# Every key of the anchor and of each service, in order. Nothing else can sit beside them: no port, no
+# `privileged`, no override of P1's hardening, and nothing that reaches web and web-smoke through the anchor.
+KEYS = {
+    "x-web": ["build", "read_only", "tmpfs", "cap_drop", "security_opt", "healthcheck"],
+    "backend": ["build", "environment", "volumes", "read_only", "healthcheck", "cpus", "mem_limit", "restart"],
+    "web": ["<<", "volumes", "ports", "restart"],
+    "node-standin": ["profiles", "image", "user", "read_only", "working_dir", "environment", "volumes", "command",
+                     "healthcheck", "networks"],
+    "backend-smoke": ["profiles", "build", "read_only", "environment", "command", "volumes", "depends_on", "networks"],
+    "web-smoke": ["<<", "profiles", "volumes", "networks"],
+    "smoke": ["profiles", "image", "user", "read_only", "working_dir", "environment", "volumes", "command",
+              "depends_on", "networks"],
+}
+# What each smoke service waits for: only smoke services. Never backend (the writer that reads the live node) or
+# web (the published page): `up ... smoke` starts every service in this closure.
+NEEDS = {"node-standin": set(), "backend-smoke": {"node-standin"}, "web-smoke": set(),
+         "smoke": {"backend-smoke", "web-smoke"}}
+HEALTHCHECK = ('  healthcheck:\n    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]\n'
+               "    interval: 30s\n    timeout: 3s\n    retries: 3\n    start_period: 5s\n")
+
+
+def indent(line):
+    return len(line) - len(line.lstrip())
 
 
 def block(header, depth):
@@ -28,7 +56,7 @@ def block(header, depth):
     start = LINES.index(" " * depth + header)
     lines = []
     for line in LINES[start + 1:]:
-        if line.strip() and len(line) - len(line.lstrip()) <= depth:
+        if line.strip() and indent(line) <= depth:
             break
         lines.append(line)
     return "\n".join(lines).strip("\n") + "\n"
@@ -42,7 +70,38 @@ def services():
     return re.findall(r"^  ([a-z-]+):$", block("services:", 0), re.M)
 
 
+def keys(text, depth):
+    """The keys of the lines of `text` at this depth, in order. A line there that is not a plain `key:` reads as
+    itself, so a quoted or flow-style key is never missed."""
+    found = []
+    for line in text.splitlines():
+        if line.strip() and indent(line) == depth:
+            plain = re.fullmatch(r" *(<<|[a-z][a-z_-]*):(?: .*)?", line)
+            found.append(plain.group(1) if plain else line)
+    return found
+
+
+def entry(text, key, depth):
+    """The line `key:` at this depth in `text` with the deeper lines under it, as text; "" when there is none."""
+    lines = text.splitlines()
+    for start, line in enumerate(lines):
+        if indent(line) == depth and re.match(rf" *{re.escape(key)}:(?: |$)", line):
+            end = start + 1
+            while end < len(lines) and (not lines[end].strip() or indent(lines[end]) > depth):
+                end += 1
+            return "\n".join(lines[start:end]).rstrip("\n") + "\n"
+    return ""
+
+
+def depends(lines):
+    """The services a service block depends on, in either form: a map of names or a list of them."""
+    under = entry(lines, "depends_on", 4)
+    return {found.group(1) or found.group(2)
+            for found in re.finditer(r"^      (?:([a-z-]+):|- ([a-z-]+))$", under, re.M)}
+
+
 def test_a_plain_up_starts_the_writer_and_the_page_and_nothing_of_the_smoke():
+    assert keys("\n".join(LINES), 0) == ["name", "x-web", "services", "networks", "volumes"]
     assert services() == ["backend", "web", *SMOKE]
     assert [name for name in services() if "    profiles:" not in service(name)] == ["backend", "web"]
     assert all('    profiles: ["smoke"]\n' in service(name) for name in SMOKE)
@@ -58,37 +117,65 @@ def test_web_is_p1s_image_from_p1s_repo_at_a_full_sha_with_the_sibling_clone_ove
 def test_web_serves_the_writers_volume_read_only_and_asks_no_other_server():
     web = service("web")
     assert web.startswith("    <<: *web\n")
-    assert re.search(r"^    volumes:\n      - data:/srv/data:ro\n(?!      )", web, re.M)
+    assert entry(web, "volumes", 4) == "    volumes:\n      - data:/srv/data:ro\n"
     assert "      - data:/data\n" in service("backend")
     assert "DATA_URL" not in "\n".join(LINES)  # no DATA_URL in any service: the page reads the writer's files only
-    assert '    ports:\n      - "${PORT:-8080}:8080"\n' in web
-    assert "    restart: unless-stopped\n" in web
+    assert entry(web, "ports", 4) == '    ports:\n      - "${PORT:-8080}:8080"\n'
+    assert entry(web, "restart", 4) == "    restart: unless-stopped\n"
 
 
-def test_web_has_p1s_runtime_hardening():
-    hardening = block("x-web: &web", 0)
-    for part in ("  read_only: true\n", "  tmpfs:\n    - /tmp:size=64m\n", "  cap_drop:\n    - ALL\n",
-                 "  security_opt:\n    - no-new-privileges:true\n",
-                 '    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]\n'):
-        assert part in hardening, part
-    assert service("web-smoke").startswith("    <<: *web\n")
+def test_the_anchor_and_every_service_have_exactly_their_keys():
+    assert keys(block("x-web: &web", 0), 2) == KEYS["x-web"]
+    for name in services():
+        assert keys(service(name), 4) == KEYS.get(name), name
+
+
+def test_web_and_web_smoke_have_p1s_runtime_hardening_and_nothing_overrides_it():
+    anchor = block("x-web: &web", 0)
+    assert entry(anchor, "read_only", 2) == "  read_only: true\n"
+    assert entry(anchor, "tmpfs", 2) == "  tmpfs:\n    - /tmp:size=64m\n"
+    assert entry(anchor, "cap_drop", 2) == "  cap_drop:\n    - ALL\n"
+    assert entry(anchor, "security_opt", 2) == "  security_opt:\n    - no-new-privileges:true\n"
+    assert entry(anchor, "healthcheck", 2) == HEALTHCHECK
+    for name in ("web", "web-smoke"):
+        assert service(name).startswith("    <<: *web\n"), name
+        assert not set(KEYS["x-web"]) & set(keys(service(name), 4)), name  # the anchor's values stand
+    for name in ("backend", "node-standin", "backend-smoke", "smoke"):
+        assert entry(service(name), "read_only", 4) == "    read_only: true\n", name
+    for name in ("node-standin", "smoke"):
+        assert entry(service(name), "image", 4) == PYTHON, name
+        assert entry(service(name), "user", 4) == '    user: "65534:65534"\n', name
+    words = set(re.findall(r"[a-z_]+", "\n".join(LINES)))
+    assert not {"privileged", "cap_add"} & words
 
 
 def test_the_smoke_network_has_no_way_out_and_every_smoke_service_is_on_it_alone():
     assert block("networks:", 0) == "  smoke:\n    internal: true\n"
     for name in SMOKE:
         lines = service(name)
-        assert re.search(r"^    networks:\n      - smoke\n(?!      )", lines, re.M), name
+        assert entry(lines, "networks", 4) == "    networks:\n      - smoke\n", name
         assert not re.search(r"^    (ports|expose|network_mode|extra_hosts):", lines, re.M), name
-        needs = re.findall(r"^      ([a-z-]+):$", lines.split("    depends_on:\n")[1]) if "depends_on" in lines else []
-        assert set(needs) <= set(SMOKE), name  # never the writer that reads the live node, never the published web
     for name in ("backend", "web"):
         assert "networks:" not in service(name)
 
 
+def test_each_smoke_service_waits_for_smoke_services_only():
+    """REVIEW-r6 SHOULD 1: were smoke to wait for backend, the smoke command would start the live writer."""
+    assert {name: depends(service(name)) for name in SMOKE} == NEEDS
+    assert depends(service("backend")) == depends(service("web")) == set()
+    assert entry(service("backend-smoke"), "depends_on", 4) == (
+        "    depends_on:\n      node-standin:\n        condition: service_healthy\n")
+    assert entry(service("smoke"), "depends_on", 4) == (
+        "    depends_on:\n      backend-smoke:\n        condition: service_completed_successfully\n"
+        "      web-smoke:\n        condition: service_healthy\n")
+    # the reader reads both forms
+    assert depends("    depends_on:\n      - backend\n      - web-smoke\n    networks:\n") == {"backend", "web-smoke"}
+    assert depends("    depends_on:\n      backend:\n        condition: service_started\n") == {"backend"}
+
+
 def test_backend_smoke_reads_the_stand_in_never_the_live_node():
     lines = service("backend-smoke")
-    assert "    environment:\n      NODE_URL: http://node-standin:8765\n" in lines
+    assert entry(lines, "environment", 4) == "    environment:\n      NODE_URL: http://node-standin:8765\n"
     assert f'    command: ["--once", "--selfcheck-netuid", "{SELFCHECK_NETUID}"]\n' in lines
     assert "      - smoke-data:/data\n" in lines and "      - smoke-data:/srv/data:ro\n" in service("web-smoke")
     assert HOST not in "".join(service(name) for name in SMOKE)
@@ -96,50 +183,101 @@ def test_backend_smoke_reads_the_stand_in_never_the_live_node():
     assert inspect.signature(golden_node.serve).parameters["host"].default == "127.0.0.1"  # the README's run
 
 
-def test_the_smoke_waits_for_the_writer_and_checks_the_golden_test_pins():
+def test_the_smoke_checks_the_golden_test_pins_and_the_readme_has_its_commands():
     lines = service("smoke")
     assert '    command: ["python", "-m", "tests.stack_smoke", "http://web-smoke:8080"]\n' in lines
-    assert ("    depends_on:\n      backend-smoke:\n        condition: service_completed_successfully\n"
-            "      web-smoke:\n        condition: service_healthy\n") in lines
     assert (stack_smoke.GOLDEN_JSON_SHA256, stack_smoke.GOLDEN_CSV_SHA256) == (
         test_main.GOLDEN_JSON_SHA256, test_main.GOLDEN_CSV_SHA256)
     readme = (REPO / "README.md").read_text()
-    assert SMOKE_UP in readme and SMOKE_DOWN in readme
+    assert SMOKE_CONTEXT in readme and SMOKE_UP in readme and SMOKE_DOWN in readme
 
 
-def served(tmp_path):
-    """The golden run's two files as backend-smoke would serve them: its own clock values in the JSON."""
-    files, _ = test_main.golden_run(tmp_path)
-    doc = json.loads(files["dtaostats.json"])
-    doc["time"] = 1_796_200_000.5
-    doc["meta"].update(http_seconds=0.021, wall_seconds=16.043)
-    return json.dumps(doc, allow_nan=False).encode(), files["dtaostats.csv"]
+# The smoke's check, on the golden run's files as backend-smoke serves them.
+SERVED_CLOCK = {"time": 1_796_200_000.5, "http_seconds": 0.021, "wall_seconds": 16.043}  # a real run's
+NOW = SERVED_CLOCK["time"] + 60.0  # the smoke's own clock, a minute after the write
+HEALTH = (200, None, b"ok\n")
+MISSING = object()
+PINNED = object()  # stands for [the whole pinned document]
 
 
-def test_the_smoke_check_passes_on_the_golden_files_with_a_real_runs_clock(tmp_path):
-    body, csv_body = served(tmp_path)
-    results = stack_smoke.check((200, None, b"ok\n"), (200, "folder", body), (200, "folder", csv_body))
-    assert [ok for _, ok, _ in results] == [True] * 6
-    assert stack_smoke.golden_clock(body)[1] == {"time": 1_796_200_000.5, "http_seconds": 0.021,
-                                                 "wall_seconds": 16.043}
-    assert GOLDEN_CLOCK["wall_seconds"] == 16.0
+@pytest.fixture(scope="module")
+def golden(tmp_path_factory):
+    return test_main.golden_run(tmp_path_factory.mktemp("golden"))[0]
 
 
-def test_the_smoke_check_fails_on_any_other_difference(tmp_path):
-    body, csv_body = served(tmp_path)
-    ok = (200, "folder")
+def served(golden, **change):
+    """The golden JSON with a real run's clock values, then `change` on them (a value, or MISSING to drop the key).
+    NaN and Infinity are written as json.dumps writes them by default."""
+    doc = json.loads(golden["dtaostats.json"])
+    doc["time"] = SERVED_CLOCK["time"]
+    doc["meta"].update(http_seconds=SERVED_CLOCK["http_seconds"], wall_seconds=SERVED_CLOCK["wall_seconds"])
+    for key, value in change.items():
+        where = doc if key == "time" else doc["meta"]
+        if value is MISSING:
+            del where[key]
+        else:
+            where[key] = [json.loads(golden["dtaostats.json"])] if value is PINNED else value
+    return json.dumps(doc).encode()
 
-    def failed(health=(200, None, b"ok\n"), json_answer=(*ok, body), csv_answer=(*ok, csv_body)):
-        return [name for name, passed, _ in stack_smoke.check(health, json_answer, csv_answer) if not passed]
 
-    assert failed() == []
-    assert failed(health=(502, None, b"")) == ["healthz"]
-    assert failed(json_answer=(200, "sample", body)) == ["dtaostats.json from the folder"]
-    assert failed(csv_answer=(*ok, csv_body.replace(b"\n", b"\r\n", 1))) == ["dtaostats.csv = pin"]
-    assert failed(json_answer=(*ok, body.replace(b'"block": 9631888', b'"block": 9631889', 1))) == [
-        "dtaostats.json = pin with the golden clock"]
-    assert failed(json_answer=(*ok, body.replace(b", ", b",", 1))) == [
-        "dtaostats.json = pin with the golden clock", "the run's own clock"]  # not the writer's serialization
-    unpaced = json.loads(body)
-    unpaced["meta"]["wall_seconds"] = 3.5
-    assert failed(json_answer=(*ok, json.dumps(unpaced).encode())) == ["the run's own clock"]
+def failed(golden, json_body, health=HEALTH, json_source="folder", csv_body=None):
+    csv = (200, "folder", golden["dtaostats.csv"] if csv_body is None else csv_body)
+    results = stack_smoke.check(health, (200, json_source, json_body), csv, now=NOW)
+    return [name for name, passed, _ in results if not passed]
+
+
+def test_the_smoke_check_passes_on_the_golden_files_with_a_real_runs_clock(golden):
+    body = served(golden)
+    assert json.dumps(json.loads(body), allow_nan=False).encode() == body  # the writer's serialization
+    assert failed(golden, body) == []
+    assert stack_smoke.golden_clock(body)[1] == SERVED_CLOCK
+    assert GOLDEN_CLOCK == {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 16.0}
+    assert stack_smoke.WALL_SECONDS == (16.0, 600.0)
+
+
+def test_the_smoke_check_fails_on_any_other_difference(golden):
+    body, pin, clock = served(golden), "dtaostats.json = pin with the golden clock", "the run's own clock"
+    assert failed(golden, body, health=(502, None, b"")) == ["healthz"]
+    assert failed(golden, body, json_source="sample") == ["dtaostats.json from the folder"]
+    assert failed(golden, body, csv_body=golden["dtaostats.csv"].replace(b"\n", b"\r\n", 1)) == ["dtaostats.csv = pin"]
+    assert failed(golden, body.replace(b'"block": 9631888', b'"block": 9631889', 1)) == [pin]
+    assert failed(golden, body.replace(b", ", b",", 1)) == [pin, clock]  # not the writer's serialization
+    for not_the_writers in (b"<html></html>", b"[]", b'{"time": 1796200000.5}', b"\xff"):
+        assert failed(golden, not_the_writers) == [pin, clock], not_the_writers
+
+
+# REVIEW-r6 section 3: the 12 served clock values the round-6 check passed, then the 5 that ended in a traceback.
+BAD_CLOCKS = [
+    ("time", None), ("time", "2026-12-02"), ("time", 0), ("time", WRITE_TIME - 86_400), ("time", True),
+    ("http_seconds", -5.0), ("http_seconds", 20.0), ("http_seconds", None),
+    ("http_seconds", {"sn999": {"price": 1.0, "tao_in": 5}}), ("time", PINNED), ("wall_seconds", 1e12),
+    ("wall_seconds", 16),
+    ("wall_seconds", None), ("wall_seconds", "16.5"), ("time", math.nan), ("wall_seconds", math.inf),
+    ("http_seconds", MISSING),
+]
+
+
+@pytest.mark.parametrize("key, value", BAD_CLOCKS, ids=[
+    f"{k}={'[the pinned doc]' if v is PINNED else 'missing' if v is MISSING else repr(v)}" for k, v in BAD_CLOCKS])
+def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value):
+    """Through main, with the smoke's real clock (the served write time is 2026-12-02 08:26:40Z)."""
+    answers = {"/healthz": HEALTH, "/dtaostats.json": (200, "folder", served(golden, **{key: value})),
+               "/dtaostats.csv": (200, "folder", golden["dtaostats.csv"])}
+    monkeypatch.setattr(stack_smoke, "get", lambda base, path: answers[path])
+    assert stack_smoke.main(["stack_smoke", "http://web-smoke:8080"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "SMOKE FAIL" and max(len(line) for line in out) < 200, out
+    no_swap = value is MISSING or (type(value) is float and not math.isfinite(value))
+    assert [line[5:].split(":")[0] for line in out if line.startswith("FAIL ")] == (
+        ["dtaostats.json = pin with the golden clock"] * no_swap + ["the run's own clock"])
+
+
+@pytest.mark.parametrize("change, ok", [
+    ({"wall_seconds": 16.0}, True), ({"wall_seconds": 600.0}, True),
+    ({"wall_seconds": 15.999}, False), ({"wall_seconds": 600.001}, False), ({"wall_seconds": True}, False),
+    ({"http_seconds": 0.0}, True), ({"http_seconds": 16.043}, True), ({"http_seconds": 16.044}, False),
+    ({"time": WRITE_TIME}, False), ({"time": WRITE_TIME + 0.001}, True),
+    ({"time": NOW}, True), ({"time": NOW + 0.001}, False),
+])
+def test_the_run_s_own_clock_at_its_bounds(golden, change, ok):
+    assert failed(golden, served(golden, **change)) == ([] if ok else ["the run's own clock"])

@@ -146,11 +146,10 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
 | `PORT`, `P1_CONTEXT` | `8080`, Part 1's repo | `web`'s published port and build context (Running with the other parts) |
 
-The live node is named in one place only: the `NODE_URL` line of `docker-compose.yml`
-(`"${NODE_URL-<the public finney entrypoint>}"`), used when `NODE_URL` is not set. To read another node:
-`NODE_URL=http://<your node>:9944 docker compose up`, or set `NODE_URL` in the shell or an `.env` file. The
-code has no default: a missing, empty or non-http(s) `NODE_URL` exits 2 before any client is made, so no test
-or run can reach a node by accident.
+The live node is named in one place only, used when `NODE_URL` is not set: the `NODE_URL` line of
+`docker-compose.yml` (`"${NODE_URL-<the public finney entrypoint>}"`). To read another node, set `NODE_URL` in
+the shell or an `.env` file, or `NODE_URL=http://<your node>:9944 docker compose up`. The code has no default: a
+missing, empty or non-http(s) `NODE_URL` exits 2 before any client is made: no test or run reaches a node by accident.
 
 ## Running with the other parts
 
@@ -158,14 +157,18 @@ or run can reach a node by accident.
 image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. Part 3 can replace the writer.
 
 `web` builds Part 1's repo by git URL at a full sha, PROVISIONAL (Part 1's HEAD today): Part 1 freezes first,
-and cm then sets its frozen sha on the `context:` line. To build a sibling clone instead:
-`P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
+and cm then sets its frozen sha on the `context:` line and re-runs the smoke on exactly that sha. To build a
+sibling clone instead: `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
-The stack smoke (profile `smoke`, offline: an internal network with no way out, no port) runs a node stand-in
-with the golden-2 answers, the writer once, the page, and a stdlib check that both served files come from the
-folder and equal the golden pins (the JSON with the golden run's clock values). Name only `smoke`:
+The stack smoke (profile `smoke`: an internal network with no way out, no port) runs a node stand-in with the
+golden-2 answers, the writer once, the page, and a stdlib check that both served files come from the folder and equal
+the golden pins (the JSON with its clock values, bounded to a real run's, set to the golden run's). It is offline
+only with `P1_CONTEXT` set to a local copy of Part 1 and both base images present (else the build fetches Part 1 from
+GitHub and pulls a missing base); it tests the `context:` sha as a `git archive` folder, not a working tree. The last
+`smoke` is load-bearing: without it, `up` also starts `backend` (the live node) and `web` (port 8080).
 
-    P1_CONTEXT=../dtaostats_frontend docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
+    mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
+    P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
     docker compose -p coldev-p2-smoke --profile smoke down -v
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer: a healthcheck on its file's age
@@ -173,8 +176,7 @@ Deploy: both restart unless stopped, on read-only root filesystems. The writer: 
 
 ## Logs
 
-A real run of the program against the recorded golden-2 answers on loopback (no network; from the repo
-root, with an `out` directory):
+A real run against the recorded golden-2 answers on loopback (no network; from the repo root, with an `out` dir):
 
     python -m tests.golden_node 8765 &
     NODE_URL=http://127.0.0.1:8765 OUT_DIR=out python -m dtaostats --once --selfcheck-netuid 72
@@ -187,12 +189,10 @@ root, with an `out` directory):
     2026-12-02T07:36:31Z INFO stage=write s=0.051
     2026-12-02T07:36:31Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
 
-Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs from the pin only in `time` and the
-run's seconds.
+Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs only in `time` and the run's seconds.
 
 `read` is mostly pacing (2 s a request); `terms` runs the chain functions for H+1's hook terms. WARN lines:
-a retried POST, a skipped run (head not moved), a spec change, a self-check mismatch. DEBUG adds no lines of
-this program's own.
+a retried POST, a skipped run (head not moved), a spec change, a self-check mismatch. DEBUG adds none of its own.
 
 ## Tests
 
@@ -207,7 +207,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`234 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`265 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
