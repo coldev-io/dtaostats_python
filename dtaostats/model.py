@@ -22,6 +22,7 @@ class Subnet:
     root_prop: float          # RootProp (as stored at the end of the block's coinbase)
     miner_burned: float       # MinerBurned: share of miner emission withheld (burned or recycled)
     weights: list[float]      # SubnetEmissionWeights [burn, recycle, owner, validator, miner]
+    gamma: list[tuple[int, float]]  # SubnetGammaEmission: (target netuid, share of α emission)
     moving_price: float       # SubnetMovingPrice (EMA), drives emission shares and dereg order
     registered_at: int        # NetworkRegisteredAt
     first_emission: int | None  # FirstEmissionBlockNumber (None until start_call)
@@ -37,6 +38,11 @@ class Subnet:
     tao_reservoir: float       # τ held back by the Balancer reservoir
     alpha_reservoir: float     # α held back by the Balancer reservoir
     alpha_burned: float        # AlphaAssets.AlphaBurned, all α ever burned on this subnet
+
+    @property
+    def gamma_share(self) -> float:
+        """Share of α emission sold each epoch to buy and burn other subnets' α (gamma)."""
+        return sum(share for _, share in self.gamma)
 
     @property
     def held(self) -> float:
@@ -92,6 +98,7 @@ def decode(raw: dict) -> Snapshot:
             root_prop=s["RootProp"] / U32,
             miner_burned=s["MinerBurned"] / U32,
             weights=[w / WEIGHT_ONE for w in s["SubnetEmissionWeights"]],
+            gamma=[(int(target), share / WEIGHT_ONE) for target, share in s.get("SubnetGammaEmission") or []],
             moving_price=s["SubnetMovingPrice"] / U32,
             registered_at=s["NetworkRegisteredAt"],
             first_emission=s["FirstEmissionBlockNumber"],

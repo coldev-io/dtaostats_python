@@ -80,17 +80,21 @@ def gate_bar(snap: Snapshot, shares: dict[int, float], block: int) -> float:
     return positive[-1]
 
 
-def shares(snap: Snapshot, block: int | None = None) -> dict[int, float]:
-    """get_shares: EMA price share, scaled by (1 - MinerBurned), renormalised, then gated."""
-    block = snap.block + 1 if block is None else block
+def ungated_shares(snap: Snapshot) -> dict[int, float]:
+    """EMA price share, scaled by (1 - MinerBurned) and renormalised (before the gate)."""
     nets = [s for s in snap.subnets.values() if emits(s)]
     total = sum(moving_price(s) for s in nets)
     price = {s.netuid: moving_price(s) / total if total else 0.0 for s in nets}
 
     weighted = {s.netuid: price[s.netuid] * (1 - min(s.miner_burned, 1.0)) for s in nets}
     total = sum(weighted.values())
-    out = {n: w / total for n, w in weighted.items()} if total > 0 else price
+    return {n: w / total for n, w in weighted.items()} if total > 0 else price
 
+
+def shares(snap: Snapshot, block: int | None = None) -> dict[int, float]:
+    """get_shares: the ungated shares passed through the emission gate."""
+    block = snap.block + 1 if block is None else block
+    out = ungated_shares(snap)
     theta = gate_bar(snap, out, block)
     if theta <= 0:
         return out

@@ -4,8 +4,13 @@ Each subnet keeps the τ emission share it has now (the EMA price moves slowly).
 `step` blocks the pool:
   1. gets its τ and α injection at the current price (capped at RootProp × α emission, as on chain),
   2. spends the excess τ on a chain buy (α leaves the pool as protocol α),
-  3. takes the sales: root's dividend α (if root sells at all), plus, for the "est" variant,
-     the miners' unburned α.
+  3. takes the sales: root's dividend α (if root sells at all), the subnet's gamma shares
+     (α sold to buy and burn other subnets' α), and, for the "est" variant, the miners'
+     unburned α,
+  4. takes the gamma buys other subnets make on it: τ in, α out and burned.
+
+Gamma is converted once per epoch on chain; here it is spread evenly over the blocks. The τ
+a gamma buyer spends is valued at the seller's price at the start, so subnets stay independent.
 
 The pool is treated as constant product. Its Balancer weights stay within a millionth of
 50/50, and an injection at the current price leaves the price where it was.
@@ -30,7 +35,7 @@ class Drops:
 
 
 def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
-         miners_sell: bool, step: int) -> tuple[float, float, float]:
+         miners_sell: bool, step: int, gamma_buy_tao: float = 0.0) -> tuple[float, float, float]:
     tao, alpha = s.tao, s.alpha_in
     if not alpha or not tao:
         return (0.0, 0.0, 0.0)
@@ -54,13 +59,13 @@ def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
         ratio = tao / alpha
         alpha += alpha_in * step
         tao = alpha * ratio
-        # 2. chain buy with the excess τ
-        if excess > 0:
+        # 2. chain buy with the excess τ, and gamma buys from other subnets (both remove α)
+        if excess > 0 or gamma_buy_tao > 0:
             k = tao * alpha
-            tao += excess * step
+            tao += (max(excess, 0.0) + gamma_buy_tao) * step
             alpha = k / tao
         # 3. sales into the pool
-        sold = 0.0
+        sold = alpha_out * s.gamma_share
         if root_sells:
             sold += alpha_out * min(DEFAULT_VALIDATOR_SHARE * rp, validator_slot)
         if miners_sell:
@@ -78,13 +83,23 @@ def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
     return tuple(out)
 
 
+def gamma_tao(snap: Snapshot) -> dict[int, float]:
+    """τ per block each subnet receives from gamma buys (its α bought and burned), at current prices."""
+    out: dict[int, float] = {}
+    for s in snap.subnets.values():
+        for target, share in s.gamma:
+            out[target] = out.get(target, 0.0) + s.alpha_out_emission * share * s.pool_price
+    return out
+
+
 def price_drops(snap: Snapshot, netuids: list[int], root_sells: bool, step: int = 20) -> dict[int, Drops]:
     emissions = subnet_emissions(snap)
+    gamma_buys = gamma_tao(snap)
     result = {}
     for n in netuids:
-        s, e = snap.subnets[n], emissions.get(n, 0.0)
+        s, e, g = snap.subnets[n], emissions.get(n, 0.0), gamma_buys.get(n, 0.0)
         result[n] = Drops(
-            root=_run(snap, s, e, root_sells, False, step),
-            root_and_miners=_run(snap, s, e, root_sells, True, step),
+            root=_run(snap, s, e, root_sells, False, step, g),
+            root_and_miners=_run(snap, s, e, root_sells, True, step, g),
         )
     return result

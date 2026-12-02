@@ -5,13 +5,12 @@ services:
     environment:
       # Any subtensor websocket. Your own node is best; the public entrypoint works.
       NODE_URL: ${NODE_URL:-wss://entrypoint-finney.opentensor.ai:443}
-      INTERVAL: ${INTERVAL:-120}
+      INTERVAL: ${INTERVAL:-12}
     volumes:
       # Where dtaostats.json and dtaostats.csv land. Point it at the frontend's ./data
       # to serve them, e.g. DATA_DIR=../dtaostats_frontend/data docker compose up -d
       - ${DATA_DIR:-./data}:/data
-    # Write files as your own user (Linux: UID=$(id -u) GID=$(id -g) docker compose up -d).
-    user: "${UID:-1000}:${GID:-1000}"
+    init: true
     restart: unless-stopped
     logging:
       driver: json-file

@@ -11,7 +11,7 @@ import pytest
 from dtaostats import emission as em
 from dtaostats.metrics import compute, dereg_candidate
 from dtaostats.model import RAO, decode
-from dtaostats.output import CSV_COLUMNS, FOUR_DP, to_csv, to_json, write_atomic
+from dtaostats.output import CSV_COLUMNS, FOUR_DP, to_csv, to_json, write_files
 from dtaostats.simulate import _run
 
 FIX = Path(__file__).parent / "fixtures"
@@ -71,27 +71,31 @@ def test_json_keeps_every_old_key(snap, result):
     assert set(doc["totals"]) == {"emission", "root_selling", "burned_as_alpha"}
 
 
-def test_write_atomic_leaves_no_temp_files(tmp_path):
-    target = tmp_path / "dtaostats.csv"
-    write_atomic(target, "a\n")
-    write_atomic(target, "b\n")
-    assert target.read_text() == "b\n"
-    assert [p.name for p in tmp_path.iterdir()] == ["dtaostats.csv"]
+def test_write_files_replaces_both_and_leaves_no_temp_files(tmp_path):
+    write_files(tmp_path, {"dtaostats.csv": "a\n", "dtaostats.json": "{}"})
+    write_files(tmp_path, {"dtaostats.csv": "b\n", "dtaostats.json": "[]"})
+    assert (tmp_path / "dtaostats.csv").read_text() == "b\n"
+    assert (tmp_path / "dtaostats.json").read_text() == "[]"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["dtaostats.csv", "dtaostats.json"]
 
 
 # --- columns that match the old script exactly ---------------------------------------------
 
 EXACT = [
     "registered_at", "price", "low_price", "low_price/price%", "eq_price", "tao_in", "alpha_in",
-    "alpha_held", "alpha_protocol", "alpha_in/alpha_held", "tao_locked", "tao_dereg_excess",
+    "alpha_held", "alpha_protocol", "alpha_in/alpha_held", "tao_locked",
     "liq_price", "liq_price/price%", "TH", "TH0f", "w2", "stakef", "phi", "adebt",
 ]
+# The old script's dereg excess differs from T((A-H)/(A+H))^2 from the 6th digit (at most
+# 8.5e-6 relative, 2.5e-4 τ); its exact form was not recovered.
+CLOSE = {"tao_dereg_excess": 1e-5}
 
 
-@pytest.mark.parametrize("column", EXACT)
+@pytest.mark.parametrize("column", EXACT + list(CLOSE))
 def test_column_matches_old_script(column, ours, ref):
+    rel = CLOSE.get(column, 1e-13)
     for sn, r in ref.items():
-        assert float(ours[sn][column]) == pytest.approx(float(r[column]), rel=1e-5, abs=1e-12), sn
+        assert float(ours[sn][column]) == pytest.approx(float(r[column]), rel=rel, abs=1e-12), sn
 
 
 def test_trading_price_matches(snap, result):
@@ -131,6 +135,14 @@ def test_scenario_columns_without_formula_are_empty(ours):
         assert row["F"] == row["underwater"] == row["gain140000"] == ""
 
 
+def test_gamma_buys_and_burns_on_targets(snap, result):
+    from dtaostats.simulate import gamma_tao
+    buys = gamma_tao(snap)
+    assert set(buys) == {28, 51, 53, 117}  # sellers: sn3, 76, 81, 91, 93, 97, 120
+    assert result[1].burned_as_alpha == pytest.approx(0.0803, abs=1e-4)
+    assert result[1].burned_as_alpha - sum(buys.values()) == pytest.approx(0.0732, abs=1e-4)
+
+
 def test_dereg_candidate(snap, result):
     assert dereg_candidate(snap) == 40  # "now" on the live page at this block
     assert [r.values["sn"] for r in result[0] if r.dereg] == [40]
@@ -145,9 +157,10 @@ def test_block_emission_halving():
     assert em.emission_for_issuance(21_000_000) == 0.0
 
 
-def test_one_block_replay():
+@pytest.mark.parametrize("block", [BLOCK, 360 * 26756 - 1])  # the second crosses a gate refresh
+def test_one_block_replay(block):
     """From the state at B, predict what the chain emitted to each subnet in block B + 1."""
-    before, after = load(BLOCK), load(BLOCK + 1)
+    before, after = load(block), load(block + 1)
     emissions = em.subnet_emissions(before, after.block)
     assert sum(emissions.values()) == pytest.approx(0.5, abs=1e-12)
     assert set(emissions) == {n for n, s in after.subnets.items() if em.emits(s)}
@@ -163,11 +176,17 @@ def test_one_block_replay():
         assert t.alpha_out == s1.alpha_out_emission, n
 
 
-def test_gate_bar_recomputed_every_360_blocks(snap):
-    share = em.shares(snap, BLOCK + 1)
-    assert em.gate_bar(snap, share, BLOCK + 1) == snap.gate_bar
-    ranked = sorted(share.values(), reverse=True)
-    assert em.gate_bar(snap, share, 360 * 26757) == ranked[snap.bar_rank - 1]
+def test_gate_bar_kept_between_refreshes(snap):
+    assert em.gate_bar(snap, em.ungated_shares(snap), BLOCK + 1) == snap.gate_bar
+
+
+def test_gate_bar_refresh_matches_chain():
+    """At a multiple of 360 the bar is recomputed; compare with what the chain stored."""
+    boundary = 360 * 26756
+    before, after = load(boundary - 1), load(boundary)
+    assert before.gate_bar != after.gate_bar
+    ours = em.gate_bar(before, em.ungated_shares(before), boundary)
+    assert ours == pytest.approx(after.gate_bar, rel=1e-12)
 
 
 # --- simulation ----------------------------------------------------------------------------

@@ -39,6 +39,7 @@ SUBNET_ITEMS = [
     ("SubtensorModule", "RootProp"),
     ("SubtensorModule", "MinerBurned"),
     ("SubtensorModule", "SubnetEmissionWeights"),
+    ("SubtensorModule", "SubnetGammaEmission"),
     ("SubtensorModule", "SubnetMovingPrice"),
     ("SubtensorModule", "NetworkRegisteredAt"),
     ("SubtensorModule", "FirstEmissionBlockNumber"),

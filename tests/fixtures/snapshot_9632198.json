@@ -36,6 +36,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 0,
 "SubnetMovingPrice": 0,
 "SubnetProtocolAlpha": 0,
@@ -67,6 +68,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 22778594,
 "SubnetProtocolAlpha": 17184489564018,
@@ -98,6 +100,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 13623674,
 "SubnetProtocolAlpha": 3919775094447,
@@ -129,6 +132,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10368217,
 "SubnetProtocolAlpha": 8577774654887,
@@ -160,6 +164,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 12633166,
 "SubnetProtocolAlpha": 147167435718945,
@@ -191,6 +196,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 14599027,
 "SubnetProtocolAlpha": 158995005398752,
@@ -222,6 +228,7 @@
 8301034833169298228
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 6282649,
 "SubnetProtocolAlpha": 0,
@@ -253,6 +260,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 773919,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 19569037,
 "SubnetProtocolAlpha": 17554751191147,
@@ -284,6 +292,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 26592,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 15714796,
 "SubnetProtocolAlpha": 209454812264960,
@@ -315,6 +324,7 @@
 6825295307272534099
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7091709,
 "SubnetProtocolAlpha": 53273846844962,
@@ -346,6 +356,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 7552345,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 87600402,
 "SubnetProtocolAlpha": 537719489274178,
@@ -377,6 +388,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9977436,
 "SubnetProtocolAlpha": 0,
@@ -408,6 +420,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 0,
 "SubnetProtocolAlpha": 0,
@@ -439,6 +452,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3063118,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 32657322,
 "SubnetProtocolAlpha": 241847701816530,
@@ -470,6 +484,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 95683547,
 "SubnetProtocolAlpha": 360351967946738,
@@ -501,6 +516,7 @@
 6087425544324152032
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 14533933,
 "SubnetProtocolAlpha": 342283298969023,
@@ -532,6 +548,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3595268,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 39826409,
 "SubnetProtocolAlpha": 152254675879844,
@@ -563,6 +580,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 36790404,
 "SubnetProtocolAlpha": 0,
@@ -594,6 +612,7 @@
 6087425544324152035
 ],
 "SubnetExcessTao": 6205113,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 72863724,
 "SubnetProtocolAlpha": 452496817656379,
@@ -625,6 +644,7 @@
 10625324586456701732
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7791582,
 "SubnetProtocolAlpha": 0,
@@ -656,6 +676,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 51047072,
 "SubnetProtocolAlpha": 821307624894,
@@ -687,6 +708,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 1212541,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 24648526,
 "SubnetProtocolAlpha": 124796326950944,
@@ -718,6 +740,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9670098,
 "SubnetProtocolAlpha": 149415980366811,
@@ -749,6 +772,7 @@
 10625324586456701732
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7502031,
 "SubnetProtocolAlpha": 0,
@@ -780,6 +804,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 21220546,
 "SubnetProtocolAlpha": 0,
@@ -811,6 +836,12 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 17988877,
+"SubnetGammaEmission": [
+[
+51,
+1844674407370955161
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 165685927,
 "SubnetProtocolAlpha": 548419314442949,
@@ -842,6 +873,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 13623209,
 "SubnetProtocolAlpha": 0,
@@ -873,6 +905,7 @@
 11805916207174113033
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10021858,
 "SubnetProtocolAlpha": 41001922983965,
@@ -904,6 +937,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 6699444,
 "SubnetProtocolAlpha": 40622003819962,
@@ -935,6 +969,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 2644902,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 31154511,
 "SubnetProtocolAlpha": 426675796935747,
@@ -966,6 +1001,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7343074,
 "SubnetProtocolAlpha": 7964547109056,
@@ -997,6 +1033,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 14026392,
 "SubnetProtocolAlpha": 215477375953641,
@@ -1028,6 +1065,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10043971,
 "SubnetProtocolAlpha": 45025794905,
@@ -1059,6 +1097,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 12463510,
 "SubnetProtocolAlpha": 34715840161030,
@@ -1090,6 +1129,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 24298219,
 "SubnetProtocolAlpha": 0,
@@ -1121,6 +1161,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 15249347,
 "SubnetProtocolAlpha": 16582214268270,
@@ -1152,6 +1193,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8223021,
 "SubnetProtocolAlpha": 0,
@@ -1183,6 +1225,7 @@
 6271892985061247550
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 0,
 "SubnetProtocolAlpha": 0,
@@ -1214,6 +1257,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3589495,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 36158333,
 "SubnetProtocolAlpha": 319047153560858,
@@ -1245,6 +1289,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 5257380,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 63806827,
 "SubnetProtocolAlpha": 483842660838136,
@@ -1276,6 +1321,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 4143387,
 "SubnetProtocolAlpha": 0,
@@ -1307,6 +1353,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 1749560,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 24528430,
 "SubnetProtocolAlpha": 292799733583475,
@@ -1338,6 +1385,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 11561925,
 "SubnetProtocolAlpha": 186262008834610,
@@ -1369,6 +1417,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3087090,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 32766269,
 "SubnetProtocolAlpha": 235755700816600,
@@ -1400,6 +1449,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 13059726,
 "SubnetProtocolAlpha": 277903743213,
@@ -1431,6 +1481,7 @@
 11068046444225730970
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7291187,
 "SubnetProtocolAlpha": 0,
@@ -1462,6 +1513,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10669819,
 "SubnetProtocolAlpha": 13972464297935,
@@ -1493,6 +1545,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 11343882,
 "SubnetProtocolAlpha": 8538815663423,
@@ -1524,6 +1577,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 20781424,
 "SubnetProtocolAlpha": 257565472450390,
@@ -1555,6 +1609,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 5533609,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 50648146,
 "SubnetProtocolAlpha": 197309044220786,
@@ -1586,6 +1641,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 517908,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 16849280,
 "SubnetProtocolAlpha": 18056891039421,
@@ -1617,6 +1673,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 48969802,
 "SubnetProtocolAlpha": 0,
@@ -1648,6 +1705,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7213571,
 "SubnetProtocolAlpha": 114576078423,
@@ -1679,6 +1737,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 11573324,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 99495784,
 "SubnetProtocolAlpha": 504869096265170,
@@ -1710,6 +1769,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8657445,
 "SubnetProtocolAlpha": 0,
@@ -1741,6 +1801,12 @@
 6640827866535438583
 ],
 "SubnetExcessTao": 8632840,
+"SubnetGammaEmission": [
+[
+51,
+1844674407370955161
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 74374932,
 "SubnetProtocolAlpha": 589874021833933,
@@ -1772,6 +1838,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 12913292,
 "SubnetProtocolAlpha": 22914692387486,
@@ -1803,6 +1870,7 @@
 7563165070220916163
 ],
 "SubnetExcessTao": 172609,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 18472868,
 "SubnetProtocolAlpha": 43664489749599,
@@ -1834,6 +1902,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9685743,
 "SubnetProtocolAlpha": 94980465258985,
@@ -1865,6 +1934,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 11399868,
 "SubnetProtocolAlpha": 90059051792437,
@@ -1896,6 +1966,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 5415851,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 49659101,
 "SubnetProtocolAlpha": 426205509721718,
@@ -1927,6 +1998,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 5393166,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 88851265,
 "SubnetProtocolAlpha": 158117674673,
@@ -1958,6 +2030,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 32379592,
 "SubnetProtocolAlpha": 0,
@@ -1989,6 +2062,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10282404,
 "SubnetProtocolAlpha": 0,
@@ -2020,6 +2094,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 9140,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 16586734,
 "SubnetProtocolAlpha": 227435372741753,
@@ -2051,6 +2126,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3586082,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 35854546,
 "SubnetProtocolAlpha": 67256033557793,
@@ -2082,6 +2158,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 26540630,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 222643219,
 "SubnetProtocolAlpha": 586796529669922,
@@ -2113,6 +2190,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 6008459,
 "SubnetProtocolAlpha": 128034305600759,
@@ -2144,6 +2222,7 @@
 9223372036854775808
 ],
 "SubnetExcessTao": 2870180,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 31706946,
 "SubnetProtocolAlpha": 330275141237758,
@@ -2175,6 +2254,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 10081912,
 "SubnetProtocolAlpha": 0,
@@ -2206,6 +2286,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 16502575,
 "SubnetProtocolAlpha": 418387877525,
@@ -2237,6 +2318,7 @@
 8116567392432202712
 ],
 "SubnetExcessTao": 13243952,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 112763996,
 "SubnetProtocolAlpha": 556765098239161,
@@ -2268,6 +2350,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7343201,
 "SubnetProtocolAlpha": 0,
@@ -2299,6 +2382,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8966878,
 "SubnetProtocolAlpha": 93394806384354,
@@ -2330,6 +2414,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 25193058,
 "SubnetProtocolAlpha": 0,
@@ -2361,6 +2446,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 3312575,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 34416311,
 "SubnetProtocolAlpha": 171392323737476,
@@ -2392,6 +2478,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 441541,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 18936570,
 "SubnetProtocolAlpha": 205298245727858,
@@ -2423,6 +2510,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 5635821,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 51183984,
 "SubnetProtocolAlpha": 332424441567558,
@@ -2454,6 +2542,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 1181350,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 21226838,
 "SubnetProtocolAlpha": 55056131743640,
@@ -2485,6 +2574,7 @@
 9223329814964014346
 ],
 "SubnetExcessTao": 57983111,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 488825014,
 "SubnetProtocolAlpha": 592460667600273,
@@ -2516,6 +2606,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 24333660,
 "SubnetProtocolAlpha": 90395967424,
@@ -2547,6 +2638,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 15052941,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 128369039,
 "SubnetProtocolAlpha": 516330264929116,
@@ -2578,6 +2670,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 748809,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 18518805,
 "SubnetProtocolAlpha": 54263215976614,
@@ -2609,6 +2702,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7122985,
 "SubnetProtocolAlpha": 94545881062638,
@@ -2640,6 +2734,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 6554035,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 57784844,
 "SubnetProtocolAlpha": 302925673149147,
@@ -2671,6 +2766,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 0,
 "SubnetProtocolAlpha": 0,
@@ -2702,6 +2798,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 826061,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 34297448,
 "SubnetProtocolAlpha": 13646535620350,
@@ -2733,6 +2830,7 @@
 6458205100205714022
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 16531404,
 "SubnetProtocolAlpha": 0,
@@ -2764,6 +2862,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8061084,
 "SubnetProtocolAlpha": 97097786802825,
@@ -2795,6 +2894,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9661970,
 "SubnetProtocolAlpha": 40528882878666,
@@ -2826,6 +2926,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 813073,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 18847067,
 "SubnetProtocolAlpha": 295646312809282,
@@ -2857,6 +2958,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 2342542,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 28449669,
 "SubnetProtocolAlpha": 273587116319391,
@@ -2888,6 +2990,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 186660,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 14185860,
 "SubnetProtocolAlpha": 188262658254303,
@@ -2919,6 +3022,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 30292741,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 253824280,
 "SubnetProtocolAlpha": 611970506158268,
@@ -2950,6 +3054,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8836539,
 "SubnetProtocolAlpha": 71722624687,
@@ -2981,6 +3086,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7913519,
 "SubnetProtocolAlpha": 83262913449555,
@@ -3012,6 +3118,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9507234,
 "SubnetProtocolAlpha": 132264886339620,
@@ -3043,6 +3150,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 7186057,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 63301347,
 "SubnetProtocolAlpha": 573028837012800,
@@ -3074,6 +3182,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 17694274,
 "SubnetProtocolAlpha": 59613768186317,
@@ -3105,6 +3214,7 @@
 6087425544324152035
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 25795896,
 "SubnetProtocolAlpha": 0,
@@ -3136,6 +3246,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 7910033,
 "SubnetProtocolAlpha": 0,
@@ -3167,6 +3278,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9660262,
 "SubnetProtocolAlpha": 85705376382080,
@@ -3198,6 +3310,7 @@
 6087610011764888576
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 6679785,
 "SubnetProtocolAlpha": 0,
@@ -3229,6 +3342,7 @@
 11252513884962826487
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 8142288,
 "SubnetProtocolAlpha": 0,
@@ -3260,6 +3374,7 @@
 9223372036854775808
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 14381131,
 "SubnetProtocolAlpha": 94292343237338,
@@ -3291,6 +3406,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 8524033,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 74790915,
 "SubnetProtocolAlpha": 405866574627858,
@@ -3322,6 +3438,16 @@
 6087509988105675080
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [
+[
+28,
+553402322211286548
+],
+[
+53,
+922337203685477580
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 11344966,
 "SubnetProtocolAlpha": 0,
@@ -3353,6 +3479,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 688325,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 18245815,
 "SubnetProtocolAlpha": 585286667295427,
@@ -3384,6 +3511,7 @@
 6087425544324152033
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 4806537,
 "SubnetProtocolAlpha": 0,
@@ -3415,6 +3543,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 12057652,
 "SubnetProtocolAlpha": 174467027801267,
@@ -3446,6 +3575,7 @@
 9223372036854775808
 ],
 "SubnetExcessTao": 19451393,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 164376164,
 "SubnetProtocolAlpha": 467100534702468,
@@ -3477,6 +3607,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 4979943,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 58388729,
 "SubnetProtocolAlpha": 255508781255666,
@@ -3508,6 +3639,12 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [
+[
+51,
+1475739525896764129
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 19146551,
 "SubnetProtocolAlpha": 140461457531447,
@@ -3539,6 +3676,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 66274342,
 "SubnetProtocolAlpha": 0,
@@ -3570,6 +3708,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 1609176,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 25587819,
 "SubnetProtocolAlpha": 288120120319924,
@@ -3601,6 +3740,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 17982239,
 "SubnetProtocolAlpha": 0,
@@ -3632,6 +3772,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 13528574,
 "SubnetProtocolAlpha": 73994048303671,
@@ -3663,6 +3804,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 3254066,
 "SubnetProtocolAlpha": 0,
@@ -3694,6 +3836,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9722052,
 "SubnetProtocolAlpha": 51054043826615,
@@ -3725,6 +3868,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9531032,
 "SubnetProtocolAlpha": 95778774658459,
@@ -3756,6 +3900,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 11474084,
 "SubnetProtocolAlpha": 187749374824660,
@@ -3787,6 +3932,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 12229408,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 104122337,
 "SubnetProtocolAlpha": 499986056948078,
@@ -3818,6 +3964,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 54155034,
 "SubnetProtocolAlpha": 13572390331380,
@@ -3849,6 +3996,12 @@
 7378697629483820647
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [
+[
+51,
+553402322211286548
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 12005922,
 "SubnetProtocolAlpha": 61657635293003,
@@ -3880,6 +4033,7 @@
 6087425544324152032
 ],
 "SubnetExcessTao": 666429,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 78598904,
 "SubnetProtocolAlpha": 1544733528862,
@@ -3911,6 +4065,20 @@
 7498643687853694257
 ],
 "SubnetExcessTao": 6422128,
+"SubnetGammaEmission": [
+[
+28,
+27670116110564327
+],
+[
+53,
+27670116110564327
+],
+[
+117,
+9223372036854775
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 60200590,
 "SubnetProtocolAlpha": 368479354764473,
@@ -3942,6 +4110,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 15690538,
 "SubnetProtocolAlpha": 6977120150346,
@@ -3973,6 +4142,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 83847950,
 "SubnetProtocolAlpha": 92584118277643,
@@ -4004,6 +4174,7 @@
 7563207292111677686
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 9843541,
 "SubnetProtocolAlpha": 67499464576751,
@@ -4035,6 +4206,12 @@
 6087425544324152035
 ],
 "SubnetExcessTao": 807192,
+"SubnetGammaEmission": [
+[
+51,
+1844674407370955161
+]
+],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 39350384,
 "SubnetProtocolAlpha": 420845027639306,
@@ -4066,6 +4243,7 @@
 11068046444225730970
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 6258651,
 "SubnetProtocolAlpha": 0,
@@ -4097,6 +4275,7 @@
 6087425544324152034
 ],
 "SubnetExcessTao": 0,
+"SubnetGammaEmission": [],
 "SubnetMechanism": 1,
 "SubnetMovingPrice": 42592469,
 "SubnetProtocolAlpha": 2453379691,

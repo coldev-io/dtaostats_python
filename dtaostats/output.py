@@ -27,12 +27,14 @@ FOUR_DP = {
     "price_drop_four_weeks%", "net_yield_per_4week%", "miner_burn", "est_yield_per_4week%",
 }
 
-MINER_SHARE = 0.41  # `burnpct` keeps the old scale: share of all emission, 0.41 = all miner α burned
+# `burnpct` keeps the old scale, 0.41 × miner_burn / 100, so it always agrees with the CSV's
+# `miner_burn` (the frontend turns one into the other by dividing by 0.41).
+MINER_SHARE = 0.41
 
 
 def _cell(column: str, value) -> str:
     if value is None:
-        return ""  # column kept, value not produced (see README, "Columns left empty")
+        return ""  # column kept, value not produced (see README, "Not done")
     if column in FOUR_DP:
         return f"{value:.4f}"
     if isinstance(value, float) and value == 0:
@@ -47,7 +49,8 @@ def to_csv(rows: list[Row]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def to_json(block: int, time: float, rows: list[Row], totals: Totals) -> str:
+def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time: float | None = None) -> str:
+    """`time` is when the file is written, as before; `block_time` and `totals` are new."""
     doc = {"time": time, "block": block}
     for r in rows:
         v = r.values
@@ -71,6 +74,8 @@ def to_json(block: int, time: float, rows: list[Row], totals: Totals) -> str:
             "moving_price": r.moving_price,
             "dereg": r.dereg,
         }
+    if block_time is not None:
+        doc["block_time"] = block_time
     doc["totals"] = {
         "emission": totals.emission,
         "root_selling": totals.root_selling,
@@ -79,14 +84,22 @@ def to_json(block: int, time: float, rows: list[Row], totals: Totals) -> str:
     return json.dumps(doc)
 
 
-def write_atomic(path: Path, text: str) -> None:
-    """Write next to the target and rename, so readers never see half a file."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+def write_files(directory: Path, files: dict[str, str]) -> None:
+    """Write every file to a temp name first, then rename them back to back.
+
+    Each rename is atomic, so a reader never sees half a file, and the CSV and JSON from
+    different runs can only be paired for the microseconds between the two renames.
+    """
+    temps = []
     try:
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+        for name, text in files.items():
+            fd, tmp = tempfile.mkstemp(dir=directory, prefix=f".{name}.", suffix=".tmp")
+            temps.append((tmp, directory / name))
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+            os.chmod(tmp, 0o644)
+        for tmp, target in temps:
+            os.replace(tmp, target)
+    finally:
+        for tmp, _ in temps:
+            Path(tmp).unlink(missing_ok=True)

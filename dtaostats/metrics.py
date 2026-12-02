@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from . import emission as em
 from .model import Snapshot, Subnet
-from .simulate import BLOCKS_PER_DAY, price_drops
+from .simulate import BLOCKS_PER_DAY, gamma_tao, price_drops
 
 DTAO_START = 4_920_350   # dTAO launch; older subnets show this as their registration block
 TH = 3000                # τ scenario size behind the TH... abought columns (kept from the old script)
@@ -27,7 +27,12 @@ class Row:
 class Totals:
     emission: float        # τ per block emitted to subnets
     root_selling: float    # τ per block of root dividend α, valued at the pool price, if sold
-    burned_as_alpha: float  # τ per block of α burned or recycled (eTAO burn/recycle slots, withheld miner α)
+    burned_as_alpha: float  # τ per block of α burned or recycled: eTAO burn/recycle slots, withheld miner α, gamma buys
+
+
+def div(a: float, b: float) -> float:
+    """a/b, or 0 for an empty pool or stake (a subnet in its first blocks)."""
+    return a / b if b else 0.0
 
 
 def listed(snap: Snapshot) -> list[int]:
@@ -57,7 +62,7 @@ def yield_per_day(snap: Snapshot, s: Subnet) -> float:
 
 def scenario(s: Subnet) -> dict:
     """The old script's TH scenario columns that have a known closed form."""
-    th0f = TH / s.tao
+    th0f = div(TH, s.tao)
     phi = min(0.05, th0f)
     stakef = th0f - phi if th0f > phi else 0
     x1 = 1 / (1 + stakef / (1 - phi) ** 2)
@@ -79,10 +84,10 @@ def compute(snap: Snapshot, step: int = 20) -> tuple[list[Row], Totals]:
         s = snap.subnets[n]
         T, A, H, P = s.tao, s.alpha_in, s.held, s.protocol
         price = s.spot_price
-        locked = T * A / (A + H - P)
-        low = locked / (A + H - P)
+        locked = div(T * A, A + H - P)
+        low = div(locked, A + H - P)
         legacy = s.registered_at <= snap.refund_block
-        liq = T / H if legacy else T / (A + H)
+        liq = div(T, H) if legacy else div(T, A + H)
         y_day = yield_per_day(snap, s)
         y_4w = 28 * y_day
         d1, d7, d28 = drops[n].root
@@ -92,20 +97,20 @@ def compute(snap: Snapshot, step: int = 20) -> tuple[list[Row], Totals]:
             "registered_at": max(s.registered_at, DTAO_START),
             "price": price,
             "low_price": low,
-            "low_price/price%": 100 * low / price,
-            "eq_price": T * A / ((A + H) / 2) ** 2,
+            "low_price/price%": div(100 * low, price),
+            "eq_price": div(T * A, ((A + H) / 2) ** 2),
             "tao_in": T,
             "alpha_in": A,
             "alpha_out": s.alpha_out,
             "alpha_held": H,
             "alpha_protocol": P,
             "alpha_burned": s.alpha_burned,
-            "alpha_in/alpha_held": A / H,
-            "alpha_burned%": 100 * s.alpha_burned / s.alpha_out if s.alpha_out else 0.0,
+            "alpha_in/alpha_held": div(A, H),
+            "alpha_burned%": div(100 * s.alpha_burned, s.alpha_out),
             "tao_locked": locked,
-            "tao_dereg_excess": T * ((A - H) / (A + H)) ** 2 if A > H else 0,
+            "tao_dereg_excess": T * div(A - H, A + H) ** 2 if A > H else 0,
             "liq_price": liq,
-            "liq_price/price%": 100 * liq / price,
+            "liq_price/price%": div(100 * liq, price),
             "root_prop": s.root_prop,
             "yield_per_day%": y_day,
             "yield_per_week%": 7 * y_day,
@@ -129,6 +134,6 @@ def compute(snap: Snapshot, step: int = 20) -> tuple[list[Row], Totals]:
         burned_as_alpha=sum(
             alpha_value(r.s, r.s.weights[0] + r.s.weights[1] + r.s.weights[4] * min(r.s.miner_burned, 1.0))
             for r in rows
-        ),
+        ) + sum(gamma_tao(snap).values()),
     )
     return rows, totals
