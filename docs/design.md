@@ -290,6 +290,7 @@ inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tes
     tests/fixtures/                    recorded chain answers and site captures; its README lists each file
     schema/                            the shared contract; tests/check_schema.py is its shared checker
     tools/time_forecast.py             times one forecast per scenario on the recorded golden block 2
+    tools/cross_check.py               the none scenario from golden block 2, each cell with its exact inputs (README)
     Dockerfile, docker-compose.yml     the writer's image; the stack and its smoke (tests/stack_smoke.py)
     requirements-dev.txt, pyproject.toml, .dockerignore   the pinned test runner and its settings
     LICENSE, coldev.json, submit_work.py                  upstream files, unchanged
