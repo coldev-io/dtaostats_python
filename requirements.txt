@@ -1,3 +1,5 @@
-# Runtime dependencies, pinned (see DESIGN.md, "Dependencies"). Tested with Python 3.12.
+# Runtime dependencies, pinned (see DESIGN.md, "Dependencies"). Python 3.10 or newer;
+# numpy 2.5 needs 3.12, so 3.10/3.11 get numpy 2.2.6 (the test suite passes with both).
 websockets==16.0
-numpy==2.5.0
+numpy==2.5.0; python_version >= "3.12"
+numpy==2.2.6; python_version < "3.12"
