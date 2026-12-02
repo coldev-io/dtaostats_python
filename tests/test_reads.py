@@ -3,7 +3,7 @@ import pytest
 from dtaostats import reads
 from dtaostats.decode import ScaleError, decode, identity, storage_key
 from dtaostats.rpc import RpcError
-from fakes import BLOCK, SELFCHECK_NETUID
+from .fakes import BLOCK, SELFCHECK_NETUID
 
 U64_MAX = (1 << 64) - 1
 NETUIDS = tuple(range(1, 132))  # NetworksAdded at 9631888: 0 .. 131

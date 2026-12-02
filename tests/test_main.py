@@ -9,7 +9,7 @@ import pytest
 
 from dtaostats import main
 from dtaostats.rpc import Client
-from fakes import BLOCK, SELFCHECK_NETUID, FakeClock, FakeNode
+from .fakes import BLOCK, SELFCHECK_NETUID, FakeClock, FakeNode
 
 URL = "http://node.invalid"
 WRITE_TIME = 1_796_186_923.25

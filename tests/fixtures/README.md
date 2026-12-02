@@ -25,3 +25,25 @@ CSV header (tests/test_writer.py).
 |---|---|---|---|
 | dtaostats.csv | 1,224 | ae6d8490fa99 | the first 2 lines (header + first row) of dtaostats.csv 79daa0f7b547 |
 | dtaostats.json | 546 | 74766ad6d907 | `time`, `block` and `sn86` of dtaostats.json ed39b93a43e3 |
+
+## spike/ (558,574 B): the P2 spike's answers at blocks 9631790 and 9631806
+
+For gpt-1's tests/test_prices.py: only the files it reads, copied from the spike fixture dirs
+(`spike/fixtures/<block>/`, recorded by the spike's node runs).
+
+| file | size | sha12 |
+|---|---|---|
+| 9631790/run_stats.json | 316 | 448b51685fb6 |
+| 9631790/04-runtime_apis-networksadded.req.json | 594 | 425bb9329f03 |
+| 9631790/04-runtime_apis-networksadded.resp.json | 125,945 | 11edb31b3f87 |
+| 9631790/05-qsa-0.resp.json | 152,450 | a2abf69ec4c6 |
+| 9631806/run_stats.json | 316 | 3a8bc1ef2787 |
+| 9631806/03-runtime_apis-networksadded.req.json | 594 | 4ff8d0d1b71f |
+| 9631806/03-runtime_apis-networksadded.resp.json | 125,909 | ba97f940493c |
+| 9631806/04-qsa-0.resp.json | 152,450 | 68ad0392c4b3 |
+
+## ../price-inputs-<block>.json (2 x 10,914 B)
+
+The decoded pool inputs (SubnetMechanism, SubnetTAO, SubnetAlphaIn, Swap.SwapBalancer quote) of every
+subnet at the two spike blocks, where test_prices.py expects them (next to it): price-inputs-9631790.json
+672cf9496f83 and price-inputs-9631806.json 9e66fbc055b4, copied from the team's `mech/` reader output.

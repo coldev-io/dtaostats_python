@@ -1,7 +1,7 @@
 import pytest
 
 from dtaostats.rpc import Client
-from fakes import FakeClock, FakeNode
+from .fakes import FakeClock, FakeNode
 
 
 @pytest.fixture

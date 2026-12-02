@@ -1,0 +1,15 @@
+{
+ "posts": 4,
+ "rpc_requests": 7,
+ "bytes_up": 115378,
+ "bytes_down": 279916,
+ "http_seconds": 0.773,
+ "wall_seconds": 2.144,
+ "H": "0xeabf9471a206c3d6aface0a74f2a875ad208ab8dc4933a734f96db4e09a7dd52",
+ "block": 9631806,
+ "spec": 497,
+ "netuids": 132,
+ "keys": 1459,
+ "meta": false,
+ "utc": "2026-12-02T04:29:31Z"
+}

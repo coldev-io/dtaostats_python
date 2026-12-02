@@ -8,7 +8,7 @@ import pytest
 
 from dtaostats import __version__, reads, writer
 from dtaostats.reads import Snapshot
-from fakes import FIXTURES, SELFCHECK_NETUID
+from .fakes import FIXTURES, SELFCHECK_NETUID
 
 RAO = 10**9
 SITE = FIXTURES / "dtaostats-io"

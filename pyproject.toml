@@ -12,7 +12,7 @@ dependencies = []
 dynamic = ["version"]
 
 [tool.setuptools]
-packages = ["dtaostats"]
+packages = ["dtaostats", "dtaostats.chain"]
 
 [tool.setuptools.dynamic]
 version = { attr = "dtaostats.__version__" }
