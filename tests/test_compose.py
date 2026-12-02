@@ -74,14 +74,17 @@ def indent(line):
 
 
 def block(header, depth):
-    """The lines under `header` (at this depth) that are deeper than it, as text, comments out."""
+    """The lines under `header` (at this depth) that are deeper than it, as text, comments out: the blank lines
+    they leave are dropped as entry() drops them, so a comment-only edit inside an exact block still passes."""
     start = LINES.index(" " * depth + header)
     lines = []
     for line in LINES[start + 1:]:
-        if line.strip() and indent(line) <= depth:
+        if not line.strip():
+            continue
+        if indent(line) <= depth:
             break
         lines.append(line)
-    return "\n".join(lines).strip("\n") + "\n"
+    return "\n".join(lines) + "\n"
 
 
 def service(name):
