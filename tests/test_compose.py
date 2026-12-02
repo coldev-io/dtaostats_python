@@ -13,7 +13,7 @@ import pytest
 
 from . import golden_node, stack_smoke, test_main
 from .fakes import GOLDEN_CLOCK, SELFCHECK_NETUID, WRITE_TIME
-from .test_network import HOST
+from .test_network import ADDRESS, HOST
 
 REPO = Path(__file__).resolve().parents[1]
 TEXT = (REPO / "docker-compose.yml").read_text()
@@ -45,6 +45,27 @@ NEEDS = {"node-standin": set(), "backend-smoke": {"node-standin"}, "web-smoke": 
          "smoke": {"backend-smoke", "web-smoke"}}
 HEALTHCHECK = ('  healthcheck:\n    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]\n'
                "    interval: 30s\n    timeout: 3s\n    retries: 3\n    start_period: 5s\n")
+# What each service mounts, its environment and its command, exactly ("" = none). Nothing else is mounted: no
+# docker socket, no host path; nothing else is set or run.
+VOLUMES = {"backend": ["data:/data"], "web": ["data:/srv/data:ro"], "node-standin": [".:/repo:ro"],
+           "backend-smoke": ["smoke-data:/data"], "web-smoke": ["smoke-data:/srv/data:ro"], "smoke": [".:/repo:ro"]}
+ENVIRONMENT = {
+    # ADDRESS is joined from parts in test_network, so this file names no node
+    "backend": f'    environment:\n      NODE_URL: "${{NODE_URL-{ADDRESS}}}"\n      RUN_EVERY_BLOCKS:\n      LOG_LEVEL:\n',
+    "web": "",
+    "node-standin": '    environment:\n      PYTHONDONTWRITEBYTECODE: "1"\n',
+    "backend-smoke": "    environment:\n      NODE_URL: http://node-standin:8765\n",
+    "web-smoke": "",
+    "smoke": '    environment:\n      PYTHONDONTWRITEBYTECODE: "1"\n',
+}
+COMMAND = {
+    "backend": "",
+    "web": "",
+    "node-standin": '    command: ["python", "-m", "tests.golden_node", "8765", "0.0.0.0"]\n',
+    "backend-smoke": f'    command: ["--once", "--selfcheck-netuid", "{SELFCHECK_NETUID}"]\n',
+    "web-smoke": "",
+    "smoke": '    command: ["python", "-m", "tests.stack_smoke", "http://web-smoke:8080"]\n',
+}
 
 
 def indent(line):
@@ -82,14 +103,15 @@ def keys(text, depth):
 
 
 def entry(text, key, depth):
-    """The line `key:` at this depth in `text` with the deeper lines under it, as text; "" when there is none."""
-    lines = text.splitlines()
+    """The line `key:` at this depth in `text` with the deeper lines under it (blank lines, where comments were,
+    out), as text; "" when there is none."""
+    lines = [line for line in text.splitlines() if line.strip()]
     for start, line in enumerate(lines):
         if indent(line) == depth and re.match(rf" *{re.escape(key)}:(?: |$)", line):
             end = start + 1
-            while end < len(lines) and (not lines[end].strip() or indent(lines[end]) > depth):
+            while end < len(lines) and indent(lines[end]) > depth:
                 end += 1
-            return "\n".join(lines[start:end]).rstrip("\n") + "\n"
+            return "".join(line + "\n" for line in lines[start:end])
     return ""
 
 
@@ -173,6 +195,17 @@ def test_each_smoke_service_waits_for_smoke_services_only():
     assert depends("    depends_on:\n      backend:\n        condition: service_started\n") == {"backend"}
 
 
+def test_every_service_has_exactly_its_volumes_environment_and_command():
+    """REVIEW-r6a SHOULD 1: a docker socket in node-standin (it could start a container with a route out) or the
+    host's root in web-smoke fails here."""
+    assert sorted(VOLUMES) == sorted(ENVIRONMENT) == sorted(COMMAND) == sorted(services())
+    for name in services():
+        lines = service(name)
+        assert entry(lines, "volumes", 4) == "    volumes:\n" + "".join(f"      - {v}\n" for v in VOLUMES[name]), name
+        assert entry(lines, "environment", 4) == ENVIRONMENT[name], name
+        assert entry(lines, "command", 4) == COMMAND[name], name
+
+
 def test_backend_smoke_reads_the_stand_in_never_the_live_node():
     lines = service("backend-smoke")
     assert entry(lines, "environment", 4) == "    environment:\n      NODE_URL: http://node-standin:8765\n"
@@ -246,30 +279,56 @@ def test_the_smoke_check_fails_on_any_other_difference(golden):
         assert failed(golden, not_the_writers) == [pin, clock], not_the_writers
 
 
-# REVIEW-r6 section 3: the 12 served clock values the round-6 check passed, then the 5 that ended in a traceback.
+def run_main(golden, monkeypatch, capsys, json_body):
+    """stack_smoke.main on these answers, with the default `now` and the clock fixed at NOW: (exit, printed lines)."""
+    answers = {"/healthz": HEALTH, "/dtaostats.json": (200, "folder", json_body),
+               "/dtaostats.csv": (200, "folder", golden["dtaostats.csv"])}
+    monkeypatch.setattr(stack_smoke, "get", lambda base, path: answers[path])
+    monkeypatch.setattr(stack_smoke.time, "time", lambda: NOW)
+    code = stack_smoke.main(["stack_smoke", "http://web-smoke:8080"])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def test_main_passes_a_real_runs_files_with_the_default_clock(golden, monkeypatch, capsys):
+    code, out = run_main(golden, monkeypatch, capsys, served(golden))
+    assert (code, out[-1]) == (0, "SMOKE PASS")
+    assert all(line.startswith("ok   ") for line in out[:-1]) and len(out) == 7, out
+    assert f"ok   the run's own clock: served {SERVED_CLOCK}" in out
+
+
+NOT_READ = "not read"  # golden_clock found no writer's JSON: the pin line fails too
+# REVIEW-r6 section 3: the 12 served clock values the round-6 check passed, then the 5 that ended in a traceback;
+# each with the clock line it must print (the smoke's clock fixed at NOW), so each trips its own bound.
 BAD_CLOCKS = [
-    ("time", None), ("time", "2026-12-02"), ("time", 0), ("time", WRITE_TIME - 86_400), ("time", True),
-    ("http_seconds", -5.0), ("http_seconds", 20.0), ("http_seconds", None),
-    ("http_seconds", {"sn999": {"price": 1.0, "tao_in": 5}}), ("time", PINNED), ("wall_seconds", 1e12),
-    ("wall_seconds", 16),
-    ("wall_seconds", None), ("wall_seconds", "16.5"), ("time", math.nan), ("wall_seconds", math.inf),
-    ("http_seconds", MISSING),
+    ("time", None, "time None is not a finite float"),
+    ("time", "2026-12-02", "time '2026-12-02' is not a finite float"),
+    ("time", 0, "time 0 is not a finite float"),
+    ("time", WRITE_TIME - 86_400, "time 1796100523.25 is not in (1796186923.25, the smoke's clock 1796200060.500]"),
+    ("time", True, "time True is not a finite float"),
+    ("http_seconds", -5.0, "http_seconds -5.0 is not in [0, wall_seconds]"),
+    ("http_seconds", 20.0, "http_seconds 20.0 is not in [0, wall_seconds]"),
+    ("http_seconds", None, "http_seconds None is not a finite float"),
+    ("http_seconds", {"sn999": {"price": 1.0, "tao_in": 5}},
+     "http_seconds {'sn999': {'price': 1.0, 'tao_in': 5}} is not a finite float"),
+    ("time", PINNED, "time [{'time': 1796186923.25, 'block': 963188 is not a finite float"),  # cut at 40 characters
+    ("wall_seconds", 1e12, "wall_seconds 1000000000000.0 is not in [16.0, 600.0]"),
+    ("wall_seconds", 16, "wall_seconds 16 is not a finite float"),
+    ("wall_seconds", None, "wall_seconds None is not a finite float"),
+    ("wall_seconds", "16.5", "wall_seconds '16.5' is not a finite float"),
+    ("time", math.nan, NOT_READ),
+    ("wall_seconds", math.inf, NOT_READ),
+    ("http_seconds", MISSING, NOT_READ),
 ]
 
 
-@pytest.mark.parametrize("key, value", BAD_CLOCKS, ids=[
-    f"{k}={'[the pinned doc]' if v is PINNED else 'missing' if v is MISSING else repr(v)}" for k, v in BAD_CLOCKS])
-def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value):
-    """Through main, with the smoke's real clock (the served write time is 2026-12-02 08:26:40Z)."""
-    answers = {"/healthz": HEALTH, "/dtaostats.json": (200, "folder", served(golden, **{key: value})),
-               "/dtaostats.csv": (200, "folder", golden["dtaostats.csv"])}
-    monkeypatch.setattr(stack_smoke, "get", lambda base, path: answers[path])
-    assert stack_smoke.main(["stack_smoke", "http://web-smoke:8080"]) == 1
-    out = capsys.readouterr().out.splitlines()
-    assert out[-1] == "SMOKE FAIL" and max(len(line) for line in out) < 200, out
-    no_swap = value is MISSING or (type(value) is float and not math.isfinite(value))
-    assert [line[5:].split(":")[0] for line in out if line.startswith("FAIL ")] == (
-        ["dtaostats.json = pin with the golden clock"] * no_swap + ["the run's own clock"])
+@pytest.mark.parametrize("key, value, why", BAD_CLOCKS, ids=[
+    f"{k}={'[the pinned doc]' if v is PINNED else 'missing' if v is MISSING else repr(v)}" for k, v, _ in BAD_CLOCKS])
+def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value, why):
+    code, out = run_main(golden, monkeypatch, capsys, served(golden, **{key: value}))
+    assert (code, out[-1]) == (1, "SMOKE FAIL")
+    pin = "FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) pin c952d2d0f16e"
+    assert [line for line in out if line.startswith("FAIL ")] == [pin] * (why == NOT_READ) + [
+        f"FAIL the run's own clock: {why}"]
 
 
 @pytest.mark.parametrize("change, ok", [
