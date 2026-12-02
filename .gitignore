@@ -1,7 +1,8 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-/out/
+/out/*
+!/out/.gitkeep
 /snapshots/
 dtaostats.json
 dtaostats.csv
