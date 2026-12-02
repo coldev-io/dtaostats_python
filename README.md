@@ -85,6 +85,34 @@ The CSV has the original columns in their order (only `F` and the `gain`
 columns are missing), then every other key. Percentage columns keep their
 `%` suffix (`yield_per_day%` = `yield_per_day`).
 
+## Differences from today's dtaostats
+
+Same block (9630140), subnet 1. Columns not listed agree to ≤ 1e-6
+relative (price, tao_in, alpha_in, liq_price, tao_dereg_excess, the takeover
+block…; DESIGN.md "Accuracy against dtaostats.io").
+
+| column | dtaostats.io | ours | why |
+| --- | --- | --- | --- |
+| `yield_per_day%` | 0.1693 | 0.1588 | ours is what nominators receive. The validator take (~9 %) is withheld, and dividends are shared over the stake that earned them. It matches the dividends the chain paid at the last epoch to 0.3 % (median of 128 subnets), and the native runtime's forecast to 1.000. `--yield-base all-staked` gives the old definition: 0.1693 |
+| `yield_per_4week%` | 4.7413 | 4.4467 | the same, compounded (`all-staked`: 4.7489) |
+| `price_drop_four_weeks%` | −1.3607 | 0.5109 | the old simulation has no emission gate, chain buys, miner-burn scaling or baskets |
+| `net_yield_per_4week%` | 6.1665 | 3.9131 | from the two above |
+| `est_yield_per_4week%` = `yield_4wpct` | 3.6382 | 1.8083 | also miners selling (only what lands on their own hotkey) |
+| `alpha_out` | 2,581,752.8 | 2,564,279.8 | the old value adds 17,473 α on netuids 1-64; ours is `SubnetAlphaOut` as stored |
+| `alpha_burned` | 1,055,461.0 | 1,037,852.2 | follows from `alpha_out` and pending alpha |
+| `alpha_held` | 1,526,291.8 | 1,526,427.6 | includes alpha emitted but not yet staked (`--alpha-held staked-only` = old) |
+| `root_prop` | 0.13434 | 0.13465 | ours is the chain's `RootProp`; the old one is derived from its `alpha_out` |
+
+**Exactness.** From the state at block B, `chain.next_block_emission`
+predicts what the chain records at block B+1, per subnet. Over four block
+pairs, one of them a gate-bar refresh, the worst errors are:
+* TAO injected (`SubnetTaoInEmission`): 1.0 rao;
+* chain buy (`SubnetExcessTao`): 1.0 rao;
+* alpha injected (`SubnetAlphaInEmission`): 2.8 rao.
+
+The recomputed `EmissionGateBar` equals the stored one to 2e-16 relative
+(`tests/test_replay.py`).
+
 ## Choices
 
 Where the chain does not settle a number, there is a default and an option.
@@ -97,7 +125,7 @@ The values used are recorded in `meta.choices`; background is in
 | `--miner-sell` | `own-hotkey`: miners sell what lands on their hotkey | `all` (original) |
 | `--alpha-held` | `with-pending`: also count emitted, not yet staked alpha | `staked-only` (original) |
 | `--alpha-burned` | `conservation`: alpha_out − held | `counter`: `AlphaBurned` |
-| `--yield-base` | `dividend-stake`: earners' stake, net of take | `held` (original) |
+| `--yield-base` | `dividend-stake`: earners' stake, net of take | `all-staked` (original) |
 | `--takeover-tao T` | `3000` | budget TH of the takeover columns |
 
 ## Tests

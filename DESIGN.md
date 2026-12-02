@@ -81,8 +81,18 @@ get numpy 2.2.6; both give the same test results.
 * **Emission gate.** A Hill function of each subnet's price share against a
   bar refreshed every 360 blocks (`subnet_emissions.rs`, `EmissionGateBar`).
   Code: `chain.py::apply_emission_gate`, simulation step 1. Shows in
-  `tao_emission` and `meta.emission_gate_bar`. The tests check the shares
-  against the TAO the chain emitted in the fixture block (≤ 1e-6 τ).
+  `tao_emission` and `meta.emission_gate_bar`.
+
+**Exactness** (`tests/test_replay.py`, `chain.next_block_emission`). Run one
+coinbase from the state at block B and compare it per subnet with what the
+chain recorded at B+1. Over four pairs, including the gate-bar refresh at
+9633600, the worst errors are:
+* `SubnetTaoInEmission`: 1.0 rao;
+* `SubnetExcessTao`: 1.0 rao;
+* `SubnetAlphaInEmission`: 2.8 rao (the pool price is truncated to U96F32,
+  as in `get_subnet_terms`).
+
+The recomputed `EmissionGateBar` equals the stored one to 2e-16 relative.
 
 ## Metrics
 
@@ -225,7 +235,7 @@ the rows). 128 subnets.
 | takeover block | ≤ 7e-10 | `F`, `gain*` not reproduced |
 | `miner_burn` | equal on 123 | we use the `MinerBurned` that drives emission |
 | `burnpct` | equal on 68 | the original uses a fixed 41 % miner share |
-| `yield_per_day%` | median 9.5 % lower | per-subnet split, root share, validator take, dividend-earning stake as base |
+| `yield_per_day%` | median 6.2 % lower; `--yield-base all-staked` median 0.9996, 92/128 within 1 % | validator take and dividend-earning stake as base (chain-realised: ours / paid dividends = 1.003 median) |
 | `price_drop_*`, `*_yield_*` | median 31 % (4w drop) | the old simulation predates miner-burn scaling, the gate, the V0·rp root share, gamma and chain buys |
 | root selling, burned | 0.1170 vs 0.117, 0.073 vs 0.085 τ/block | fixed 41 % miner share in the original |
 
@@ -250,7 +260,9 @@ alternative is an option (README, "Choices"). The values used are written to
    higher on subnets registered before block 8.4M: their counters start from
    a reconstructed history (`migrate_backfill_historical_alpha_burned`).
 5. **Yield denominator** (`--yield-base`, default `dividend-stake`, net of
-   take); `held` divides by all alpha held, as the original did.
+   take). It matches the chain's last-epoch nominator dividends to 0.3 %
+   (median). `all-staked` divides the slot by all staked alpha without take,
+   as the original did, and reproduces its `yield_per_day` (median 0.9996).
 6. **Takeover budget** (`--takeover-tao`, default 3000 τ).
 
 ## Open questions for the owners
