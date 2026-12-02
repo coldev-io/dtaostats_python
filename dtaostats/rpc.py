@@ -13,6 +13,8 @@ import logging
 
 import websockets
 
+from .util import redact_url
+
 log = logging.getLogger(__name__)
 
 
@@ -32,6 +34,8 @@ class RpcClient:
         self._reader: asyncio.Task | None = None
         self._lock = asyncio.Lock()
         self._generation = 0       # bumped on every (re)connect
+        self._subs: dict[str, asyncio.Queue] = {}    # subscription id -> notifications
+        self._early: dict[str, list] = {}            # notifications before the id was known
         self.calls = 0
         self.bytes_in = 0
         self.by_method: dict[str, int] = {}
@@ -44,11 +48,18 @@ class RpcClient:
         await self.close()
 
     async def _connect(self):
-        self._ws = await websockets.connect(self.url, max_size=2**28, open_timeout=self.timeout,
-                                            ping_interval=20, ping_timeout=self.timeout)
+        try:
+            self._ws = await websockets.connect(self.url, max_size=2**28,
+                                                open_timeout=self.timeout, ping_interval=20,
+                                                ping_timeout=self.timeout)
+        except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+            # the library's messages may quote the full URL; keep scheme://host:port only
+            msg = str(e).replace(self.url, redact_url(self.url))
+            raise ConnectionError(f"cannot connect to {redact_url(self.url)}: "
+                                  f"{type(e).__name__}: {msg}") from None
         self._reader = asyncio.create_task(self._read_loop())
         self._generation += 1
-        log.debug("connected to %s", self.url)
+        log.debug("connected to %s", redact_url(self.url))
 
     async def close(self):
         if self._reader:
@@ -67,6 +78,13 @@ class RpcClient:
             async for msg in self._ws:
                 self.bytes_in += len(msg)
                 data = json.loads(msg)
+                if "id" not in data and "params" in data:      # subscription notification
+                    sub, result = data["params"].get("subscription"), data["params"].get("result")
+                    if sub in self._subs:
+                        self._subs[sub].put_nowait(result)
+                    else:
+                        self._early.setdefault(sub, []).append(result)
+                    continue
                 fut = self._pending.pop(data.get("id"), None)
                 if fut and not fut.done():
                     fut.set_result(data)
@@ -77,6 +95,20 @@ class RpcClient:
             if not fut.done():
                 fut.set_exception(ConnectionError(f"websocket {reason}"))
         self._pending.clear()
+        for q in self._subs.values():      # subscriptions end with the connection
+            q.put_nowait(None)
+        self._subs.clear()
+
+    async def subscribe(self, method: str, params: list | None = None) -> asyncio.Queue:
+        """Start a subscription (e.g. chain_subscribeFinalizedHeads). Notifications arrive
+        on the returned queue; None means the connection, and with it the subscription,
+        has ended."""
+        sub = await self.call(method, params)
+        q: asyncio.Queue = asyncio.Queue()
+        for result in self._early.pop(sub, []):
+            q.put_nowait(result)
+        self._subs[sub] = q
+        return q
 
     async def _reconnect(self, seen: int):
         """Reconnect once per failure: callers that failed on the same connection
@@ -117,7 +149,8 @@ class RpcClient:
             try:
                 await self._reconnect(gen)
             except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
-                log.warning("reconnect to %s failed: %r", self.url, e)
+                log.warning("reconnect to %s failed: %s", redact_url(self.url),
+                            type(e).__name__)
 
     def stats(self) -> str:
         methods = ", ".join(f"{m}={n}" for m, n in sorted(self.by_method.items()))
