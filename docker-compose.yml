@@ -9,6 +9,14 @@ services:
       - LOG_LEVEL
     volumes:
       - data:/data
+    read_only: true  # the program writes only to the /data volume
+    healthcheck:
+      # healthy while dtaostats.json is younger than 5 runs: 5 x RUN_EVERY_BLOCKS x 12 s
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/data/dtaostats.json') > 60 * int(os.environ.get('RUN_EVERY_BLOCKS') or 10))"]
+      interval: 60s
+      timeout: 10s
+      start_period: 300s
+      retries: 3
     cpus: 2
     mem_limit: 1g
     restart: unless-stopped
