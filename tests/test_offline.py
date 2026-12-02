@@ -132,7 +132,13 @@ def test_yield_uses_the_validator_slot(ours, ref):
 
 def test_scenario_columns_without_formula_are_empty(ours):
     for row in ours.values():
-        assert row["F"] == row["underwater"] == row["gain140000"] == ""
+        assert row["F"] == row["gain"] == row["gain100"] == row["gain140000"] == ""
+
+
+def test_underwater_matches_old_script(ours, ref):
+    # underwater == (abought < adebt) on all 128 rows; the closest row is 0.25% from the line.
+    assert {sn: ours[sn]["underwater"] for sn in ref} == {sn: r["underwater"] for sn, r in ref.items()}
+    assert {r["underwater"] for r in ref.values()} == {"True", "False"}
 
 
 def test_gamma_buys_and_burns_on_targets(snap, result):

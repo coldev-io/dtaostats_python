@@ -45,13 +45,22 @@ python -m dtaostats --block 9632198 --save-snapshot snap.json   # a past block (
 
 ## Config
 
-| Variable     | Default                                     | Meaning                         |
-| ------------ | ------------------------------------------- | ------------------------------- |
-| `NODE_URL`   | `wss://entrypoint-finney.opentensor.ai:443` | subtensor websocket             |
-| `OUTPUT_DIR` | `./data` (`/data` in Docker)                | where the two files are written |
-| `INTERVAL`   | `12`                                        | seconds between block checks    |
-| `DATA_DIR`   | `./data`                                    | host folder compose mounts      |
-| `SIM_STEP`   | `20`                                        | blocks per simulation step      |
+| Variable       | Default                                     | Meaning                         |
+| -------------- | ------------------------------------------- | ------------------------------- |
+| `NODE_URL`     | `wss://entrypoint-finney.opentensor.ai:443` | subtensor websocket             |
+| `OUTPUT_DIR`   | `./data` (`/data` in Docker)                | where the two files are written |
+| `INTERVAL`     | `12`                                        | seconds between block checks    |
+| `DATA_DIR`     | `./data`                                    | host folder compose mounts      |
+| `SIM_STEP`     | `20`                                        | blocks per simulation step      |
+| `HORIZON_DAYS` | `1,7,28`                                    | price-drop horizons, in days    |
+| `ROOT_SELLING` | `chain`                                     | `chain` or `none`, see below    |
+
+- `HORIZON_DAYS` takes whole days from 1 to 365, ascending, no repeats. The run time
+  grows with the longest horizon (28 days: about 0.7 s of compute).
+- `ROOT_SELLING=chain` sells root's dividend α whenever the chain pays it;
+  `ROOT_SELLING=none` never sells it. See "Root selling".
+- A bad value makes the service exit at start with an error naming the variable;
+  under Docker (`restart: unless-stopped`) it then restarts until the value is fixed.
 
 - For past blocks, use an archive node such as `wss://archive.chain.opentensor.ai:443`.
 - Every 12 s (one block) it checks the finalised head, which costs one call. A full
@@ -61,7 +70,13 @@ python -m dtaostats --block 9632198 --save-snapshot snap.json   # a past block (
 
 ## Logging
 
-One line per run:
+One line at start with the settings:
+
+```
+2026-12-02 08:13:23,512 INFO settings horizon_days=1,7,28 root_selling=chain sim_step=20
+```
+
+Then one line per run:
 
 ```
 2026-12-02 08:13:24,913 INFO run block=9632925 subnets=128 read_s=0.45 compute_s=0.70 total_s=1.15 root_sells=true dereg=40 node=wss://entrypoint-finney.opentensor.ai:443
@@ -72,7 +87,8 @@ The fields are:
 - the block read;
 - the subnets written;
 - the time spent reading and computing;
-- whether the chain is paying root dividends (see "Root selling");
+- whether this run sold root's dividend α: true only with `ROOT_SELLING=chain` while
+  the chain pays root dividends (see "Root selling");
 - the subnet next in line for deregistration;
 - the node, as scheme, host and port only, so a key in a paid node URL never reaches
   the log (the full URL is also masked in error messages and tracebacks).
@@ -110,6 +126,23 @@ Measured at steady state:
 sorted by price. The 4-decimal columns keep 4 decimals and the rest keep full
 precision, as before.
 
+With other `HORIZON_DAYS`, the three price-drop columns are replaced, in the same
+place, by one column per horizon, in the order given:
+
+- 1, 7 and 28 days keep their old names: `price_drop_one_day%`,
+  `price_drop_one_week%` and `price_drop_four_weeks%`;
+- any other horizon is named by its days, such as `price_drop_14d%`.
+
+The Part 1 frontend reads the 1-week and 4-week drops by these old names, so it
+leaves those cells empty when 7 or 28 is not in `HORIZON_DAYS`.
+
+A name always says what the column holds, so a reader never takes a 14-day drop for
+a 1-week one, which keeping the old names by position would do. A reader of the
+default file sees no change, and one that looks columns up by name keeps working for
+any horizon list that includes 1, 7 and 28. `net_yield_per_4week%` and
+`est_yield_per_4week%` always use the 28-day drop, as their names say, and the
+simulation runs to 28 days for them even when 28 is not listed.
+
 `dtaostats.json` keeps `time`, `block`, and one `snNN` object per subnet. Each object
 has the old keys in the old order:
 
@@ -125,8 +158,9 @@ New keys. They are additive: a reader of the old format can ignore them. The
 | ------------------------ | ---------------------------------------------------------- |
 | `snNN.moving_price`      | `SubnetMovingPrice`, which drives emission and dereg order |
 | `snNN.dereg`             | `"now"` for the subnet the chain prunes next, else `""`    |
+| `settings`               | `horizon_days` and `root_selling` used for this file       |
 | `totals.emission`        | τ per block emitted to subnets (0.5 since the halving)     |
-| `totals.root_selling`    | τ value per block of root's dividend α, if sold            |
+| `totals.root_selling`    | τ value per block of root's dividend α sold (0 if not)     |
 | `totals.burned_as_alpha` | τ value per block of α burned or recycled, gamma included  |
 | `block_time`             | chain timestamp of `block`, in seconds                     |
 
@@ -189,14 +223,16 @@ steps of 20 blocks. Each step has:
 
 - an injection at the pool price, under the cap;
 - a chain buy with the excess τ;
-- root's dividend α sold into the pool;
+- root's dividend α sold into the pool (with `ROOT_SELLING=chain`, while the chain
+  pays it);
 - gamma: a subnet with `SubnetGammaEmission` shares sells that part of its α
   emission (0.35% on sn93, 3% to 10% on sn3, 76, 81, 91, 97 and 120). The τ buys α on the
   target (sn28, 51, 53, 117), which is burned. The chain does this once per epoch;
   here it is spread evenly over the blocks, at the starting prices;
 - for `est_yield_per_4week%` only, the miners' unburned α sold as well.
 
-It records the price at 1, 7 and 28 days. A whole run (decode, simulate, write) takes
+It records the price at each of `HORIZON_DAYS` (1, 7 and 28 by default), and at 28
+days for the 4-week yields. A whole run (decode, simulate, write) takes
 about 0.7 s in plain Python. A subnet whose miners keep nothing is simulated once, as
 both variants are then the same.
 
@@ -227,7 +263,7 @@ live site at the live file's own block. On 2 Dec 2026 (block 9,632,535):
 | `price_drop_*`, `est_yield_*`     | full price share, no gate                | chain shares, gate, cap and chain buy     |
 | `miner_burn`, `burnpct`           | owner hotkey's share of `Incentive`      | `MinerBurned`                             |
 | `root_prop`                       | worked out with the inflated `alpha_out` | `RootProp` from storage                   |
-| `F`, `underwater`, `gain*`        | an undocumented scenario                 | left empty                                |
+| `F`, `gain*`                      | an undocumented scenario                 | left empty                                |
 
 - **`alpha_out`.** The old script added 17,473 α to netuids 1 to 64, 4,950 to 65
   and 2,003 to 66, re-registered netuids included. The chain's migration
@@ -277,20 +313,27 @@ live site at the live file's own block. On 2 Dec 2026 (block 9,632,535):
 - **`root_prop`.** It differs from the old one by a median of 6e-5, and by up to
   0.014 on the re-registered netuids 7, 35 and 47.
 
-### Root selling: an open choice
+### Root selling
 
 Since v441, root's dividend α is not sold automatically. It waits in baskets until
-holders claim it.
+holders claim it. `ROOT_SELLING` chooses what the simulation assumes:
 
-- The price drops and `totals.root_selling` still assume it is sold as it accrues,
-  as the old script did. This is the worst case for the price, and it keeps the
-  columns' meaning.
-- The amount sold is now the chain's real root cut.
-- The amount is zero whenever the chain recycles root's share instead (when the sum
-  of EMA prices is 1 or less).
+- `chain` (default): root's dividend α is sold into the pool as it accrues, whenever
+  the chain pays it (`get_network_root_sell_flag`: the sum of EMA prices is above 1;
+  otherwise the chain recycles root's share and nothing is sold). The amount is the
+  chain's real root cut. This is what the old script did.
+- `none`: root's α is never sold. The drops then come only from emission, chain buys
+  and gamma, the reading of "without any alpha trading".
 
-To model no root selling, change `root_sells` in `metrics.compute`. Which one to use
-is the owners' call.
+Why `chain` stays the default: in v497 (`block_step.rs`: "redeemed on-demand by
+stakers via claim_root; no auto-swap") each claim sells the claimant's pro-rata slice
+of each basket holding to root τ, and nothing claims on anyone's behalf. So root's α
+is sold when it is claimed, at a time the chain does not fix (dust slices wait, and a
+holding in a pool too shallow to sell into is burned instead). Selling it as it accrues is therefore the bound the price can be sure of, and it
+keeps the columns' meaning and the frontend's tooltip ("simulated price drop due to
+root selling") true. With `none`, that tooltip no longer fits: the columns are then
+the drop from emission and gamma alone, `totals.root_selling` is 0, and the JSON's
+`settings.root_selling` says which was used.
 
 ## Tests
 
@@ -312,6 +355,7 @@ They check:
 - the CSV header, the row set and order, the number formats, and the JSON keys;
 - 19 columns against the old output to 1e-13 relative, and `tao_dereg_excess` to
   1e-5;
+- `underwater` against the old output on all 128 rows;
 - each deliberate change: the stale add-on, the burn counter, the validator slot,
   and the dereg candidate (sn40);
 - the one-block replay (below);
@@ -324,6 +368,10 @@ They check:
 - the service loop (`tests/test_loop.py`): after a dropped connection it reconnects,
   and it skips a block it has already written; network errors log one line, other
   errors their traceback, and the node URL is logged without its key;
+- the settings (`tests/test_settings.py`): `HORIZON_DAYS` and `ROOT_SELLING` parsing
+  and rejects, the column names for other horizons, a run at 1, 14 and 90 days
+  (the 1-day drop and 4-week yields unchanged), `none` against `chain`, and the run
+  line's `root_sells`;
 - the kept netuid list (`tests/test_chain.py`, a fake node): not listed again while
   unchanged, listed again for a new subnet, a dissolve plus register at the same
   count, and a runtime upgrade.
@@ -359,17 +407,35 @@ them with what the chain recorded.
 
 ## Not done
 
-- **`F`, `underwater`, `gain`, and `gain100` to `gain140000`.** They describe a
-  3,000 τ scenario whose formula could not be recovered from the old output, so they
-  are left empty rather than filled with guesses.
-  - The scenario's inputs that have a closed form are still written: `TH`, `TH0f`,
-    `phi`, `stakef`, `adebt`, `X1`, `X2`, `abought` and `w2`.
-  - What is known, from all 128 rows at block 9,632,198:
-    - `gain` always equals `gain3000`. So `gainN` is the scenario's τ gain with
-      N τ in place of `TH`.
-    - `gainN` = −N whenever N is 5% of `tao_in` or less.
-    - `F` = 1 + `phi` whenever `stakef` is 0.
-    - `underwater` is not simply `F` < 1: 8 rows disagree.
+- **`F`, `gain`, and `gain100` to `gain140000`.** They describe a 3,000 τ scenario
+  whose formula could not be recovered from the old output, so they are left empty
+  rather than filled with guesses.
+  - The scenario's inputs that have a closed form are written: `TH`, `TH0f`, `phi`,
+    `stakef`, `adebt`, `X1`, `X2`, `abought` and `w2`. So is `underwater`, which is
+    `abought` < `adebt` (the α bought would not cover the α debt). That matches all
+    128 rows at block 9,632,198; the closest row is 0.25% from the line.
+  - What is known, from all 128 rows at block 9,632,198 (all exact, to the last bit
+    where stated):
+    - `gain` = `tao_in` × (1 − `F`), to the last bit, and `gain` = `gain3000`. So
+      every `gainN` is `tao_in` × (1 − F) for the same scenario with N τ in place of
+      `TH`, and the 8 gain columns all reduce to F.
+    - F depends only on x = N/`tao_in`: the 896 points (7 sizes × 128 rows) lie on
+      one smooth curve (median 9e-10 from a curve through their neighbours).
+    - For x ≤ 0.05 (`stakef` = 0), F = 1 + x, so `gainN` = −N.
+    - Above that, with s = x − 0.05: F falls from 1.05 with slope about −0.2305,
+      crosses 1 at x ≈ 0.358, crosses (1 − `phi`)² = 0.9025 near s = 19, bottoms out
+      at about 0.9017 near s = 75, then climbs back slowly towards 0.9025 (0.90237 at
+      s = 1,337). There (F − 0.9025)·s grows like −0.043·ln s, so F is not a rational
+      function of s.
+    - With X1 = q/(q+s) and X2 = (1+s)/(q+s), q = (1 − `phi`)², the scenario's pool
+      reads as: τ at q·T, a stake of s·T, then a buy of (1 − q)·T that takes
+      `abought`, ending with T·(1+s) τ in the pool.
+  - Tried and rejected (none within 4 decimals on all rows): rational functions of s
+    up to degree 3 over 3 (worst error 5e-5); every sum of up to three of 22 terms in
+    s, X1, X2, their logs and square roots (2e-5); powers of X1, X2, q+s and 1+s
+    with fitted exponents (2e-4). The log-like tail hints at a weighted-pool power
+    or a stepped process inside the old script, which the output alone does not pin
+    down.
   - The frontend shows none of these columns.
 - **The footer's "increase of locked τ".** Its formula was not confirmed, so
   `totals` leaves it out.

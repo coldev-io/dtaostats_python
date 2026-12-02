@@ -5,6 +5,8 @@ Config by environment:
   OUTPUT_DIR  where dtaostats.json and dtaostats.csv are written (default: ./data)
   INTERVAL    seconds between checks for a new block (default: 12, one block)
   SIM_STEP    blocks per simulation step (default: 20, as the old script)
+  HORIZON_DAYS  price-drop horizons in days, comma separated (default: 1,7,28)
+  ROOT_SELLING  chain (sell root's dividend α when the chain pays it) or none (default: chain)
 """
 
 from __future__ import annotations
@@ -22,17 +24,39 @@ from async_substrate_interface.errors import SubstrateRequestException
 from websockets.exceptions import WebSocketException
 
 from .chain import ChainReader, save_snapshot
-from .emission import root_sells
-from .metrics import compute
+from .metrics import ROOT_SELLING_MODES, compute
 from .model import decode
 from .output import to_csv, to_json, write_files
 
 log = logging.getLogger("dtaostats")
+MAX_HORIZON_DAYS = 365  # a run's simulation time grows with the longest horizon (28 days: about 0.7 s)
+
+
+def parse_horizon_days(text: str) -> tuple[int, ...]:
+    """"1,7,28" -> (1, 7, 28). Whole days from 1 to 365, ascending, no repeats."""
+    try:
+        days = tuple(int(part) for part in text.split(","))
+    except ValueError:
+        raise ValueError(f"HORIZON_DAYS must be whole days separated by commas, not {text!r}") from None
+    if not all(1 <= d <= MAX_HORIZON_DAYS for d in days):
+        raise ValueError(f"HORIZON_DAYS must each be from 1 to {MAX_HORIZON_DAYS}, not {text!r}")
+    if list(days) != sorted(set(days)):
+        raise ValueError(f"HORIZON_DAYS must be ascending with no repeats, not {text!r}")
+    return days
+
+
+def parse_root_selling(text: str) -> str:
+    if text not in ROOT_SELLING_MODES:
+        raise ValueError(f"ROOT_SELLING must be one of {', '.join(ROOT_SELLING_MODES)}, not {text!r}")
+    return text
+
 
 NODE_URL = os.environ.get("NODE_URL", "wss://entrypoint-finney.opentensor.ai:443")
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "data"))
 INTERVAL = float(os.environ.get("INTERVAL", "12"))
 SIM_STEP = int(os.environ.get("SIM_STEP", "20"))
+HORIZON_DAYS = parse_horizon_days(os.environ.get("HORIZON_DAYS", "1,7,28"))
+ROOT_SELLING = parse_root_selling(os.environ.get("ROOT_SELLING", "chain"))
 RUN_TIMEOUT = 60  # seconds before a hung connection or read is abandoned and retried
 CLOSE_TIMEOUT = 10  # seconds to wait for a broken connection to close
 TIMEOUTS = (asyncio.TimeoutError, TimeoutError)  # distinct classes on Python 3.10
@@ -68,17 +92,18 @@ async def run_once(reader: ChainReader, block: int | None, save: Path | None, bl
     if save:
         save_snapshot(raw, save)
     snap = decode(raw)
-    rows, totals = compute(snap, SIM_STEP)
+    rows, totals = compute(snap, SIM_STEP, HORIZON_DAYS, ROOT_SELLING)
+    settings = {"horizon_days": list(HORIZON_DAYS), "root_selling": ROOT_SELLING}
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     write_files(OUTPUT_DIR, {
-        "dtaostats.csv": to_csv(rows),
-        "dtaostats.json": to_json(snap.block, time.time(), rows, totals, block_time=snap.time),
+        "dtaostats.csv": to_csv(rows, HORIZON_DAYS),
+        "dtaostats.json": to_json(snap.block, time.time(), rows, totals, block_time=snap.time, settings=settings),
     })
     t2 = time.monotonic()
     dereg = next((r.values["sn"] for r in rows if r.dereg), "-")
     log.info(
         "run block=%d subnets=%d read_s=%.2f compute_s=%.2f total_s=%.2f root_sells=%s dereg=%s node=%s",
-        snap.block, len(rows), t1 - t0, t2 - t1, t2 - t0, str(root_sells(snap)).lower(), dereg, safe_url(reader.url),
+        snap.block, len(rows), t1 - t0, t2 - t1, t2 - t0, str(totals.root_sells).lower(), dereg, safe_url(reader.url),
     )
     return snap.block
 
@@ -128,6 +153,10 @@ def main() -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
+    log.info(
+        "settings horizon_days=%s root_selling=%s sim_step=%d",
+        ",".join(map(str, HORIZON_DAYS)), ROOT_SELLING, SIM_STEP,
+    )
     if args.once or args.block is not None or args.save_snapshot:
         try:
             asyncio.run(once(args.block, args.save_snapshot))

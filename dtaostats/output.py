@@ -7,7 +7,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from .metrics import Row, Totals
+from .metrics import Row, Totals, drop_column
+from .simulate import DEFAULT_HORIZON_DAYS
 
 CSV_COLUMNS = [
     "sn", "registered_at", "price", "low_price", "low_price/price%", "eq_price", "tao_in", "alpha_in",
@@ -19,6 +20,7 @@ CSV_COLUMNS = [
     "underwater", "F", "gain", "gain100", "gain300", "gain1000", "gain3000", "gain10000", "gain30000",
     "gain140000",
 ]
+DROP_COLUMNS = ["price_drop_one_day%", "price_drop_one_week%", "price_drop_four_weeks%"]
 
 # Columns the old script prints with exactly four decimals; the rest use Python's repr.
 FOUR_DP = {
@@ -32,25 +34,34 @@ FOUR_DP = {
 MINER_SHARE = 0.41
 
 
+def csv_columns(horizon_days: tuple[int, ...] = DEFAULT_HORIZON_DAYS) -> list[str]:
+    """CSV_COLUMNS with one price-drop column per horizon where the default three stand."""
+    at = CSV_COLUMNS.index(DROP_COLUMNS[0])
+    rest = [c for c in CSV_COLUMNS if c not in DROP_COLUMNS]
+    return rest[:at] + [drop_column(d) for d in horizon_days] + rest[at:]
+
+
 def _cell(column: str, value) -> str:
     if value is None:
         return ""  # column kept, value not produced (see README, "Not done")
-    if column in FOUR_DP:
+    if column in FOUR_DP or column.startswith("price_drop_"):
         return f"{value:.4f}"
     if isinstance(value, float) and value == 0:
         return "0"
     return str(value)
 
 
-def to_csv(rows: list[Row]) -> str:
-    lines = [",".join(CSV_COLUMNS)]
+def to_csv(rows: list[Row], horizon_days: tuple[int, ...] = DEFAULT_HORIZON_DAYS) -> str:
+    columns = csv_columns(horizon_days)
+    lines = [",".join(columns)]
     for r in rows:
-        lines.append(",".join(_cell(c, r.values.get(c)) for c in CSV_COLUMNS))
+        lines.append(",".join(_cell(c, r.values.get(c)) for c in columns))
     return "\n".join(lines) + "\n"
 
 
-def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time: float | None = None) -> str:
-    """`time` is when the file is written, as before; `block_time` and `totals` are new."""
+def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time: float | None = None,
+            settings: dict | None = None) -> str:
+    """`time` is when the file is written, as before; `block_time`, `settings` and `totals` are new."""
     doc = {"time": time, "block": block}
     for r in rows:
         v = r.values
@@ -76,6 +87,8 @@ def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time
         }
     if block_time is not None:
         doc["block_time"] = block_time
+    if settings is not None:
+        doc["settings"] = settings
     doc["totals"] = {
         "emission": totals.emission,
         "root_selling": totals.root_selling,

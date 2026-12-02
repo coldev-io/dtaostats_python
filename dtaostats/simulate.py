@@ -1,4 +1,4 @@
-"""Price-drop simulation: where each pool's price goes over the next 1, 7 and 28 days.
+"""Price-drop simulation: where each pool's price goes over the next few days (1, 7 and 28 by default).
 
 Each subnet keeps the τ emission share it has now (the EMA price moves slowly). Every step of
 `step` blocks the pool:
@@ -29,14 +29,14 @@ from .emission import (
 from .model import Snapshot, Subnet
 
 BLOCKS_PER_DAY = 7200
-HORIZON_DAYS = (1, 7, 28)
+DEFAULT_HORIZON_DAYS = (1, 7, 28)
 
 
 @dataclass
 class Drops:
-    """Price drop in percent after 1, 7 and 28 days."""
-    root: tuple[float, float, float]           # root selling only
-    root_and_miners: tuple[float, float, float]  # root and miners selling
+    """Price drop in percent after each horizon, in the order the days were given."""
+    root: tuple[float, ...]             # root selling (if it sells) and the other flows
+    root_and_miners: tuple[float, ...]  # as above, with the miners selling too
 
 
 def _halving_guard(alpha_out: float) -> float:
@@ -45,13 +45,14 @@ def _halving_guard(alpha_out: float) -> float:
 
 
 def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
-         step: int, gamma_buy_tao: float = 0.0) -> Drops:
+         step: int, gamma_buy_tao: float = 0.0, days: tuple[int, ...] = DEFAULT_HORIZON_DAYS) -> Drops:
     """Drops for both variants. They share the per-subnet set-up but not the loop: after the first
     step their prices, and so their issuance and α emission, differ. Each step keeps the exact
     arithmetic order of the first version, so the results are the same to the last bit."""
     tao0, alpha0 = s.tao, s.alpha_in
     if not alpha0 or not tao0:
-        return Drops((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        zeros = (0.0,) * len(days)
+        return Drops(zeros, zeros)
     start = tao0 / alpha0
     weighted_root = snap.root_tao * snap.tao_weight
     price_factor = s.pool_price / start  # Balancer weight ratio, about 1
@@ -69,7 +70,7 @@ def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
         alpha_out = emission_for_issuance(issuance)
         recheck = _halving_guard(alpha_out)
         drops = []
-        block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in HORIZON_DAYS]
+        block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in days]
         next_check = checkpoints[0]
         while True:
             if issuance >= recheck:
@@ -125,11 +126,13 @@ def gamma_tao(snap: Snapshot) -> dict[int, float]:
     return out
 
 
-def price_drops(snap: Snapshot, netuids: list[int], root_sells: bool, step: int = 20) -> dict[int, Drops]:
+def price_drops(snap: Snapshot, netuids: list[int], root_sells: bool, step: int = 20,
+                days: tuple[int, ...] = DEFAULT_HORIZON_DAYS) -> dict[int, Drops]:
+    """`days` must be ascending and distinct."""
     emissions = subnet_emissions(snap)
     gamma_buys = gamma_tao(snap)
     result = {}
     for n in netuids:
         s, e, g = snap.subnets[n], emissions.get(n, 0.0), gamma_buys.get(n, 0.0)
-        result[n] = _run(snap, s, e, root_sells, step, g)
+        result[n] = _run(snap, s, e, root_sells, step, g, days)
     return result

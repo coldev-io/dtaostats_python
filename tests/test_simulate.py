@@ -14,7 +14,7 @@ from dtaostats.emission import (
 )
 from dtaostats.metrics import listed
 from dtaostats.model import decode
-from dtaostats.simulate import BLOCKS_PER_DAY, HORIZON_DAYS, _run, gamma_tao
+from dtaostats.simulate import BLOCKS_PER_DAY, DEFAULT_HORIZON_DAYS, _run, gamma_tao
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -31,7 +31,7 @@ def plain_run(snap, s, tao_emission, root_sells, miners_sell, step, gamma_buy_ta
     validator_slot, miner_slot = s.weights[3], s.weights[4]
     miner_keep = miner_slot * (1 - min(s.miner_burned, 1.0))
     out = []
-    block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in HORIZON_DAYS]
+    block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in DEFAULT_HORIZON_DAYS]
     while checkpoints:
         alpha_out = emission_for_issuance(issuance)
         rp = weighted_root / (weighted_root + issuance)
