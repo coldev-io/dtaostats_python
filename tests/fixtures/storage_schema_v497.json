@@ -400,6 +400,11 @@
    ],
    "modifier": "Default"
   },
+  "SubtensorModule.TotalNetworks": {
+   "default": "0x0000",
+   "hashers": [],
+   "modifier": "Default"
+  },
   "SubtensorModule.TotalAlphaStaked": {
    "default": "0x0000000000000000",
    "hashers": [

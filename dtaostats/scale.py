@@ -184,6 +184,13 @@ def safe_float(r: Reader) -> float:
     return mantissa * 10.0 ** _sint(8)(r)
 
 
+def last_runtime_upgrade(r: Reader) -> int:
+    """frame_system LastRuntimeUpgradeInfo { spec_version: Compact<u32>, spec_name } -> spec."""
+    spec = r.compact()
+    r.take(r.compact())
+    return spec
+
+
 def decode(decoder, data: bytes):
     r = Reader(data)
     out = decoder(r)

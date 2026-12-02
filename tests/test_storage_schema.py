@@ -20,7 +20,9 @@ class StorageSchemaTest(unittest.TestCase):
             st.KEYS, st.OWNER, st.AUTO_STAKE_DESTINATION]}
 
     def test_every_item_is_in_the_metadata(self):
-        missing = set(self.items) - set(self.meta) - {"Timestamp.Now"}
+        # Timestamp.Now and System.LastRuntimeUpgrade are standard FRAME items outside
+        # the subtensor pallets this fixture was taken from
+        missing = set(self.items) - set(self.meta) - {"Timestamp.Now", "System.LastRuntimeUpgrade"}
         self.assertFalse(missing)
 
     def test_hashers(self):

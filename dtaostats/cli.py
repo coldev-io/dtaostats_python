@@ -13,7 +13,7 @@ from . import __version__, metrics, model, output
 from .rpc import RpcClient, RpcError
 from .storage import (LiveSource, SnapshotSource, StateCache, fetch_state, load_snapshot,
                       save_snapshot)
-from .util import Timer
+from .util import Timer, redact_url
 
 log = logging.getLogger("dtaostats")
 
@@ -133,6 +133,7 @@ class Forecaster:
                 self.latest = self._job.result()
             except Exception:
                 log.exception("forecast failed; keeping the previous one")
+                self.close()          # a broken worker is replaced on the next run
             self._job = None
         netuids = tuple(int(n) for n in sn.netuid)
         if self.latest is None or self.latest.netuids != netuids:
@@ -142,8 +143,12 @@ class Forecaster:
         return self.latest
 
     def close(self):
+        if self._job is not None:    # consume its outcome: no "exception never retrieved"
+            self._job.add_done_callback(lambda f: f.cancelled() or f.exception())
+            self._job = None
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None
 
 
 async def generate(source, block: int, block_hash: str, spec: int, args,
@@ -157,11 +162,11 @@ async def generate(source, block: int, block_hash: str, spec: int, args,
         per_subnet, summary, chain_info = metrics.compute(
             sn, step=args.step, choices=args.choices, horizons=args.horizon_list, fc=fc)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
-            "spec_version": spec, "simulation_step_blocks": args.step,
+            "spec_version": st.spec_version, "simulation_step_blocks": args.step,
             "choices": dataclasses.asdict(args.choices), "json_extras": args.json_extras,
             **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2),
-               "forecast_block": chain_info["forecast_block"]}
+               "forecast_block": chain_info["forecast_block"], "spec": st.spec_version}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
             output.render_csv(per_subnet), timings)
 
@@ -174,7 +179,7 @@ def _warn_public(url: str):
     if not _warned_public and "opentensor.ai" in url:
         _warned_public = True
         log.warning("%s is a shared public endpoint: for --loop, point --url at your own node "
-                    "(README \"Node\")", url)
+                    "(README \"Node\")", redact_url(url))
 
 
 _last_spec = None
@@ -186,17 +191,21 @@ async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache |
     calls0, bytes0 = rpc.calls, rpc.bytes_in
     t0 = time.perf_counter()
     block, block_hash = await resolve_block(rpc, number)
-    spec = (await rpc.call("state_getRuntimeVersion", [block_hash]))["specVersion"]
-    if spec != _last_spec:      # first run, or a runtime upgrade
-        log.info("reading %s at block %d (spec %d)", rpc.url, block, spec)
-        if spec != TESTED_SPEC_VERSION:
-            log.warning("runtime spec %d differs from the tested %d: check storage/logic "
-                        "changes", spec, TESTED_SPEC_VERSION)
-        _last_spec = spec
-    source = LiveSource(rpc, block_hash)
     if args.save_snapshot:
         cache = None        # a snapshot must hold everything, so read it all
+    spec = cache.spec if cache is not None else None
+    if spec is None:        # asked once; afterwards System.LastRuntimeUpgrade tells a change
+        spec = (await rpc.call("state_getRuntimeVersion", [block_hash]))["specVersion"]
+        if cache is not None:
+            cache.spec = spec
+    source = LiveSource(rpc, block_hash)
     js, cs, timings = await generate(source, block, block_hash, spec, args, cache, forecaster)
+    if timings["spec"] != _last_spec:      # first run, or a runtime upgrade
+        log.info("reading %s at block %d (spec %d)", redact_url(rpc.url), block, timings["spec"])
+        if timings["spec"] != TESTED_SPEC_VERSION:
+            log.warning("runtime spec %d differs from the tested %d: check storage/logic "
+                        "changes", timings["spec"], TESTED_SPEC_VERSION)
+        _last_spec = timings["spec"]
     write_outputs(args, block, js, cs)
     if args.save_snapshot:
         save_snapshot(args.save_snapshot, {"block": block, "hash": block_hash, "spec": spec},
@@ -231,7 +240,7 @@ async def one_shot(args):
         if args.block is None or not _state_pruned(e) or args.url == args.archive_url:
             raise
         log.warning("%s has no state for block %d (%s); retrying on %s",
-                    args.url, args.block, e, args.archive_url)
+                    redact_url(args.url), args.block, e, redact_url(args.archive_url))
         async with RpcClient(args.archive_url) as rpc:
             await run_live(rpc, args, args.block)
 
@@ -249,16 +258,17 @@ async def daemon(args):
     while not stop.is_set():
         try:
             async with RpcClient(args.url) as rpc:
+                # the node pushes each finalized header: no polling calls
+                heads = await rpc.subscribe("chain_subscribeFinalizedHeads")
+                head = None
                 while not stop.is_set():
-                    head, _ = await resolve_block(rpc, None)
-                    target = next_block(last, head, args.every)
+                    target = next_block(last, head, args.every) if head is not None else None
                     if target is not None:
                         last = await run_live(rpc, args, target, cache, forecaster)
                         continue
-                    try:     # poll the finalized head; blocks come every 12 s
-                        await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
-                    except asyncio.TimeoutError:
-                        pass
+                    header = await _next_header(heads, stop)
+                    if header is not None:
+                        head = max(head or 0, int(header["number"], 16))
         except PermissionError:      # output directory lost its permissions
             await wait_for_out_dir(args.out_dir, stop)
             continue
@@ -275,8 +285,30 @@ async def daemon(args):
     log.info("stopped")
 
 
-POLL_SECONDS = 3.0
+HEAD_TIMEOUT = 120.0  # s without a finalized header: reconnect
 MAX_LAG = 50          # blocks; further behind than this, skip ahead to the head
+
+
+async def _next_header(heads: asyncio.Queue, stop: asyncio.Event):
+    """The next finalized header, or None once stop is set. Raises ConnectionError when
+    the subscription ended or stayed silent for HEAD_TIMEOUT."""
+    if not heads.empty():
+        header = heads.get_nowait()
+    else:
+        get, halt = asyncio.ensure_future(heads.get()), asyncio.ensure_future(stop.wait())
+        done, _ = await asyncio.wait({get, halt}, timeout=HEAD_TIMEOUT,
+                                     return_when=asyncio.FIRST_COMPLETED)
+        for t in (get, halt):
+            if t not in done:
+                t.cancel()
+        if halt in done:
+            return None
+        if get not in done:
+            raise ConnectionError(f"no finalized header for {HEAD_TIMEOUT:.0f}s")
+        header = get.result()
+    if header is None:
+        raise ConnectionError("finalized-head subscription ended")
+    return header
 
 
 def next_block(last: int | None, head: int, every: int) -> int | None:

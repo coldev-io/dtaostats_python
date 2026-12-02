@@ -50,6 +50,18 @@ class CacheTest(unittest.TestCase):
                      "basket_queue", "basket_holdings", "miner_own", "earners"):
             self.assertEqual(getattr(warm, name), getattr(cold, name), name)
 
+    def test_subnet_set_or_runtime_change_drops_the_cache(self):
+        cache = st.StateCache()
+        cold, _ = self.fetch(cache)
+        real = cache.signature
+        cache.signature = (real[0] - 1, real[1])        # as if a subnet had been added
+        with self.assertLogs("dtaostats.storage", "INFO") as logs:
+            again, src = self.fetch(cache, block_offset=1)
+        self.assertIn("reading everything again", logs.output[0])
+        self.assertEqual(cache.signature, real)
+        self.assertEqual(again.subnets, cold.subnets)
+        self.assertGreater(src.listed, 1000)             # listed afresh
+
     def test_cache_expires(self):
         cache = st.StateCache(ttl=10)
         self.fetch(cache)
