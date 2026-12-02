@@ -33,7 +33,7 @@ def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8192 mismatches=0", "PASS"]
+    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8202 mismatches=0", "PASS"]
 
 
 def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):

@@ -1,8 +1,10 @@
-"""R-NET (cm C0042 + C0043): no code falls back to a live node, and no test can reach one.
+"""No code falls back to a node, and no test can reach one.
 
-The live node is named in one place, the NODE_URL line of docker-compose.yml; the package names no server;
-every Client the tests build has a fake transport or the loopback server; and the session guard in conftest.py
-stops any other connection on its first attempt. The suite also runs in a container with --network none.
+The code has no default node: the one deploy default is the NODE_URL line of docker-compose.yml, the subtensor node
+on the same machine. The public endpoints are named in one place, the pacing floor's list in dtaostats/rpc.py, and
+never as a URL. Every Client the tests build has a fake transport or the loopback server, and the session guard in
+conftest.py stops any other connection on its first attempt. The suite also runs in a container with
+--network none.
 """
 
 import ast
@@ -19,12 +21,16 @@ from .test_rpc import Loopback
 
 REPO = Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
-HOST = ".".join(("entrypoint-finney", "opentensor", "ai"))  # joined from parts: this file is no second place
+# joined from parts: this file is no second place that names them
+HOST = ".".join(("entrypoint-finney", "opentensor", "ai"))
+ARCHIVE = ".".join(("archive", "chain", "opentensor", "ai"))
 ADDRESS = f"https://{HOST}:443"
+LOCAL_NODE = "http://127.0.0.1:9944"  # the subtensor node's RPC port on the same machine
 GUARD_TEST = "test_a_client_with_the_real_post_stops_at_the_guard_on_its_first_post"
 
 
-COMPOSE_LINE = '      NODE_URL: "${NODE_URL-' + ADDRESS + '}"'
+COMPOSE_LINE = '      NODE_URL: "${NODE_URL-' + LOCAL_NODE + '}"'
+PUBLIC_LINE = f'PUBLIC_ENDPOINTS = ("{HOST}", "{ARCHIVE}")'
 # Never committed, so never scanned: skipped by these names only. Any other directory, a new committed
 # dot-directory (.github/, ...) included, is scanned.
 SKIP = frozenset({".git", ".deps", ".pytest_cache", ".tmp", "__pycache__"})
@@ -37,20 +43,23 @@ def files(top):
         yield from (Path(root) / name for name in sorted(names))
 
 
-def places(top):
-    """The files under top that name the live node's host."""
-    return [path.relative_to(top).as_posix() for path in files(top) if HOST.encode() in path.read_bytes()]
+def places(top, host=HOST):
+    """The files under top that name this host."""
+    return [path.relative_to(top).as_posix() for path in files(top) if host.encode() in path.read_bytes()]
 
 
-def test_the_live_node_is_named_once_on_the_compose_node_url_line_and_nowhere_else():
-    lines = (REPO / "docker-compose.yml").read_text().splitlines()
-    assert [line for line in lines if HOST in line] == [COMPOSE_LINE]
-    assert places(REPO) == ["docker-compose.yml"]
+def test_the_public_hosts_are_named_once_in_the_pacing_floor_and_the_default_node_is_local():
+    for host in (HOST, ARCHIVE):
+        assert places(REPO, host) == ["dtaostats/rpc.py"], host
+    rpc_lines = (REPO / "dtaostats" / "rpc.py").read_text().splitlines()
+    assert [line for line in rpc_lines if HOST in line or ARCHIVE in line] == [PUBLIC_LINE]
+    compose = (REPO / "docker-compose.yml").read_text().splitlines()
+    assert [line for line in compose if "NODE_URL-" in line] == [COMPOSE_LINE]
 
 
 def test_the_scan_reads_new_dot_directories_and_skips_only_the_uncommitted_ones(tmp_path):
-    """A committed .github/ (or any other dot-directory) naming the live node is a second place and is found."""
-    (tmp_path / "docker-compose.yml").write_text(COMPOSE_LINE + "\n")
+    """A committed .github/ (or any other dot-directory) naming a public host is a second place and is found."""
+    (tmp_path / "docker-compose.yml").write_text(f"url: {ADDRESS}\n")
     for folder in (".github/workflows", *SKIP):
         (tmp_path / folder).mkdir(parents=True)
         (tmp_path / folder / "x.yml").write_text(f"url: {ADDRESS}\n")
@@ -98,7 +107,7 @@ def test_every_client_in_the_tests_has_a_fake_post_or_the_loopback_server():
         for owner in {owner for owner, call in calls if ast.unparse(call.func) == "main.main"}:
             assert any(ast.unparse(call).startswith("monkeypatch.setattr(main, 'Client', ")
                        for name, call in calls if name == owner), f"{path.name}: {owner}"
-    assert sorted(kinds) == ["fake post"] * 8 + ["guard test", "loopback"]
+    assert sorted(kinds) == ["fake post"] * 12 + ["guard test", "loopback"]
     server = Loopback(200)
     try:
         assert urlsplit(server.url).hostname == "127.0.0.1"

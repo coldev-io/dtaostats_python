@@ -6,12 +6,16 @@ import logging
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 from . import __version__
 
 USER_AGENT = f"dtaostats-python/{__version__}"
 TIMEOUT = 60
-REQUEST_SPACING = 2.0  # seconds per JSON-RPC request before the next POST: at most 0.5 requests/s
+# The pacing floor: the known public endpoints, by their exact URL host (any port, any case). Every other
+# host (loopback, private, a compose service name, any other name) is paced by the REQUEST_SPACING setting as given.
+PUBLIC_ENDPOINTS = ("entrypoint-finney.opentensor.ai", "archive.chain.opentensor.ai")
+PUBLIC_SPACING = 2.0  # seconds per request at least on a public endpoint: at most 0.5 requests/s
 RETRY_DELAYS = (4, 8)  # capped exponential backoff: at most three attempts per POST
 
 log = logging.getLogger(__name__)
@@ -23,6 +27,18 @@ class RpcError(RuntimeError):
 
 class RateLimited(RpcError):
     """HTTP 403 or 429: the run stops and nothing is re-sent."""
+
+
+def public(url):
+    """True when the URL's host is one of PUBLIC_ENDPOINTS: the parsed host, lower case, one trailing dot cut (the
+    same name in DNS); never a substring."""
+    return (urlsplit(url).hostname or "").removesuffix(".") in PUBLIC_ENDPOINTS
+
+
+def effective_spacing(url, setting):
+    """The seconds per request a client to this URL keeps: the setting, raised to PUBLIC_SPACING on a public
+    endpoint (a floor, so a larger setting stands)."""
+    return max(setting, PUBLIC_SPACING) if public(url) else setting
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,11 +65,13 @@ def http_post(url, body):
 class Client:
     """Sends JSON-RPC batches; counts POSTs, requests, bytes and HTTP time (retries included).
 
-    Keep one Client for the whole process: its pacing window then carries from one run to the next.
+    Keep one Client for the whole process: its pacing window then carries from one run to the next. `spacing` is
+    the REQUEST_SPACING setting; the client keeps effective_spacing(url, spacing).
     """
 
-    def __init__(self, url, post=http_post, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, url, spacing=0.0, post=http_post, clock=time.monotonic, sleep=time.sleep):
         self.url = url
+        self.spacing = effective_spacing(url, spacing)
         self.post = post
         self.clock = clock
         self.sleep = sleep
@@ -71,22 +89,28 @@ class Client:
             "http_seconds": self.http_seconds,
         }
 
-    def call(self, method, *params):
-        return self.batch([(method, list(params))])[0]
+    def ready_in(self):
+        """The seconds until the pacing lets the next POST go (0 when it may go now)."""
+        return max(0.0, self._ready_at - self.clock())
 
-    def batch(self, calls):
-        """Send [(method, params), ...] in one POST; return the results in call order."""
+    def call(self, method, *params, retry=True):
+        return self.batch([(method, list(params))], retry)[0]
+
+    def batch(self, calls, retry=True):
+        """Send [(method, params), ...] in one POST; return the results in call order. retry=False: one attempt
+        (the loop's look at the head: the loop's backoff is its retry)."""
         body = json.dumps(
             [{"jsonrpc": "2.0", "id": i, "method": m, "params": p} for i, (m, p) in enumerate(calls)]
         ).encode()
-        return _results(calls, self._send(body, len(calls)))
+        return _results(calls, self._send(body, len(calls), retry))
 
-    def _send(self, body, count):
-        for delay in (*RETRY_DELAYS, None):
+    def _send(self, body, count, retry):
+        delays = (*RETRY_DELAYS, None) if retry else (None,)
+        for delay in delays:
             wait = self._ready_at - self.clock()
             if wait > 0:
                 self.sleep(wait)
-            self._ready_at = self.clock() + count * REQUEST_SPACING
+            self._ready_at = self.clock() + count * self.spacing
             self.posts += 1
             self.requests += count
             self.bytes_up += len(body)
@@ -94,6 +118,8 @@ class Client:
             try:
                 status, raw = self.post(self.url, body)
             except (OSError, http.client.HTTPException) as error:
+                if isinstance(error, urllib.error.URLError) and isinstance(error.reason, Exception):
+                    error = error.reason  # urlopen wraps the socket's error: name that one
                 problem = f"{type(error).__name__}: {error}"
             else:
                 self.bytes_down += len(raw)
@@ -109,7 +135,8 @@ class Client:
             finally:
                 self.http_seconds += self.clock() - started
             if delay is None:
-                raise RpcError(f"{problem}; gave up after {len(RETRY_DELAYS) + 1} attempts")
+                attempts = len(delays)
+                raise RpcError(f"{problem}; gave up after {attempts} attempt{'s' if attempts > 1 else ''}")
             self._ready_at = max(self._ready_at, self.clock() + delay)
             log.warning("POST failed (%s); retry in %.0f s", problem, self._ready_at - self.clock())
 

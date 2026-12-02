@@ -2,10 +2,12 @@ import http.server
 import json
 import logging
 import threading
+import urllib.error
 
 import pytest
 
 from dtaostats import __version__
+from dtaostats import rpc
 from dtaostats.rpc import Client, RateLimited, RpcError, http_post
 
 
@@ -30,7 +32,7 @@ def ok(*results):
 
 
 def make_client(script, clock):
-    return Client("http://node.invalid", post=script, clock=clock, sleep=clock.sleep)
+    return Client("http://node.invalid", spacing=2.0, post=script, clock=clock, sleep=clock.sleep)
 
 
 def test_a_batch_is_one_post_and_keeps_call_order(clock):
@@ -107,7 +109,7 @@ def test_http_seconds_count_only_the_time_inside_the_post(clock):
         clock.now += 0.25
         return ok("0xhead")[0], json.dumps(ok("0xhead")[1]).encode()
 
-    client = Client("http://node.invalid", post=post, clock=clock, sleep=clock.sleep)
+    client = Client("http://node.invalid", spacing=2.0, post=post, clock=clock, sleep=clock.sleep)
     client.call("chain_getFinalizedHead")
     client.call("chain_getFinalizedHead")
     assert clock.sleeps == [1.75]
@@ -174,3 +176,64 @@ def test_a_redirect_is_refused_and_not_followed(loopback, clock, status):
     with pytest.raises(RpcError, match=f"HTTP {status} .*redirects are not followed"):
         client.call("chain_getFinalizedHead")
     assert (len(server.seen), len(target.seen), client.posts) == (1, 0, 1)
+
+
+def test_one_attempt_when_retry_is_off(clock, caplog):
+    """The loop's poll of the head: one attempt, no sleep and no WARN line; its backoff is the retry."""
+    client = make_client(Script((503, b"")), clock)
+    with pytest.raises(RpcError, match="HTTP 503; gave up after 1 attempt$"):
+        client.call("chain_getFinalizedHead", retry=False)
+    assert (client.posts, clock.sleeps, caplog.records) == (1, [], [])
+
+
+def test_a_socket_error_inside_urlopen_s_wrapper_is_named_by_itself(clock):
+    """urlopen wraps a refused connection in URLError; the ERROR line names the socket's error."""
+    client = make_client(Script(urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))), clock)
+    with pytest.raises(RpcError, match=r"^ConnectionRefusedError: \[Errno 111\] Connection refused; gave up after 1 "):
+        client.call("chain_getFinalizedHead", retry=False)
+
+
+# Joined from parts: no test names a node (tests/test_network.py).
+FINNEY = ".".join(("entrypoint-finney", "opentensor", "ai"))
+ARCHIVE = ".".join(("archive", "chain", "opentensor", "ai"))
+
+
+def test_the_public_endpoints_are_these_two_hosts_with_a_2_s_floor():
+    assert rpc.PUBLIC_ENDPOINTS == (FINNEY, ARCHIVE)
+    assert rpc.PUBLIC_SPACING == 2.0
+
+
+@pytest.mark.parametrize("url", [
+    f"https://{FINNEY}", f"https://{FINNEY}:443", f"wss://{FINNEY}:443", f"HTTPS://{FINNEY.upper()}:443",
+    f"http://{ARCHIVE}", f"https://{ARCHIVE}:443", f"https://{ARCHIVE.upper()}", f"https://{FINNEY}.:443/rpc?x=1",
+])
+def test_a_named_public_host_gets_the_2_s_floor_at_any_port_and_case(url):
+    assert rpc.public(url) is True
+    assert rpc.effective_spacing(url, 0.0) == 2.0
+    assert rpc.effective_spacing(url, 3.0) == 3.0  # a floor: a larger setting stands
+
+
+@pytest.mark.parametrize("url", [
+    f"https://{FINNEY}.example.org:443", f"https://x.{FINNEY}", f"https://{FINNEY}x", "https://opentensor.ai",
+    "https://chain.opentensor.ai", f"https://{ARCHIVE[1:]}", f"http://127.0.0.1:9944/{FINNEY}",
+    f"http://{FINNEY}@127.0.0.1:9944", f"http://127.0.0.1:9944?{ARCHIVE}",
+    "http://127.0.0.1:9944", "http://[::1]:9944", "http://localhost:9944", "http://10.0.0.5:9944",
+    "http://192.168.1.20:9944", "http://subtensor:9944", "http://host.docker.internal:9944",
+    "http://node-standin:8765",
+])
+def test_any_other_host_uses_the_setting_as_given(url):
+    assert rpc.public(url) is False
+    assert rpc.effective_spacing(url, 0.0) == 0.0
+    assert rpc.effective_spacing(url, 0.25) == 0.25
+
+
+def test_the_client_keeps_the_effective_spacing(clock):
+    public = Client(f"https://{FINNEY}:443", spacing=0.0, post=Script(ok(1), ok(2)), clock=clock, sleep=clock.sleep)
+    local = Client("http://127.0.0.1:9944", spacing=0.0, post=Script(ok(1), ok(2)), clock=clock, sleep=clock.sleep)
+    assert (public.spacing, local.spacing) == (2.0, 0.0)
+    public.call("a")
+    public.call("b")
+    assert clock.sleeps == [2.0]  # the floor holds between two POSTs
+    local.call("a")
+    local.call("b")
+    assert clock.sleeps == [2.0]  # no wait at 0

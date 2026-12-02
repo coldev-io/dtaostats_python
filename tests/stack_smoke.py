@@ -1,10 +1,10 @@
 """The stack smoke's check (docker-compose.yml, profile smoke). Standard library only.
 
 It runs on the smoke network (no way out) after backend-smoke wrote its two files from node-standin's golden-2
-answers, and asks web-smoke (P1's image, those files at /srv/data) for /healthz, /dtaostats.json and
+answers, and asks web-smoke (the frontend's image, those files at /srv/data) for /healthz, /dtaostats.json and
 /dtaostats.csv. It passes when:
 - /healthz answers 200;
-- both files answer 200 from the mounted folder (X-Data-Source: folder), not from P1's bundled sample;
+- both files answer 200 from the mounted folder (X-Data-Source: folder), not from the frontend's bundled sample;
 - the CSV is byte-equal to the golden pin;
 - the JSON is byte-equal to the golden pin once the three values a real run takes from its clocks (`time`,
   `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's (fakes.GOLDEN_CLOCK). The file must

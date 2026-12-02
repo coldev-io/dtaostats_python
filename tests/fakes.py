@@ -1,9 +1,11 @@
 """Test doubles: a clock that only moves on sleep, and a node built from the answers recorded at one block; and
 the golden-2 pins, shared by the golden test (test_main.py) and the stack smoke's check (stack_smoke.py).
-Standard library only: the stack smoke imports this module without pytest."""
+Standard library only (and the package's settings module): the stack smoke imports this module without pytest."""
 
 import json
 from pathlib import Path
+
+from dtaostats.config import Config
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GOLDEN = FIXTURES / "golden-9631888"
@@ -12,12 +14,19 @@ PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
 SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
 
 # The golden-2 run's files: main.run on FakeNode with FakeClock and the write time below.
-GOLDEN_JSON_SHA256 = "c9288f12201fb3cf023938524404eb1b1dc080477f91c87abc7c524142d8441b"
+GOLDEN_JSON_SHA256 = "b4f701420c370acd251dc154f25ae5a00be1c39fc34c415a84d02b63fd20cc99"
 GOLDEN_CSV_SHA256 = "3479f7b97452719189aa2d278f35bbd717193243d2885233fe2ec48f85d6874a"
 WRITE_TIME = 1_796_186_923.25
 # The three JSON values that come from the run's clocks, as the golden run has them: FakeClock moves only in the
-# pacing waits (2 s after POST 1, 14 s after POST 2) and spends no time inside a POST.
+# pacing waits (2 s after POST 1, 14 s after POST 2, at GOLDEN_SPACING) and spends no time inside a POST.
 GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 14.0}
+GOLDEN_SPACING = 2.0  # the golden run's REQUEST_SPACING (0.5 requests/s); the setting's default is 0.0
+# The settings the golden run records in meta.settings: the stack smoke's backend (docker-compose.yml, NODE_URL and
+# REQUEST_SPACING set, every other setting its default), so the pinned JSON is the file the smoke serves. The golden
+# test writes to a temp folder; the out_dir recorded is the smoke's.
+GOLDEN_SETTINGS = Config(node_url="http://node-standin:8765", request_spacing=GOLDEN_SPACING, poll_seconds=1.0,
+                         retention_blocks=7200, horizons=(7200, 50400, 201600), out_dir="/data", log_level="INFO",
+                         catch_up_blocks=100)
 
 
 class FakeClock:
@@ -53,6 +62,7 @@ class FakeNode:
         self.calls = {}
         self.storage = {}
         block = folder.name.rsplit("-", 1)[1]
+        self.block = int(block)
         for request, result in _recorded(block, folder) + _recorded("selfcheck", folder):
             if request["method"] == "state_queryStorageAt":
                 self.storage.update(result[0]["changes"])
@@ -76,6 +86,8 @@ class FakeNode:
     def answer(self, method, params):
         if method == "chain_getFinalizedHead":
             return {"result": self.head}
+        if method == "chain_getBlockHash":  # an archive node: the recorded block's hash, null for any other number
+            return {"result": self.head if params == [self.block] else None}
         if method == "state_queryStorageAt":
             keys, block_hash = params
             self.unknown_keys.update(key for key in keys if key not in self.storage)

@@ -1,5 +1,6 @@
 """Run tests. The golden replay runs --once offline against the node recorded at block 9631888
-(fakes.FakeNode, answered by key), with the per-subnet self-checks on the recorded netuid 72."""
+(fakes.FakeNode, answered by key), with the per-subnet self-checks on the recorded netuid 72 and the stack smoke's
+settings (fakes.GOLDEN_SETTINGS), so the pinned JSON is the one the smoke serves."""
 
 import csv
 import hashlib
@@ -11,26 +12,26 @@ import pytest
 
 from dtaostats import main
 from dtaostats.rpc import Client
-from .fakes import (BLOCK, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSON_SHA256, SELFCHECK_NETUID, WRITE_TIME,
-                    FakeClock, FakeNode)
+from .check_schema import main as check_schema
+from .fakes import (BLOCK, FIXTURES, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSON_SHA256, GOLDEN_SETTINGS, GOLDEN_SPACING,
+                    SELFCHECK_NETUID, WRITE_TIME, FakeClock, FakeNode)
 
 URL = "http://node.invalid"
-
-
-class Stop(BaseException):
-    """Ends a loop test: the loop catches Exception only."""
+SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
+# The JSON pinned before meta.settings and meta.choices were added: the golden JSON without those two keys.
+GOLDEN_JSON_WITHOUT_SETTINGS_SHA256 = "c9288f12201fb3cf023938524404eb1b1dc080477f91c87abc7c524142d8441b"
 
 
 def golden_run(out_dir):
     node, clock = FakeNode(), FakeClock()
-    client = Client(URL, post=node, clock=clock, sleep=clock.sleep)
-    main.run(client, main.State(), str(out_dir), SELFCHECK_NETUID, now=lambda: WRITE_TIME)
+    client = Client(URL, spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
+    main.run(client, main.State(), str(out_dir), SELFCHECK_NETUID, now=lambda: WRITE_TIME, settings=GOLDEN_SETTINGS)
     files = {name: (out_dir / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
     return files, node
 
 
 def test_golden_replay(tmp_path, caplog):
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.DEBUG)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     files, node = golden_run(tmp_path / "a")
@@ -55,20 +56,75 @@ def test_golden_replay(tmp_path, caplog):
     assert len([key for key in doc if key.startswith("sn")]) == 128
     assert (doc["time"], doc["dereg_next"], doc["block_emission"]) == (WRITE_TIME, 40, 0.5)
     assert {"time": doc["time"], **{key: meta[key] for key in ("http_seconds", "wall_seconds")}} == GOLDEN_CLOCK
-    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert len(lines) == 2 * 7  # per run: 6 stage lines and the summary, at most 10 (r3 section 8)
+    ours = [r for r in caplog.records if r.name == "dtaostats"]
+    info = [r.getMessage() for r in ours if r.levelno == logging.INFO]
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no undefined ratio at golden 2
-    # the client's clock moves only in the pacing waits, all inside the read stage (POSTs 2 and 3)
-    assert lines[7:13] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
-                           "stage=selfcheck s=0.000", "stage=terms s=0.000", "stage=write s=0.000"]
-    assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
-    out = tmp_path / "b" / "dtaostats.json"
-    assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={out}")
+    # one INFO line a run; the stage lines are DEBUG. The client's clock moves only in the pacing waits, all inside
+    # the read stage (POSTs 2 and 3).
+    assert [r.getMessage() for r in ours if r.levelno == logging.DEBUG][6:] == [
+        "stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000", "stage=selfcheck s=0.000",
+        "stage=terms s=0.000", "stage=write s=0.000"]
+    mb = meta["bytes_down"] / 1e6
+    assert info == [f"block={BLOCK} calls=3/14 mb_down={mb:.3f} read_s=16.0 compute_s=0.0 total_s=16.0 "
+                    "forecast_age=none rows=128 selfcheck=ok undefined=0"] * 2
+
+
+def test_meta_settings_and_choices_are_the_only_change_to_the_earlier_golden_json(tmp_path):
+    """meta.settings (every run setting, the node as scheme://host:port) and meta.choices ({} until the modelling
+    choices are wired) close meta; without them the JSON is the earlier pin byte for byte."""
+    files, _ = golden_run(tmp_path)
+    doc = json.loads(files["dtaostats.json"])
+    assert list(doc["meta"])[-2:] == ["settings", "choices"]
+    assert doc["meta"]["settings"] == {
+        "node": "http://node-standin:8765", "request_spacing": 2.0, "retention_blocks": 7200,
+        "horizons": [7200, 50400, 201600], "poll_seconds": 1.0, "out_dir": "/data", "log_level": "INFO",
+        "catch_up_blocks": 100}
+    assert doc["meta"]["choices"] == {}
+    del doc["meta"]["settings"], doc["meta"]["choices"]
+    assert hashlib.sha256(json.dumps(doc).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
+
+
+@pytest.mark.parametrize("change, mismatch", [
+    (None, None),
+    (("node", "http://user:secret@127.0.0.1:9944"), "meta.settings.node: value 'http://user:secret@127.0.0.1:9944' "
+                                                    "does not match ^https?://[^/@?#\\s]+$"),
+    (("node", "http://127.0.0.1:9944/key"), "meta.settings.node: value 'http://127.0.0.1:9944/key' does not match "
+                                            "^https?://[^/@?#\\s]+$"),
+    (("retention_blocks", "7200"), "meta.settings.retention_blocks: type string, schema wants integer"),
+    (("subscribe", True), "meta.settings.subscribe: key not declared in the schema"),
+])
+def test_the_schema_takes_the_settings_and_refuses_a_node_with_more_than_scheme_host_port(tmp_path, capsys, change,
+                                                                                         mismatch):
+    files, _ = golden_run(tmp_path)
+    doc = json.loads(files["dtaostats.json"])
+    if change:
+        doc["meta"]["settings"][change[0]] = change[1]
+    (tmp_path / "checked.json").write_text(json.dumps(doc))
+    code = check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "checked.json")])
+    found = [line[9:] for line in capsys.readouterr().out.splitlines() if line.startswith("MISMATCH ")]
+    assert (code, found) == ((0, []) if mismatch is None else (1, [mismatch]))
+
+
+def test_the_run_line_counts_the_rows_with_an_undefined_ratio(client, node, tmp_path, caplog, monkeypatch):
+    """The INFO line's undefined= is the number of rows the run's undefined-ratio WARN line names."""
+    caplog.set_level(logging.INFO)
+    real = main.writer.rows
+
+    def rows(snapshot, terms=None):
+        found = real(snapshot, terms)
+        for _, _, _, site, _ in found[:3]:
+            site["undefined"]["price"] = "alpha_in = 0"
+        return found
+
+    monkeypatch.setattr(main.writer, "rows", rows)
+    main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID)
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("block=")]
+    assert line.endswith(" selfcheck=ok undefined=3")
 
 
 def test_the_trading_price_is_the_chains_spot_bits_over_2_64(tmp_path):
-    """gpt-1 fn 1/14 SHOULD 2: in both golden-2 files, on all 128 rows, the legacy trading_price (JSON key and CSV
-    column) is the float of observed.trading_price_bits / 2^64, the chain's U64F64 spot (chain.amm.spot)."""
+    """In both golden-2 files, on all 128 rows, the legacy trading_price (JSON key and CSV column) is the float of
+    observed.trading_price_bits / 2^64, the chain's U64F64 spot (chain.amm.spot)."""
     files, _ = golden_run(tmp_path)
     doc = json.loads(files["dtaostats.json"])
     rows = [doc[key] for key in doc if key.startswith("sn")]
@@ -78,13 +134,15 @@ def test_the_trading_price_is_the_chains_spot_bits_over_2_64(tmp_path):
                for row in table) == len(table) == 128
 
 
-def test_a_stage_line_carries_the_seconds_of_its_own_stage(caplog):
-    caplog.set_level(logging.INFO)
+def test_a_stage_line_is_debug_and_carries_the_seconds_of_its_own_stage(caplog):
+    caplog.set_level(logging.DEBUG)
     ticks = iter([5.0, 6.5, 6.75])
     stages = main.Stages(lambda: next(ticks))
     stages.done("head")
     stages.done("read")
-    assert [r.getMessage() for r in caplog.records] == ["stage=head s=1.500", "stage=read s=0.250"]
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("DEBUG", "stage=head s=1.500"), ("DEBUG", "stage=read s=0.250")]
+    assert stages.seconds == {"head": 1.5, "read": 0.25}
 
 
 def test_a_self_check_mismatch_warns_and_marks_the_run(client, node, tmp_path, caplog):
@@ -100,15 +158,6 @@ def test_a_self_check_mismatch_warns_and_marks_the_run(client, node, tmp_path, c
         "netuid": SELFCHECK_NETUID, "ok": False, "mismatches": 1}
 
 
-def test_a_run_is_skipped_when_the_head_has_not_moved(node, client, tmp_path, caplog):
-    caplog.set_level(logging.INFO)
-    main.run(client, main.State(block_hash=node.head), str(tmp_path))
-    assert client.posts == 1
-    assert list(tmp_path.iterdir()) == []
-    assert [(r.levelname, r.getMessage().split()[0]) for r in caplog.records] == [
-        ("INFO", "stage=head"), ("WARNING", "skipped")]
-
-
 def test_a_spec_change_is_logged_and_the_run_goes_on(client, tmp_path, caplog):
     state = main.State(spec_version=496)
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
@@ -122,52 +171,20 @@ def test_the_pacing_window_carries_from_one_run_to_the_next(node, client, clock,
     state = main.State()
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
     assert clock.sleeps == [2.0, 14.0]  # POST 3 (6 requests) leaves a 12 s window
-    node.head = "0x" + "11" * 32
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
     assert clock.sleeps == [2.0, 14.0, 12.0, 2.0, 18.0]
     assert client.counters()["calls"] == 6
 
 
-def test_the_loop_keeps_every_post_inside_the_pacing(tmp_path):
-    node, clock = FakeNode(), FakeClock()
-    starts = []
-
-    def post(url, body):
-        batch = json.loads(body)
-        if len(starts) == 12:
-            raise Stop
-        if batch[0]["method"] == "chain_getFinalizedHead":
-            node.head = f"0x{len(starts):064x}"  # a new head every run, so no run is skipped
-        starts.append((clock(), len(batch)))
-        return node(url, body)
-
-    with pytest.raises(Stop):
-        main.loop(Client(URL, post=post, clock=clock, sleep=clock.sleep), str(tmp_path), 10, SELFCHECK_NETUID)
-    assert [n for _, n in starts] == [1, 7, 6] + [1, 9, 3] * 3
-    for (start, requests), (next_start, _) in zip(starts, starts[1:]):
-        assert next_start - start >= 2.0 * requests
-    assert [start for start, n in starts if n == 1] == [0.0, 120.0, 240.0, 360.0]
-
-
-def no_client(url):
+def no_client(url, spacing=None):
     raise AssertionError("no client may be made")
-
-
-@pytest.mark.parametrize("every", ["1", "2", "9", "0", "-10", "ten", "10.5", ""])
-def test_run_every_blocks_below_ten_fails_before_any_read(monkeypatch, capsys, every):
-    monkeypatch.setattr(main, "Client", no_client)
-    monkeypatch.setenv("NODE_URL", URL)
-    monkeypatch.setenv("RUN_EVERY_BLOCKS", every)
-    with pytest.raises(SystemExit) as stop:
-        main.main([])
-    assert stop.value.code == 2
-    assert "RUN_EVERY_BLOCKS must be a whole number of at least 10" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("value", [None, "", "  ", "ws://x", "http://", "node.invalid:443", " http://node.invalid",
                                    "http://node.invalid "])
 def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value):
-    """R-NET: the code has no default node. Unset, empty, blank, another scheme, or white space around a URL:
+    """The code has no default node, so no test or run reaches one by accident. Unset, empty, blank, another
+    scheme, or white space around a URL:
     exit 2, no Client made, and the value is not echoed (a node URL may carry a key)."""
     monkeypatch.setattr(main, "Client", no_client)
     monkeypatch.delenv("RUN_EVERY_BLOCKS", raising=False)
@@ -193,14 +210,120 @@ def test_once_exit_code(tmp_path, monkeypatch, status, code):
     def post(url, body):
         return node(url, body) if status == 200 else (status, b"")
 
-    def client(url):
-        made.append(url)
-        return Client(url, post=post, clock=clock, sleep=clock.sleep)
+    def client(url, spacing):
+        made.append((url, spacing))
+        return Client(url, spacing=spacing, post=post, clock=clock, sleep=clock.sleep)
 
     monkeypatch.setattr(main, "Client", client)
     monkeypatch.setenv("NODE_URL", URL)
     monkeypatch.setenv("OUT_DIR", str(tmp_path))
-    monkeypatch.setenv("RUN_EVERY_BLOCKS", "10")
+    monkeypatch.setenv("REQUEST_SPACING", "0.25")
     assert main.main(["--once", "--selfcheck-netuid", str(SELFCHECK_NETUID)]) == code
-    assert made == [URL]  # the given URL is the one used
+    assert made == [(URL, 0.25)]  # the given URL and spacing are the ones used
     assert (tmp_path / "dtaostats.json").exists() == (code == 0)
+    assert (tmp_path / "blocks" / f"dtaostats-{BLOCK}.json").exists() == (code == 0)  # --once is a run too
+
+
+def main_on_the_golden_node(monkeypatch, tmp_path, argv, url=URL, **env):
+    """main.main(argv) on the golden-2 node with the golden pacing and write time; (exit code, node, log lines)."""
+    node, clock = FakeNode(), FakeClock()
+
+    def client(url, spacing):
+        return Client(url, spacing=spacing, post=node, clock=clock, sleep=clock.sleep)
+
+    monkeypatch.setattr(main, "Client", client)
+    monkeypatch.setattr(main.time, "time", lambda: WRITE_TIME)
+    monkeypatch.setenv("NODE_URL", url)
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    for name, value in {"REQUEST_SPACING": str(GOLDEN_SPACING), **env}.items():
+        monkeypatch.setenv(name, value)
+    return main.main(argv), node
+
+
+def test_block_n_runs_once_at_that_block_with_the_bytes_of_once(tmp_path, monkeypatch):
+    """--block N reads the hash of block N (chain_getBlockHash) instead of the finalized head; at the golden block
+    its files are --once's: the CSV byte for byte, the JSON but for meta.bytes_up (that first request names the
+    block), and the block file is its own JSON. --once's JSON, without meta.settings and meta.choices, is the
+    earlier golden pin."""
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--once", "--selfcheck-netuid", "72"])
+    assert code == 0
+    once = {name: (tmp_path / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
+    code, node = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"])
+    assert code == 0
+    assert node.batches[0] == [{"jsonrpc": "2.0", "id": 0, "method": "chain_getBlockHash", "params": [BLOCK]}]
+    past = {name: (tmp_path / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
+    assert hashlib.sha256(once["dtaostats.csv"]).hexdigest() == GOLDEN_CSV_SHA256
+    assert past["dtaostats.csv"] == once["dtaostats.csv"]
+    doc, golden = json.loads(past["dtaostats.json"]), json.loads(once["dtaostats.json"])
+    head = len(json.dumps([{"jsonrpc": "2.0", "id": 0, "method": "chain_getFinalizedHead", "params": []}]))
+    by_number = len(json.dumps(node.batches[0]))
+    assert doc["meta"]["bytes_up"] - golden["meta"]["bytes_up"] == by_number - head == 3
+    doc["meta"]["bytes_up"] = golden["meta"]["bytes_up"]
+    assert json.dumps(doc).encode() == once["dtaostats.json"]
+    assert (tmp_path / f"blocks/dtaostats-{BLOCK}.json").read_bytes() == past["dtaostats.json"]
+    del golden["meta"]["settings"], golden["meta"]["choices"]
+    assert hashlib.sha256(json.dumps(golden).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
+
+
+def test_block_n_writes_no_block_file_at_retention_0_and_prunes_nothing(tmp_path, monkeypatch):
+    (tmp_path / "blocks").mkdir()
+    (tmp_path / "blocks" / "dtaostats-5.json").write_text("an old block file")
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"],
+                                      RETENTION_BLOCKS="0")
+    assert code == 0
+    assert sorted(path.name for path in (tmp_path / "blocks").iterdir()) == ["dtaostats-5.json"]
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"],
+                                      RETENTION_BLOCKS="3")
+    assert sorted(path.name for path in (tmp_path / "blocks").iterdir()) == ["dtaostats-5.json",
+                                                                             f"dtaostats-{BLOCK}.json"]
+
+
+def test_a_block_the_node_does_not_have_exits_1_and_writes_nothing(tmp_path, monkeypatch, caplog):
+    code, node = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK - 1)])
+    assert (code, len(node.batches), list(tmp_path.iterdir())) == (1, 1, [])
+    assert f"the node has no block {BLOCK - 1} (an archive node keeps every block)" in caplog.text
+
+
+@pytest.mark.parametrize("argv", [["--block", "-1"], ["--block", "x"], ["--block", "1.5"],
+                                  ["--once", "--block", "5"]])
+def test_a_bad_block_argument_fails_before_any_client(monkeypatch, capsys, argv):
+    monkeypatch.setattr(main, "Client", no_client)
+    monkeypatch.setenv("NODE_URL", URL)
+    with pytest.raises(SystemExit) as stop:
+        main.main(argv)
+    assert stop.value.code == 2
+
+
+
+
+FINNEY = ".".join(("entrypoint-finney", "opentensor", "ai"))  # joined from parts: tests name no node
+
+
+@pytest.mark.parametrize("url, shown, spacing", [
+    (URL, "http://node.invalid", "REQUEST_SPACING=2.0 "),
+    (f"https://{FINNEY}:443", f"https://{FINNEY}:443",
+     "REQUEST_SPACING=2.0 (a public endpoint: the floor 2.0, the setting 0.0) "),
+    ("http://user:secret@127.0.0.1:9944/key123?k=v#x", "http://127.0.0.1:9944", "REQUEST_SPACING=2.0 "),
+])
+def test_the_start_line_and_meta_name_every_setting_and_the_node_as_scheme_host_port(tmp_path, monkeypatch, caplog,
+                                                                                      url, shown, spacing):
+    caplog.set_level(logging.INFO)
+    setting = "0.0" if "443" in url else str(GOLDEN_SPACING)
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--once", "--selfcheck-netuid", "72"], url=url,
+                                      REQUEST_SPACING=setting)
+    assert code == 0
+    assert caplog.records[0].getMessage() == (
+        f"dtaostats 0.1.0 once: NODE_URL={shown} {spacing}POLL_SECONDS=1.0 RETENTION_BLOCKS=7200 "
+        f"CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
+    written = (tmp_path / "dtaostats.json").read_text()
+    assert json.loads(written)["meta"]["settings"]["node"] == shown
+    for secret in ("user:", "secret", "key123", "k=v"):
+        assert secret not in caplog.text and secret not in written
+
+
+def test_run_every_blocks_is_retired_with_one_warn_line(tmp_path, monkeypatch, caplog):
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--once", "--selfcheck-netuid", "72"],
+                                      RUN_EVERY_BLOCKS="10")
+    assert code == 0
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+        "RUN_EVERY_BLOCKS is retired and ignored: every finalized block is written"]

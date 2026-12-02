@@ -1,6 +1,6 @@
-"""docker-compose.yml, the one stack (cm C0037 item 3): the writer and P1's page on one shared volume, and an offline
-stack smoke. Read as text (standard library only, no docker): comments are dropped, a block is the lines under
-`name:` that are deeper than it. Then the smoke's own check (tests/stack_smoke.py) on crafted answers.
+"""docker-compose.yml, the one stack: the writer and the frontend's page on one shared volume, and an offline stack
+smoke. Read as text (standard library only, no docker): comments are dropped, a block is the lines under `name:`
+that are deeper than it. Then the smoke's own check (tests/stack_smoke.py) on crafted answers.
 """
 
 import inspect
@@ -12,15 +12,15 @@ from pathlib import Path
 import pytest
 
 from . import golden_node, stack_smoke, test_main
-from .fakes import GOLDEN_CLOCK, SELFCHECK_NETUID, WRITE_TIME
-from .test_network import ADDRESS, HOST
+from .fakes import GOLDEN_CLOCK, GOLDEN_JSON_SHA256, SELFCHECK_NETUID, WRITE_TIME
+from .test_network import HOST, LOCAL_NODE
 
 REPO = Path(__file__).resolve().parents[1]
 TEXT = (REPO / "docker-compose.yml").read_text()
 # full-line comments out, and inline " # ..." comments (the context's ".git#<sha>" has no space before "#")
 LINES = ["" if line.lstrip().startswith("#") else re.sub(r"\s+#\s.*$", "", line) for line in TEXT.splitlines()]
 SMOKE = ("node-standin", "backend-smoke", "web-smoke", "smoke")
-# the USER's fork (cm C0051): a build by git URL + sha needs a repo whose refs carry the sha
+# the frontend's repo at a full sha: a build by git URL + sha needs a repo whose refs carry the sha
 CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-https://github\.com/randy707-star/dtaostats_frontend\.git#[0-9a-f]{40}\}"')
 PYTHON = "    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b\n"
 SMOKE_CONTEXT = "mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>"
@@ -28,10 +28,12 @@ SMOKE_UP = ("P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile 
             "--exit-code-from smoke smoke")
 SMOKE_DOWN = "docker compose -p coldev-p2-smoke --profile smoke down -v"
 # Every key of the anchor and of each service, in order. Nothing else can sit beside them: no port, no
-# `privileged`, no override of P1's hardening, and nothing that reaches web and web-smoke through the anchor.
+# `privileged`, no override of the frontend's hardening, and nothing that reaches web and web-smoke through the
+# anchor.
 KEYS = {
     "x-web": ["build", "read_only", "tmpfs", "cap_drop", "security_opt", "healthcheck"],
-    "backend": ["build", "environment", "volumes", "read_only", "healthcheck", "cpus", "mem_limit", "restart"],
+    "backend": ["build", "network_mode", "environment", "volumes", "read_only", "healthcheck", "stop_grace_period",
+                "cpus", "mem_limit", "restart"],
     "web": ["<<", "volumes", "ports", "restart"],
     "node-standin": ["profiles", "image", "user", "read_only", "working_dir", "environment", "volumes", "command",
                      "healthcheck", "networks"],
@@ -51,11 +53,19 @@ HEALTHCHECK = ('  healthcheck:\n    test: ["CMD", "wget", "-q", "-O", "/dev/null
 VOLUMES = {"backend": ["data:/data"], "web": ["data:/srv/data:ro"], "node-standin": [".:/repo:ro"],
            "backend-smoke": ["smoke-data:/data"], "web-smoke": ["smoke-data:/srv/data:ro"], "smoke": [".:/repo:ro"]}
 ENVIRONMENT = {
-    # ADDRESS is joined from parts in test_network, so this file names no node
-    "backend": f'    environment:\n      NODE_URL: "${{NODE_URL-{ADDRESS}}}"\n      RUN_EVERY_BLOCKS:\n      LOG_LEVEL:\n',
+    # the loop's settings, each with its default; the node is the subtensor node on the same machine
+    "backend": ("    environment:\n"
+                f'      NODE_URL: "${{NODE_URL-{LOCAL_NODE}}}"\n'
+                '      REQUEST_SPACING: "${REQUEST_SPACING-0.0}"\n'
+                '      POLL_SECONDS: "${POLL_SECONDS-1.0}"\n'
+                '      RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"\n'
+                '      CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"\n'
+                '      HORIZONS: "${HORIZONS-7200,50400,201600}"\n'
+                "      LOG_LEVEL:\n"),
     "web": "",
     "node-standin": '    environment:\n      PYTHONDONTWRITEBYTECODE: "1"\n',
-    "backend-smoke": "    environment:\n      NODE_URL: http://node-standin:8765\n",
+    # the golden run's pacing, so the smoke's served wall_seconds bound holds; every other setting its default
+    "backend-smoke": '    environment:\n      NODE_URL: http://node-standin:8765\n      REQUEST_SPACING: "2.0"\n',
     "web-smoke": "",
     "smoke": '    environment:\n      PYTHONDONTWRITEBYTECODE: "1"\n',
 }
@@ -133,11 +143,12 @@ def test_a_plain_up_starts_the_writer_and_the_page_and_nothing_of_the_smoke():
     assert all('    profiles: ["smoke"]\n' in service(name) for name in SMOKE)
 
 
-def test_web_is_p1s_image_from_p1s_repo_at_a_full_sha_with_the_sibling_clone_override():
+def test_web_is_the_frontends_image_from_its_repo_at_a_full_sha_with_the_sibling_clone_override():
     assert [line for line in LINES if "P1_CONTEXT" in line] == [line for line in LINES if CONTEXT.fullmatch(line)]
     assert len([line for line in LINES if CONTEXT.fullmatch(line)]) == 1
-    assert "coldev-io" not in TEXT  # anywhere, comments included: upstream holds P1's sha only after a merge
-    assert "PROVISIONAL" in TEXT.split("    context:")[0].rsplit("x-web:", 1)[1]  # the freeze note, just above
+    assert "coldev-io" not in TEXT  # anywhere, comments included: upstream holds the frontend's sha only after a merge
+    above = TEXT.split("    context:")[0].rsplit("x-web:", 1)[1]  # the note just above the context line
+    assert "After the" in above and "owners' frontend repo" in above and "the override stays" in above
     assert block("build:", 2) == [line for line in LINES if CONTEXT.fullmatch(line)][0] + "\n"
 
 
@@ -157,7 +168,7 @@ def test_the_anchor_and_every_service_have_exactly_their_keys():
         assert keys(service(name), 4) == KEYS.get(name), name
 
 
-def test_web_and_web_smoke_have_p1s_runtime_hardening_and_nothing_overrides_it():
+def test_web_and_web_smoke_have_the_frontends_runtime_hardening_and_nothing_overrides_it():
     anchor = block("x-web: &web", 0)
     assert entry(anchor, "read_only", 2) == "  read_only: true\n"
     assert entry(anchor, "tmpfs", 2) == "  tmpfs:\n    - /tmp:size=64m\n"
@@ -178,7 +189,7 @@ def test_web_and_web_smoke_have_p1s_runtime_hardening_and_nothing_overrides_it()
 
 def test_the_smoke_network_has_no_way_out_and_every_smoke_service_is_on_it_alone():
     assert block("networks:", 0) == "  smoke:\n    internal: true\n"
-    # REVIEW-r6bc SHOULD 1: the named volumes exactly. `data` has no options and smoke-data lives in memory; neither
+    # The named volumes exactly. `data` has no options and smoke-data lives in memory; neither
     # can become a bind of a host path through driver_opts.
     assert block("volumes:", 0) == (
         "  data:\n  smoke-data:\n    driver_opts:\n      type: tmpfs\n      device: tmpfs\n      o: size=16m\n")
@@ -191,7 +202,7 @@ def test_the_smoke_network_has_no_way_out_and_every_smoke_service_is_on_it_alone
 
 
 def test_each_smoke_service_waits_for_smoke_services_only():
-    """REVIEW-r6 SHOULD 1: were smoke to wait for backend, the smoke command would start the live writer."""
+    """Were smoke to wait for backend, the smoke command would start the live writer."""
     assert {name: depends(service(name)) for name in SMOKE} == NEEDS
     assert depends(service("backend")) == depends(service("web")) == set()
     assert entry(service("backend-smoke"), "depends_on", 4) == (
@@ -205,7 +216,7 @@ def test_each_smoke_service_waits_for_smoke_services_only():
 
 
 def test_every_service_has_exactly_its_volumes_environment_and_command():
-    """REVIEW-r6a SHOULD 1: a docker socket in node-standin (it could start a container with a route out) or the
+    """A docker socket in node-standin (it could start a container with a route out) or the
     host's root in web-smoke fails here."""
     assert sorted(VOLUMES) == sorted(ENVIRONMENT) == sorted(COMMAND) == sorted(services())
     for name in services():
@@ -215,9 +226,40 @@ def test_every_service_has_exactly_its_volumes_environment_and_command():
         assert entry(lines, "command", 4) == COMMAND[name], name
 
 
+def test_the_backend_reads_the_local_node_on_host_networking_and_the_smoke_does_not():
+    """The writer's default node is the subtensor node's RPC on the same machine, so it runs on the host's network
+    and publishes no port; no smoke service is on host networking (they stay on the network smoke, no way out)."""
+    backend = service("backend")
+    assert entry(backend, "network_mode", 4) == "    network_mode: host\n"
+    assert entry(backend, "command", 4) == ""  # the image's entrypoint without --once: the loop
+    assert not re.search(r"^    (ports|expose|networks|extra_hosts):", backend, re.M)
+    assert [line for line in LINES if "network_mode" in line] == ["    network_mode: host"]
+    for name in SMOKE:
+        assert entry(service(name), "network_mode", 4) == "", name
+
+
+HEALTHCHECK_BOUND = 300  # seconds: the latest dtaostats.json may be this old while the writer counts as alive
+
+
+def test_the_backend_healthcheck_means_the_writer_is_alive_and_it_stops_after_the_block_in_progress():
+    assert entry(service("backend"), "healthcheck", 4) == (
+        "    healthcheck:\n"
+        '      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - '
+        f"os.path.getmtime('/data/dtaostats.json') > {HEALTHCHECK_BOUND})\"]\n"
+        "      interval: 60s\n      timeout: 10s\n      start_period: 300s\n      retries: 3\n")
+    assert entry(service("backend"), "stop_grace_period", 4) == "    stop_grace_period: 90s\n"
+
+
+def test_the_image_runs_as_a_normal_user_with_the_package_only():
+    dockerfile = (REPO / "Dockerfile").read_text().splitlines()
+    assert dockerfile[-2:] == ["USER dtaostats", 'ENTRYPOINT ["python", "-m", "dtaostats"]']
+    assert [line for line in dockerfile if line.startswith("COPY")] == ["COPY dtaostats/ dtaostats/"]
+
+
 def test_backend_smoke_reads_the_stand_in_never_the_live_node():
     lines = service("backend-smoke")
-    assert entry(lines, "environment", 4) == "    environment:\n      NODE_URL: http://node-standin:8765\n"
+    assert entry(lines, "environment", 4) == (
+        '    environment:\n      NODE_URL: http://node-standin:8765\n      REQUEST_SPACING: "2.0"\n')
     assert f'    command: ["--once", "--selfcheck-netuid", "{SELFCHECK_NETUID}"]\n' in lines
     assert "      - smoke-data:/data\n" in lines and "      - smoke-data:/srv/data:ro\n" in service("web-smoke")
     assert HOST not in "".join(service(name) for name in SMOKE)
@@ -306,7 +348,7 @@ def test_main_passes_a_real_runs_files_with_the_default_clock(golden, monkeypatc
 
 
 NOT_READ = "not read"  # golden_clock found no writer's JSON: the pin line fails too
-# REVIEW-r6 section 3: the 12 served clock values the round-6 check passed, then the 5 that ended in a traceback;
+# The 12 served clock values an earlier check passed, then the 5 that ended in a traceback there;
 # each with the clock line it must print (the smoke's clock fixed at NOW), so each trips its own bound.
 BAD_CLOCKS = [
     ("time", None, "time None is not a finite float"),
@@ -335,7 +377,8 @@ BAD_CLOCKS = [
 def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value, why):
     code, out = run_main(golden, monkeypatch, capsys, served(golden, **{key: value}))
     assert (code, out[-1]) == (1, "SMOKE FAIL")
-    pin = "FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) pin c9288f12201f"
+    pin = ("FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) "
+           f"pin {GOLDEN_JSON_SHA256[:12]}")
     assert [line for line in out if line.startswith("FAIL ")] == [pin] * (why == NOT_READ) + [
         f"FAIL the run's own clock: {why}"]
 

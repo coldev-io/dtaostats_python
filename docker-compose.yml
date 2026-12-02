@@ -1,12 +1,13 @@
-name: coldev-p2  # team rule: every compose project and container on the shared host starts with coldev-
+name: coldev-p2  # on the shared build host, every compose project and container name starts with coldev-
 
-# The page (Part 1): P1's image built from P1's repo, with P1's runtime hardening (its compose file). web and
-# web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no capability.
+# The page: the frontend's image, built from the frontend's repo, with the frontend's runtime hardening (its compose
+# file). web and web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no
+# capability.
 x-web: &web
   build:
-    # P1's repo (the USER's fork) at a full sha. PROVISIONAL: P1's HEAD today. cm sets the fork URL's frozen sha here
-    # at the freeze (P1 first, then P2), because a build by git URL + sha needs a repo whose refs carry that sha, and
-    # upstream holds it only after a merge. To build a sibling clone instead: P1_CONTEXT=../dtaostats_frontend.
+    # The frontend's repo at a full sha (a build by git URL + sha needs a repo whose refs carry that sha). After the
+    # merge this line points at the owners' frontend repo. To build a sibling clone instead, the override stays:
+    # P1_CONTEXT=../dtaostats_frontend.
     context: "${P1_CONTEXT-https://github.com/randy707-star/dtaostats_frontend.git#eabd178d1bd6d07ae04ec8c1f954e01ebb7aee72}"
   read_only: true
   tmpfs:
@@ -23,24 +24,33 @@ x-web: &web
     start_period: 5s
 
 services:
+  # The writer, in a loop: every finalized block in order (no command: the image's entrypoint without --once). Host
+  # networking, so the default node is the subtensor node's RPC port on this machine; it publishes no port.
   backend:
     build: .
+    network_mode: host
     environment:
-      # The one place that names the live node (R-NET): the code has no default. "-", not ":-": a NODE_URL set
-      # but empty stays empty, and the program refuses it (exit 2). The two below pass through only when set.
-      NODE_URL: "${NODE_URL-https://entrypoint-finney.opentensor.ai:443}"
-      RUN_EVERY_BLOCKS:
+      # The one deploy default of the node: the code has none, so nothing reaches a node by accident. "-", not ":-":
+      # a value set but empty stays empty, and the program refuses it (exit 2). A node next door: set NODE_URL.
+      # LOG_LEVEL passes through when set (default INFO).
+      NODE_URL: "${NODE_URL-http://127.0.0.1:9944}"
+      REQUEST_SPACING: "${REQUEST_SPACING-0.0}"
+      POLL_SECONDS: "${POLL_SECONDS-1.0}"
+      RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"
+      CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"
+      HORIZONS: "${HORIZONS-7200,50400,201600}"
       LOG_LEVEL:
     volumes:
       - data:/data
     read_only: true  # the program writes only to the /data volume
     healthcheck:
-      # healthy while dtaostats.json is younger than 5 runs: 5 x RUN_EVERY_BLOCKS x 12 s
-      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/data/dtaostats.json') > 60 * int(os.environ.get('RUN_EVERY_BLOCKS') or 10))"]
+      # the writer is alive: dtaostats.json younger than 300 s (25 blocks; one block at the public floor takes ~30 s)
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/data/dtaostats.json') > 300)"]
       interval: 60s
       timeout: 10s
       start_period: 300s
       retries: 3
+    stop_grace_period: 90s  # SIGTERM ends the loop after the block in progress: one block at the public floor is ~30 s
     cpus: 2
     mem_limit: 1g
     restart: unless-stopped
@@ -56,7 +66,7 @@ services:
     restart: unless-stopped
 
   # The stack smoke (README, Running with the other parts). Its build is offline only with P1_CONTEXT set to a local
-  # copy of P1 (a `git archive` folder of the sha on the context line) and both base images present:
+  # copy of the frontend (a `git archive` folder of the sha on the context line) and both base images present:
   #   mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
   #   P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build \
   #     --exit-code-from smoke smoke
@@ -91,6 +101,7 @@ services:
     read_only: true
     environment:
       NODE_URL: http://node-standin:8765
+      REQUEST_SPACING: "2.0"  # the golden run's pacing, so the smoke's wall_seconds bound holds
     command: ["--once", "--selfcheck-netuid", "72"]
     volumes:
       - smoke-data:/data

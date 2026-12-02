@@ -1,11 +1,11 @@
-"""Shared fixtures, and the network guard (R-NET): no test reaches a host other than this machine."""
+"""Shared fixtures, and the network guard: no test reaches a host other than this machine."""
 
 import socket
 
 import pytest
 
 from dtaostats.rpc import Client
-from .fakes import FakeClock, FakeNode
+from .fakes import GOLDEN_SPACING, FakeClock, FakeNode
 
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -18,7 +18,7 @@ class NetworkBlocked(Exception):
 def _refuse_unless_loopback(host, what):
     name = host.decode() if isinstance(host, bytes) else host
     if name not in LOOPBACK:
-        raise NetworkBlocked(f"{what} {host!r}: tests reach only 127.0.0.1, ::1 and localhost (R-NET)")
+        raise NetworkBlocked(f"{what} {host!r}: tests reach only 127.0.0.1, ::1 and localhost")
 
 
 def _host(address):
@@ -70,4 +70,4 @@ def clock():
 
 @pytest.fixture
 def client(node, clock):
-    return Client("http://node.invalid", post=node, clock=clock, sleep=clock.sleep)
+    return Client("http://node.invalid", spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)

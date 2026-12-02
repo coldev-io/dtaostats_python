@@ -302,6 +302,8 @@ def render_json(snapshot, found, run, now, bar):
         "rejected_lots": {},  # per scenario, the count of burned claim slices: no simulation, no scenario
         "alpha_held_source": ALPHA_HELD_SOURCE,
         "selfcheck": run["selfcheck"],
+        # the run's settings and the modelling choices, when the run hands them (every run of the program does)
+        **{key: run[key] for key in ("settings", "choices") if key in run},
     }
     return json.dumps(doc, allow_nan=False)
 
