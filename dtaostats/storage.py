@@ -4,7 +4,8 @@ All reads for one run are made at a single block hash. Per-subnet maps are
 read with keys we construct (``netuid`` is the only key part), so the whole
 per-subnet state comes back in a handful of ``state_queryStorageAt`` calls
 regardless of the number of subnets. The few maps keyed by account are
-enumerated with ``state_getKeysPaged`` (1000 keys per page).
+enumerated with ``state_getKeysPaged`` (1000 keys per page); a daemon caches
+those listings (StateCache) so that a block costs one bulk query.
 
 Types and defaults mirror subtensor v497 (``pallets/subtensor/src/lib.rs``,
 ``pallets/swap/src/pallet/mod.rs``, ``pallets/alpha-assets/src/lib.rs``) and

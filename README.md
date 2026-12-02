@@ -32,6 +32,8 @@ This builds a small image on `python:3.12-slim`. It rewrites
 `./out/dtaostats.{json,csv}` atomically on every finalized block. The
 UID/GID make the container run as you, so `./out` is writable even in a
 clone owned by root. If it is not, the backend says so once and waits.
+The container counts as unhealthy when `dtaostats.json` is more than
+2 minutes old.
 
 `host.docker.internal` is the docker host, so start the node with
 `--rpc-external`. Alternatively, use `network_mode: host` and
@@ -64,8 +66,10 @@ python3 -m dtaostats --save-snapshot s.json.gz; python3 -m dtaostats --from-snap
 ```
 
 `-h` lists all options. A typical per-block log line, measured over the
-public archive endpoint: `block 9632663 done in 2.14s: 21 RPC calls,
-2.75 MB (read 1.90s, compute 0.01s, forecast of block 9632662)`. The 28-day
+public archive endpoint: `block 9633916 done in 1.05s: 3 RPC calls,
+1.26 MB (read 0.87s, compute 0.01s, forecast of block 9633914)`. That is
+one bulk read per block (DESIGN.md "Node usage"); logs show the node URL as
+scheme://host:port only, and `meta.settings` lists the run's settings. The 28-day
 simulation takes ~7 s, so `--loop` runs it in a worker process, and each
 block carries the latest finished forecast (`meta.forecast_block`).
 
@@ -89,7 +93,7 @@ columns are missing), then every other key. Percentage columns keep their
 
 Same block (9630140), subnet 1. Columns not listed agree to ≤ 1e-6
 relative (price, tao_in, alpha_in, liq_price, tao_dereg_excess, the takeover
-block…; DESIGN.md "Accuracy against dtaostats.io").
+block…; [docs/dtaostats-io-comparison.md](docs/dtaostats-io-comparison.md)).
 
 | column | dtaostats.io | ours | why |
 | --- | --- | --- | --- |

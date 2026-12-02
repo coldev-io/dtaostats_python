@@ -26,26 +26,32 @@ Per-subnet maps are read by building each netuid's key, so their cost does
 not grow with the number of accounts. Account-keyed maps are enumerated only
 where needed. At most 4 requests are in flight.
 
-| read | cold (one-shot, first daemon block) | each later block (`--loop`) |
-| --- | --- | --- |
-| head, header, runtime version | 3 calls | 3 calls |
-| 14 globals and 45 per-subnet items (`state_queryStorageAt`, 1000 keys/call) | 7 calls | 7 calls, registration data cached |
-| basket queue, unconverted gamma (enumerated) | every run | every run |
-| last epoch's dividends, earners' stake (`TotalHotkeyAlpha`) | whole maps | only subnets whose `LastEpochBlock` moved |
-| takes, baskets (escrow `AlphaV2`), miners' `Keys` / `Owner` / `AutoStakeDestination` | every run | every hour |
-| **total, public archive endpoint** | **160 calls, 18.8 MB, ~10 s** | **21-25 calls, 2.8 MB, 2.0-2.7 s** |
+In `--loop`, each new header arrives through `chain_subscribeFinalizedHeads`
+(no polling). Each later block then makes three calls: `chain_getBlockHash`,
+the gamma map's key listing, and one `state_queryStorageAt` (up to 12,000
+keys) for the whole per-block state, which covers globals, per-subnet maps
+and the known basket-queue rows. When an epoch ran, there are three more:
+the new dividend rows are listed for those subnets, then one query fetches
+their values, the earners' stake, new takes and the new queue rows. A change
+in `TotalNetworks` or `System.LastRuntimeUpgrade`, both in the bulk read,
+drops the cache. Takes, baskets, the miners' stake destinations and the
+queue keys are read again hourly.
 
-The daemon keeps the cache (`storage.StateCache`). A cached read 10 blocks
-after a cold read matched a fresh cold read at that block (median
-difference 0). The daemon processes every finalized block in order
-(`--every 1`). The block metrics take 0.01 s. The ~7 s forecast runs in a
-worker process (`cli.Forecaster`), and each block uses the latest finished
-forecast, which is one block old in practice (`meta.forecast_block`). Each
-run logs the endpoint, block and spec, then its RPC count, bytes and
-timings. The storage layout is declared in `storage.py` and checked against
-the spec-497 metadata (`tests/test_storage_schema.py`), so no metadata is
-downloaded. `rpc.py` reconnects once per dropped connection, and its
-back-off sleeps run outside the in-flight semaphore (`tests/test_rpc.py`).
+| public archive endpoint | calls | data | time |
+| --- | --- | --- | --- |
+| cold read (one-shot, first daemon block) | 94-160 | 19 MB | ~9 s read |
+| each later block, before (head polled every 3 s) | 21 + ~8 | 2.75 MB | 2.0-2.7 s |
+| **each later block, now** | **3 (10 with epochs)** | **1.25-1.5 MB** | **1.0-1.5 s** |
+
+A cached read differs from a cold read at the same block only in the
+yields (≤ 2e-4 relative), because the earners' stake is re-read at each
+subnet's epoch. The block metrics take 0.01 s. The forecast takes ~7 s, so
+it runs in a worker process (`cli.Forecaster`) rather than inline. Each
+block uses the latest finished forecast, which is one block old in practice
+(`meta.forecast_block`). Logs show node URLs as scheme://host:port only.
+The storage layout is declared in `storage.py` and checked against the
+spec-497 metadata (`tests/test_storage_schema.py`). `rpc.py` reconnects once
+per dropped connection (`tests/test_rpc.py`).
 
 **Dependencies.**
 * websockets: JSON-RPC with pipelined requests.
@@ -218,26 +224,15 @@ yields include sole-member credits.
 
 ## Accuracy against dtaostats.io
 
-Same block, 9630140, both outputs computed from it (fixture
-`tests/fixtures/dtaostats_io_9630140.json`; `tests/test_golden.py` checks
-the rows). 128 subnets.
-
-| key | agreement | why it differs |
-| --- | --- | --- |
-| `price`, `trading_price`, `tao_in`, `alpha_in`, `alpha_protocol` | exact | |
-| `liq_price` | ≤ 4e-15 relative | |
-| `tao_dereg_excess` | ≤ 0.01 τ on the 104 subnets with the old dissolution rule | under the alpha_in-diluted rule, buying always lowers the payout per alpha, so we report 0 |
-| `alpha_out` | exact on 63 | the original adds a fixed amount per netuid (17,473 α on 1-64). We report `SubnetAlphaOut` as stored; the chain applied its own per-netuid fix (`migrate_fix_rao_alpha_out_accounting.rs`, lines 106-125) |
-| `alpha_burned` | median 1.3 % | follows from `alpha_out`, plus pending alpha counted as held |
-| `root_prop` | median 5e-4 | ours is the chain's `RootProp`; the original derives it from its offset alpha_out |
-| `alpha_held`, `alpha_ratio` | median 8e-5; exact with `--alpha-held staked-only` | pending alpha |
-| `tao_locked`, `low_price`, `eq_price` | median 4e-5 to 8e-5 | pending alpha |
-| takeover block | ≤ 7e-10 | `F`, `gain*` not reproduced |
-| `miner_burn` | equal on 123 | we use the `MinerBurned` that drives emission |
-| `burnpct` | equal on 68 | the original uses a fixed 41 % miner share |
-| `yield_per_day%` | median 6.2 % lower; `--yield-base all-staked` median 0.9996, 92/128 within 1 % | validator take and dividend-earning stake as base (chain-realised: ours / paid dividends = 1.003 median) |
-| `price_drop_*`, `*_yield_*` | median 31 % (4w drop) | the old simulation predates miner-burn scaling, the gate, the V0·rp root share, gamma and chain buys |
-| root selling, burned | 0.1170 vs 0.117, 0.073 vs 0.085 τ/block | fixed 41 % miner share in the original |
+At the same block (9630140), these agree exactly or to ≤ 1e-6 relative:
+pool state, `liq_price`, `alpha_protocol`, `tao_dereg_excess` (on old-rule
+subnets) and the takeover block (≤ 7e-10). The columns that differ, and
+why, are in README "Differences from today's dtaostats". The per-key table,
+with sources, is in
+[docs/dtaostats-io-comparison.md](docs/dtaostats-io-comparison.md). The
+yields differ by design: ours match what the chain paid nominators (ours /
+paid dividends = 1.003, median), and `--yield-base all-staked` reproduces
+the old definition (median 0.9996).
 
 ## Choices
 
