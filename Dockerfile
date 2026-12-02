@@ -17,6 +17,7 @@ RUN useradd --uid 1000 --user-group --no-create-home --shell /usr/sbin/nologin d
 COPY dtaostats ./dtaostats
 COPY tests ./tests
 COPY scripts ./scripts
+COPY SCHEMA.md ./
 
 USER dtaostats
 ENV DTAOSTATS_OUT_DIR=/out
