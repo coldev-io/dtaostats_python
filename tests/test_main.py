@@ -250,9 +250,9 @@ def test_once_exit_code(tmp_path, monkeypatch, status, code):
     def post(url, body):
         return node(url, body) if status == 200 else (status, b"")
 
-    def client(url, spacing):
+    def client(url, spacing, stop=None):
         made.append((url, spacing))
-        return Client(url, spacing=spacing, post=post, clock=clock, sleep=clock.sleep)
+        return Client(url, spacing=spacing, post=post, clock=clock, sleep=clock.sleep, stop=stop)
 
     monkeypatch.setattr(main, "Client", client)
     monkeypatch.setenv("NODE_URL", URL)
@@ -268,8 +268,8 @@ def main_on_the_golden_node(monkeypatch, tmp_path, argv, url=URL, **env):
     """main.main(argv) on the golden-2 node with the golden pacing and write time; (exit code, node, log lines)."""
     node, clock = FakeNode(), FakeClock()
 
-    def client(url, spacing):
-        return Client(url, spacing=spacing, post=node, clock=clock, sleep=clock.sleep)
+    def client(url, spacing, stop=None):
+        return Client(url, spacing=spacing, post=node, clock=clock, sleep=clock.sleep, stop=stop)
 
     monkeypatch.setattr(main, "Client", client)
     monkeypatch.setattr(main.time, "time", lambda: WRITE_TIME)
@@ -281,17 +281,18 @@ def main_on_the_golden_node(monkeypatch, tmp_path, argv, url=URL, **env):
 
 
 def test_block_n_runs_once_at_that_block_with_the_bytes_of_once(tmp_path, monkeypatch):
-    """--block N reads the hash of block N (chain_getBlockHash) instead of the finalized head; at the golden block
-    its files are --once's: the CSV byte for byte, the JSON but for meta.bytes_up (that first request names the
-    block), and the block file is its own JSON. --once's JSON, without meta.settings and meta.choices, is the
-    earlier golden pin."""
+    """--block N reads the hash of block N (chain_getBlockHash) instead of the finalized head and writes its two
+    files to <OUT_DIR>/past/<N>/; at the golden block they are --once's: the CSV byte for byte, the JSON but for
+    meta.bytes_up (that first request names the block). --once's files and block file stay as they were. --once's
+    JSON, without meta.settings and meta.choices, is the earlier golden pin."""
     code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--once", "--selfcheck-netuid", "72"])
     assert code == 0
     once = {name: (tmp_path / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
     code, node = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"])
     assert code == 0
     assert node.batches[0] == [{"jsonrpc": "2.0", "id": 0, "method": "chain_getBlockHash", "params": [BLOCK]}]
-    past = {name: (tmp_path / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
+    past = {name: (tmp_path / "past" / str(BLOCK) / name).read_bytes() for name in ("dtaostats.json", "dtaostats.csv")}
+    assert {name: (tmp_path / name).read_bytes() for name in once} == once
     assert hashlib.sha256(once["dtaostats.csv"]).hexdigest() == GOLDEN_CSV_SHA256
     assert past["dtaostats.csv"] == once["dtaostats.csv"]
     doc, golden = json.loads(past["dtaostats.json"]), json.loads(once["dtaostats.json"])
@@ -300,23 +301,23 @@ def test_block_n_runs_once_at_that_block_with_the_bytes_of_once(tmp_path, monkey
     assert doc["meta"]["bytes_up"] - golden["meta"]["bytes_up"] == by_number - head == 3
     doc["meta"]["bytes_up"] = golden["meta"]["bytes_up"]
     assert json.dumps(doc).encode() == once["dtaostats.json"]
-    assert (tmp_path / f"blocks/dtaostats-{BLOCK}.json").read_bytes() == past["dtaostats.json"]
+    assert (tmp_path / f"blocks/dtaostats-{BLOCK}.json").read_bytes() == once["dtaostats.json"]
     golden = without_forecast(golden)
     del golden["meta"]["settings"], golden["meta"]["choices"]
     assert hashlib.sha256(json.dumps(golden).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
 
 
-def test_block_n_writes_no_block_file_at_retention_0_and_prunes_nothing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("retention", ["0", "3", "7200"])
+def test_block_n_writes_only_its_own_folder_at_any_retention(tmp_path, monkeypatch, retention):
+    """--block N never writes the latest pair, blocks/ or the loop's state record, and prunes nothing."""
     (tmp_path / "blocks").mkdir()
     (tmp_path / "blocks" / "dtaostats-5.json").write_text("an old block file")
     code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"],
-                                      RETENTION_BLOCKS="0")
+                                      RETENTION_BLOCKS=retention)
     assert code == 0
-    assert sorted(path.name for path in (tmp_path / "blocks").iterdir()) == ["dtaostats-5.json"]
-    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--block", str(BLOCK), "--selfcheck-netuid", "72"],
-                                      RETENTION_BLOCKS="3")
-    assert sorted(path.name for path in (tmp_path / "blocks").iterdir()) == ["dtaostats-5.json",
-                                                                             f"dtaostats-{BLOCK}.json"]
+    assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")) == [
+        "blocks", "blocks/dtaostats-5.json", "past", f"past/{BLOCK}", f"past/{BLOCK}/dtaostats.csv",
+        f"past/{BLOCK}/dtaostats.json"]
 
 
 def test_a_block_the_node_does_not_have_exits_1_and_writes_nothing(tmp_path, monkeypatch, caplog):

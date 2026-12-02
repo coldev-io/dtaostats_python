@@ -49,6 +49,12 @@ def test_good_values(tmp_path):
     assert load(tmp_path, HORIZONS="10,20,30000", REQUEST_SPACING="60").horizons == (10, 20, 30000)
 
 
+def test_the_catch_up_bound_is_at_most_one_day_of_blocks(tmp_path):
+    """A node that is not an archive node keeps only recent states, so a larger bound would only fail at the oldest
+    block on each pass; 7,200 is accepted, 7,201 refused (test_a_bad_value_exits_2_with_one_line_and_no_client)."""
+    assert load(tmp_path, CATCH_UP_BLOCKS="7200").catch_up_blocks == config.MAX_CATCH_UP == 7200
+
+
 BAD = [
     ("REQUEST_SPACING", value, "REQUEST_SPACING must be a number of seconds from 0 up to 60") for value in
     ("", " ", "-1", "-0.5", "nan", "inf", "60.5", "two", "0x10")
@@ -59,8 +65,8 @@ BAD = [
     ("RETENTION_BLOCKS", value, "RETENTION_BLOCKS must be a whole number of blocks (0 or more)") for value in
     ("", "-1", "1.5", "7e3", " 7200", "x", "+5")
 ] + [
-    ("CATCH_UP_BLOCKS", value, "CATCH_UP_BLOCKS must be a whole number of blocks (1 or more)") for value in
-    ("", "0", "-1", "1.5", "x")
+    ("CATCH_UP_BLOCKS", value, "CATCH_UP_BLOCKS must be a whole number of blocks (1 to 7200)") for value in
+    ("", "0", "-1", "1.5", "x", "7201", "100000")
 ] + [
     ("HORIZONS", value, "HORIZONS must be positive whole block counts, comma-separated and strictly increasing")
     for value in ("", "0", "0,7200", "7200,7200", "50400,7200", "7200,", ",7200", "7200;50400", "7200, 50400",

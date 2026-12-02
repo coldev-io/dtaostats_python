@@ -31,7 +31,8 @@ def environment(monkeypatch, out_dir, **env):
 
 
 def once(monkeypatch, out_dir, *argv, **env):
-    """main() --once (or argv) on the recorded golden-2 node; (the JSON it wrote, the CSV's bytes)."""
+    """main() --once (or argv) on the recorded golden-2 node; (the JSON it wrote, the CSV's bytes), from out_dir or, for
+    --block N, from out_dir/past/N/."""
     out_dir.mkdir()
     node, clock = FakeNode(), FakeClock()
 
@@ -42,7 +43,8 @@ def once(monkeypatch, out_dir, *argv, **env):
     monkeypatch.setattr(main.time, "time", lambda: WRITE_TIME)
     environment(monkeypatch, out_dir, **env)
     assert main.main([*(argv or ["--once"]), "--selfcheck-netuid", str(SELFCHECK_NETUID)]) == 0
-    return json.loads((out_dir / "dtaostats.json").read_text()), (out_dir / "dtaostats.csv").read_bytes()
+    written = out_dir / "past" / argv[1] if argv[:1] == ("--block",) else out_dir
+    return json.loads((written / "dtaostats.json").read_text()), (written / "dtaostats.csv").read_bytes()
 
 
 def test_once_writes_with_the_choices_of_the_environment_and_records_them(tmp_path, monkeypatch):

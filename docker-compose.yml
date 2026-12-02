@@ -60,7 +60,7 @@ services:
       timeout: 10s
       start_period: 300s
       retries: 3
-    stop_grace_period: 90s  # SIGTERM ends the loop after the block in progress: one block at the public floor is ~30 s
+    stop_grace_period: 90s  # after SIGTERM no request, retry or wait; a request in flight ends within its 60 s timeout
     # one core for the block loop, one for each of the forecast's three scenarios (SIM_WORKERS)
     cpus: 4
     mem_limit: 1g

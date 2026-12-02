@@ -29,6 +29,10 @@ class RateLimited(RpcError):
     """HTTP 403 or 429: the run stops and nothing is re-sent."""
 
 
+class Stopped(Exception):
+    """The stop flag is set: the client sends no new request and no retry (a request in flight may finish)."""
+
+
 def public(url):
     """True when the URL's host is one of PUBLIC_ENDPOINTS: the parsed host, lower case, one trailing dot cut (the
     same name in DNS); never a substring."""
@@ -66,15 +70,18 @@ class Client:
     """Sends JSON-RPC batches; counts POSTs, requests, bytes and HTTP time (retries included).
 
     Keep one Client for the whole process: its pacing window then carries from one run to the next. `spacing` is
-    the REQUEST_SPACING setting; the client keeps effective_spacing(url, spacing).
+    the REQUEST_SPACING setting; the client keeps effective_spacing(url, spacing). `stop` (a threading.Event, or
+    None): once it is set, no POST and no retry is sent (Stopped instead), and the default sleep, stop.wait, ends at
+    once; so after a stop only a POST already in flight goes on, for at most TIMEOUT seconds.
     """
 
-    def __init__(self, url, spacing=0.0, post=http_post, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, url, spacing=0.0, post=http_post, clock=time.monotonic, sleep=None, stop=None):
         self.url = url
         self.spacing = effective_spacing(url, spacing)
         self.post = post
         self.clock = clock
-        self.sleep = sleep
+        self.stop = stop
+        self.sleep = sleep or (time.sleep if stop is None else stop.wait)
         self.posts = self.requests = self.bytes_up = self.bytes_down = 0
         self.http_seconds = 0.0
         self._ready_at = float("-inf")
@@ -88,6 +95,9 @@ class Client:
             "bytes_down": self.bytes_down,
             "http_seconds": self.http_seconds,
         }
+
+    def stopped(self):
+        return self.stop is not None and self.stop.is_set()
 
     def ready_in(self):
         """The seconds until the pacing lets the next POST go (0 when it may go now)."""
@@ -110,6 +120,8 @@ class Client:
             wait = self._ready_at - self.clock()
             if wait > 0:
                 self.sleep(wait)
+            if self.stopped():
+                raise Stopped("stopped: no new request")
             self._ready_at = self.clock() + count * self.spacing
             self.posts += 1
             self.requests += count
@@ -137,6 +149,8 @@ class Client:
             if delay is None:
                 attempts = len(delays)
                 raise RpcError(f"{problem}; gave up after {attempts} attempt{'s' if attempts > 1 else ''}")
+            if self.stopped():
+                raise Stopped(f"stopped: no retry after {problem}")
             self._ready_at = max(self._ready_at, self.clock() + delay)
             log.warning("POST failed (%s); retry in %.0f s", problem, self._ready_at - self.clock())
 
