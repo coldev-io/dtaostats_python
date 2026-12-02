@@ -1,18 +1,25 @@
 # dtaostats (Python backend)
 
-Part 2 of the dtaostats rebuild. A Python 3.12 service, standard library only, reads Bittensor subnet state
-from a finney node at one finalized block and writes the two files dtaostats.io serves, `dtaostats.json` and
-`dtaostats.csv`: today's keys and columns in today's order, plus the v497 chain features as new keys.
+The backend of the dtaostats rebuild. A Python 3.12 service, standard library only, follows the Bittensor chain
+block by block: for every finalized block it reads the subnet state at that block and writes the two files
+dtaostats.io serves, `dtaostats.json` and `dtaostats.csv` (today's keys and columns in today's order, plus the v497
+chain features as new keys), and keeps that block's JSON as `blocks/dtaostats-<block>.json`.
 
 ## Quick start
 
-    docker compose up
+On the machine that runs your subtensor node (its JSON-RPC on port 9944):
 
-This builds both images and starts the project `coldev-p2`: the writer (`backend`), one run every 10 finalized
-blocks (2 minutes) with 7 INFO lines a run, and the page (`web`, Part 1's image) on port 8080, which serves the
-writer's two files from the shared `data` volume. The writer reaches one host, the public finney entrypoint named
-on the `NODE_URL` line of `docker-compose.yml`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL` to
-read your own node instead (see Configuration); `docker compose down` stops all reads.
+    docker compose up -d
+
+This builds both images and starts the project `coldev-p2`: the writer (`backend`) and the page (`web`, the
+frontend's image) on port 8080. The writer reads `http://127.0.0.1:9944` (host networking, no port of its own) and
+writes every finalized block in order, one INFO line a block, into the shared volume `data` (`/data`):
+
+    dtaostats.json                   the newest block; the page serves it, and the CSV, read-only
+    dtaostats.csv                    the newest block as CSV
+    blocks/dtaostats-<block>.json    each block's JSON, the newest 7,200 (one day, about 1.73 GB)
+
+Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration). `docker compose down` stops all reads.
 
 ## What is the same, what is new
 
@@ -73,15 +80,26 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
 - Standard library only, with a strict SCALE reader for the v497 types. Not scalecodec / substrate-interface:
   they need the 0.9 MB runtime metadata at every start; ours reads each value with exactly its bytes, so a
   layout change fails the run instead of writing wrong numbers.
-- One finalized block hash per run, 3 POSTs: the head; one batch with the header, runtime version, 3 runtime
+- One block hash per block, 3 POSTs: the block's hash; one batch with the header, runtime version, 3 runtime
   calls, the subnet list and about 6,000 storage values; the per-subnet self-checks. Not per-key latest
   reads: every number describes one state and a re-read of the hash gives the same files.
 - The chain's own integer arithmetic (`dtaostats.chain`, ports of the v497 coinbase), so the self-checks can
   demand equality: the spot price vs current_alpha_price_all and the emission vs get_block_emission.
-- The public endpoint, paced at 2 s per request, 1 hour of no reads after HTTP 403 / 429. Not a local node.
+- The node: the owners' own archive node, on the same machine, unpaced. An archive node keeps every block, so a
+  catch-up and `--block N` can read past blocks. A public endpoint works too, at 2 s a request at least, with an
+  hour of no reads after HTTP 403 / 429.
+- Polling, not subscribing: the writer asks for the finalized head every `POLL_SECONDS`. A subscription needs a
+  WebSocket client, which the standard library does not have; polling keeps the runtime dependencies at zero.
+- Every finalized block, in order, each at its own hash. When the head is 1 to `CATCH_UP_BLOCKS` (100) blocks past
+  the newest block written, each missing block is written in turn; further behind (a long stop, an outage), the
+  writer jumps to the head with one WARN line naming the blocks skipped. No block is written twice or out of order;
+  a restart resumes after the newest file in `blocks/` (with `RETENTION_BLOCKS=0` there is none: it starts at the head).
+- Keeping up: a block is 3 POSTs, 14 requests. Unpaced on the owners' node that is far below the 12 s block time
+  (0.1 s on the recorded answers over loopback), so the writer keeps up. On a public endpoint the 2 s floor makes a
+  block about 28 s: the writer falls behind, and about every half hour it jumps.
 - A site formula is used only where it is proven on today's rows (MATRIX section D); the rest is null.
 
-**Assumptions** (SIM-ASSUMPTIONS r1a).
+**Assumptions.**
 - SA00: each output names its phase. `observed` is at-H; its `tao_emission`, `emission_share`, `gate` and
   `etao` are the terms of H+1's block-start hook computed from H's state (pure functions of H). On a bar
   refresh block ((H+1) % 360 == 0) they use the refreshed bar, shown in `next.EmissionGateBar`; on the real
@@ -118,7 +136,8 @@ and for one subnet get_subnet_emission_weights and both sim_swaps).
 the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
 (+ `_rao`), `dereg_next`, `totals`, `next` (only when the emission terms use a refreshed gate bar:
 `{"EmissionGateBar": "<bits>"}`) and a closed `meta` (block, hash, block time, spec version, the run's
-calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result).
+calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result, the run's
+`settings` and the modelling `choices`, empty for now).
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
 denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
@@ -129,8 +148,8 @@ all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pendi
 header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128;
 `observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
 
-The contract is SCHEMA r1d, `schema/dtaostats.schema.json` (sha12 0121efc1706b; P1 and P3 copy r1d at the worker3 post):
-`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8192 mismatches=0`,
+The contract is SCHEMA r1e, `schema/dtaostats.schema.json` (sha12 bd23bae7d7b5; the frontend and the docs copy it):
+`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8202 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
 
@@ -138,60 +157,78 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 
 | setting | default | meaning |
 |---|---|---|
-| `NODE_URL` | none in the code | the JSON-RPC endpoint, http:// or https://; direct (`*_proxy` ignored), no redirects |
-| `RUN_EVERY_BLOCKS` | `10` | a run every N finalized blocks; below 10 is refused |
-| `OUT_DIR` | `/data` | where the two files go |
-| `LOG_LEVEL` | `INFO` | Python logging level |
-| `--once` | off | one run, exit 0 or 1 |
+| `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC, http:// or https://; direct (`*_proxy` ignored), no redirects |
+| `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60 |
+| `POLL_SECONDS` | `1.0` | the wait before the next look at an unmoved finalized head, above 0 to 60 |
+| `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written; further, one jump |
+| `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
+| `HORIZONS` | `7200,50400,201600` | the forecast horizons in blocks, strictly increasing (recorded; nothing forecasts yet) |
+| `OUT_DIR` | `/data` | an existing folder for the files |
+| `LOG_LEVEL` | `INFO` | `DEBUG` adds a line per stage of each block |
+| `--once` | off | one block, the finalized head; exit 0 or 1 |
+| `--block N` | off | one block, N (an archive node); exit 0 or 1; it deletes no block file |
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
-| `PORT`, `P1_CONTEXT` | `8080`, Part 1's repo | `web`'s published port and build context (Running with the other parts) |
+| `PORT`, `P1_CONTEXT` | `8080`, the frontend's repo | `web`'s published port and build context (Running) |
 
-The live node is named in one place only, used when `NODE_URL` is not set: the `NODE_URL` line of
-`docker-compose.yml` (`"${NODE_URL-<the public finney entrypoint>}"`). To read another node, set `NODE_URL` in
-the shell or an `.env` file, or `NODE_URL=http://<your node>:9944 docker compose up`. The code has no default: a
-missing, empty or non-http(s) `NODE_URL` exits 2 before any client is made: no test or run reaches a node by accident.
+Pacing: `REQUEST_SPACING` holds for every node, and the two public endpoints in `rpc.PUBLIC_ENDPOINTS` (the exact host, any case or port) get at least 2 s.
 
-## Running with the other parts
+The code has no default node: a missing, empty or non-http(s) `NODE_URL`, or any bad value, exits 2 with one line
+before any request, so no test or run reaches a node by accident. The one default is the `NODE_URL` line of
+`docker-compose.yml`. Compose sets each default as `${NAME-default}`: an unset name takes it, a set but empty one
+is refused. Each run records its settings in the JSON's `meta.settings`, the node as scheme://host:port only (a
+user, password, path or query is never logged or written), and its modelling choices in `meta.choices`.
 
-`docker compose up` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, Part 1's
-image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. Part 3 can replace the writer.
+## Running
 
-`web` builds the USER's fork of Part 1's repo by git URL at a full sha, PROVISIONAL (Part 1's HEAD today): Part 1
-freezes first, and cm then sets its frozen sha on the `context:` line and re-runs the smoke on exactly that sha. To
-build a sibling clone instead: `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
+`docker compose up -d` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, the
+frontend's image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`.
+
+`web` builds the frontend's repo by git URL at a full sha (the `context:` line). After the merge that line points at
+the owners' frontend repo. To build a sibling clone instead: `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 The stack smoke (profile `smoke`: an internal network with no way out, no port) runs a node stand-in with the
 golden-2 answers, the writer once, the page, and a stdlib check that both served files come from the folder and equal
 the golden pins (the JSON with its clock values, bounded to a real run's, set to the golden run's). It is offline
-only with `P1_CONTEXT` set to a local copy of Part 1 and both base images present (else the build fetches Part 1 from
-GitHub and pulls a missing base); it tests the `context:` sha as a `git archive` folder, not a working tree. The last
-`smoke` is load-bearing: without it, `up` also starts `backend` (the live node) and `web` (port 8080).
+only with `P1_CONTEXT` set to a local copy of the frontend and both base images present (else the build fetches the
+frontend from GitHub and pulls a missing base); it tests the `context:` sha as a `git archive` folder, not a working
+tree. The last `smoke` is load-bearing: without it, `up` also starts `backend` (the live node) and `web` (port 8080).
 
     mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
     P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
     docker compose -p coldev-p2-smoke --profile smoke down -v
 
-Deploy: both restart unless stopped, on read-only root filesystems. The writer: a healthcheck on its file's age
-(5 runs), 2 CPUs, 1 GB, a non-root user; the page: Part 1's hardening (`/tmp` in memory, no capabilities, `/healthz`).
+Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user with 2 CPUs
+and 1 GB on the host's network (the node's port on 127.0.0.1); it is healthy while `dtaostats.json` is younger than
+300 s (25 blocks), and a stop gives it 90 s: SIGTERM ends it after the block in progress, exit 0. Its image is
+178 MB (`docker image ls`, 2026-12-02), the `python:3.12-slim` base and a 133 kB package. The page: the frontend's
+hardening (`/tmp` in memory, no capabilities, `/healthz`). Disk: a block JSON is 240,250 B on golden 2, so the
+default `RETENTION_BLOCKS` keeps 7,200 x 240,250 B = 1,729,800,000 B (about 1.73 GB, one day of blocks), next to
+the latest pair (240,250 + 115,378 B).
 
 ## Logs
 
-A real run against the recorded golden-2 answers on loopback (no network; from the repo root, with an `out` dir):
+The loop on the recorded golden-2 answers on loopback (no network; from the repo root), restarted with an old block
+file 888 blocks back and `RETENTION_BLOCKS=3`; then a node that answers 5 s late. Each ended by SIGTERM:
 
     python -m tests.golden_node 8765 &
-    NODE_URL=http://127.0.0.1:8765 OUT_DIR=out python -m dtaostats --once --selfcheck-netuid 72
+    NODE_URL=http://127.0.0.1:8765 OUT_DIR=out RETENTION_BLOCKS=3 python -m dtaostats --selfcheck-netuid 72
 
-    2026-12-02T07:36:15Z INFO stage=head s=0.007
-    2026-12-02T07:36:31Z INFO stage=read s=16.006
-    2026-12-02T07:36:31Z INFO stage=decode s=0.015
-    2026-12-02T07:36:31Z INFO stage=selfcheck s=0.000
-    2026-12-02T07:36:31Z INFO stage=terms s=0.007
-    2026-12-02T07:36:31Z INFO stage=write s=0.051
-    2026-12-02T07:36:31Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
+    2026-12-02T12:58:26Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=3 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 OUT_DIR=out LOG_LEVEL=INFO spec=497
+    2026-12-02T12:58:26Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
+    2026-12-02T12:58:26Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
+    2026-12-02T12:58:32Z INFO stopped: the last files stay
 
-Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs only in `time` and the run's seconds. `read` is
-mostly pacing (2 s a request); `terms` runs the chain functions for H+1's hook terms. WARN lines: a retried POST, a
-skipped run (head not moved), a spec change, a self-check mismatch, undefined ratios (Data). DEBUG adds none of its own.
+    2026-12-02T12:58:32Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 2 s
+    2026-12-02T12:58:34Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 4 s
+    2026-12-02T12:58:38Z INFO node answers again after 6 s
+    2026-12-02T12:58:38Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
+
+The start line names every setting in effect (on a public endpoint: `REQUEST_SPACING=2.0 (a public endpoint: the
+floor 2.0, the setting 0.0)`). Then one INFO line a block: POSTs / requests of the block (the head poll not counted),
+MB received, seconds reading, computing and in all, the forecast's age (`none`: no forecast yet), rows, the
+self-check, and the rows with an undefined ratio. WARN: a jump, a retried POST, a spec change, a
+self-check mismatch, undefined ratios (Data). ERROR: no usable answer from the node, one line a backoff step (2, 4,
+8 ... 60 s); HTTP 403 / 429 (an hour of no reads); a bug (one traceback, the same backoff). The last good files stay.
 
 ## Tests
 
@@ -204,34 +241,37 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. Either way
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
-session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
+session, and `tests/test_network.py` holds the public endpoints to one place (`dtaostats/rpc.py`) and the default
+node to one line (`docker-compose.yml`).
 
-`290 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
-writes files with fixed sha256 (JSON c9288f12201f..., CSV 3479f7b97452...); function 1 equals the chain's
-DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
-gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
+`406 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
+at its own hash, the catch-up and the jump, the restart, retention, backoff, the stop); the golden-2 run writes
+files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...); function 1 equals the chain's DynamicInfo;
+section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks; the chain
+functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
 The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tests/fakes.py`), `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.
 
 ## Dependencies
 
-At run time 0 direct and 0 transitive. Tests: `requirements-dev.txt` pins pytest 9.2.0 (MIT; the test runner)
+Runtime dependencies: none beyond the Python standard library. Tests: `requirements-dev.txt` pins pytest 9.2.0 (MIT; the test runner)
 and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0, pygments 2.21.0), each with
 `==` and `--hash`. The image is the Docker Official Image `python:3.12-slim`, pinned by digest.
 
 ## Layout
 
     dtaostats/__main__.py     python -m dtaostats
-    dtaostats/main.py         settings, the run and its stages, the loop
+    dtaostats/main.py         the run and its stages, the loop, the block files, the start and the stop
+    dtaostats/config.py       the settings, each checked
     dtaostats/rpc.py          the one paced JSON-RPC client
     dtaostats/reads.py        what a run reads at one hash, and its decode into a Snapshot
     dtaostats/decode.py       the strict SCALE reader and storage-key hashing
     dtaostats/selfcheck.py    the per-run comparisons with the chain's runtime calls
     dtaostats/fields.py       function 1 (the direct fields) and function 14 (the site's derived fields)
-    dtaostats/writer.py       the A2 emission terms, the rows, both files, the atomic write
-    dtaostats/chain/          gpt-1's ports of the v497 coinbase (emission, gate, buys, eTAO, swap, epoch, step)
+    dtaostats/writer.py       the emission terms, the rows, both files, the atomic write
+    dtaostats/chain/          ports of the v497 coinbase (emission, gate, buys, eTAO, swap, epoch, step)
     tests/                    pytest; conftest.py (the network guard), fakes.py (recorded node), golden_node.py
     tests/fixtures/           recorded chain answers and site captures; its README lists each file
-    schema/                   SCHEMA r1d, the shared contract; tests/check_schema.py is the team's checker
+    schema/                   SCHEMA r1e, the shared contract; tests/check_schema.py is its shared checker
     Dockerfile, docker-compose.yml, .dockerignore   the writer's image; the stack and its smoke (tests/stack_smoke.py)
     requirements-dev.txt, pyproject.toml            the pinned test runner and its settings
     LICENSE, coldev.json, submit_work.py            upstream files, unchanged
