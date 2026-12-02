@@ -206,7 +206,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`267 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`269 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.

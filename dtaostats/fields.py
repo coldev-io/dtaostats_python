@@ -73,12 +73,14 @@ def subnet_fields(values):
 def snapshot_fields(snapshot):
     """Function 1: {netuid: subnet_fields} of the started non-root subnets at H, in netuid order.
 
-    The not-started subnets (not_started) are left out, as on the site. System.Events is not folded:
-    the standard-library decoder cannot decode the event enum without the runtime metadata.
+    Root (netuid 0) is left out by its netuid, even when the caller's map holds it (its
+    FirstEmissionBlockNumber is None but SubtokenEnabled is true, so not_started keeps it); the not-started
+    subnets (not_started) are left out, as on the site. System.Events is not folded: the standard-library
+    decoder cannot decode the event enum without the runtime metadata.
     """
     skip = set(not_started(snapshot))
     return {netuid: subnet_fields(values)
-            for netuid, values in sorted(snapshot.subnets.items()) if netuid not in skip}
+            for netuid, values in sorted(snapshot.subnets.items()) if netuid != 0 and netuid not in skip}
 
 
 def _div(numerator, denominator):

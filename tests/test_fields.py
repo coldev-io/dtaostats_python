@@ -1,5 +1,7 @@
 """Function 1 (fields.snapshot_fields) against the chain's own report at the same hash; function 14's rules."""
 
+import dataclasses
+
 from dtaostats import fields, reads, writer
 from dtaostats.chain.fixed import U64_MAX, udiv
 from dtaostats.decode import decode
@@ -27,6 +29,12 @@ def dynamic_info(r):
     return info
 
 
+def pending_alpha(server, validator):
+    """DynamicInfo's pending_alpha_emission: the server + validator pendings, saturating at u64::MAX as the
+    runtime adds them (rpc_info/dynamic_info.rs:65-67)."""
+    return min(U64_MAX, server + validator)
+
+
 def recorded_dynamic_info():
     """{netuid: DynamicInfo numbers} from the golden fixture's get_all_dynamic_info answer (every byte decoded)."""
     hex_value = next(result for request, result in _recorded("9631888")
@@ -38,7 +46,7 @@ def recorded_dynamic_info():
 def test_snapshot_fields_equal_the_chains_dynamic_info_at_the_same_hash(node, client):
     """Golden block 2: get_all_dynamic_info reports 132 subnets (root, the 3 not started, the 128 rows). On all
     128 rows every DynamicInfo number equals function 1: the 10 direct fields, pending_alpha_emission = the
-    server + validator pendings (:65-67), blocks_since_last_step = H - last_step (:42), and the hard zeros
+    server + validator pendings, saturating (:65-67), blocks_since_last_step = H - last_step (:42), and the hard zeros
     emission and pending_root_emission (:58, :68). RootProp and SubnetProtocolAlpha are not in DynamicInfo:
     test_site.py checks them against the site capture of the same block."""
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
@@ -50,13 +58,30 @@ def test_snapshot_fields_equal_the_chains_dynamic_info_at_the_same_hash(node, cl
     for netuid, row in direct.items():
         info = infos[netuid]
         equal += ({key: info[key] for key in SAME} == {key: row[name] for key, name in SAME.items()}
-                  and info["pending_alpha_emission"] == row["pending_server"] + row["pending_validator"]
+                  and info["pending_alpha_emission"] == pending_alpha(row["pending_server"], row["pending_validator"])
                   and info["blocks_since_last_step"] == max(0, snap.block - row["last_step"])
                   and info["emission"] == info["pending_root_emission"] == 0)
     assert equal == 128
     # the pendings DynamicInfo does not report: root alpha dividends, owner cut, gamma
     assert [sum(row[key] > 0 for row in direct.values())
             for key in ("pending_root_alpha", "pending_owner", "pending_gamma")] == [128, 126, 7]
+
+
+def test_the_pending_alpha_oracle_saturates_as_dynamic_info_does():
+    """gpt-1 fn 1/14 NOTE 2: server u64::MAX + validator 1 is reported as u64::MAX, not 2^64."""
+    assert pending_alpha(U64_MAX, 1) == pending_alpha(U64_MAX - 1, 1) == U64_MAX
+    assert pending_alpha(U64_MAX - 2, 1) == U64_MAX - 1 and pending_alpha(2, 3) == 5
+
+
+def test_snapshot_fields_leaves_root_out_by_its_netuid(node, client):
+    """gpt-1 fn 1/14 NOTE 1: golden-2 root has FirstEmissionBlockNumber None but SubtokenEnabled true, so
+    not_started keeps it. Fed all 132 decoded entries with root inside, function 1 still gives the 128 rows."""
+    snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
+    every = dataclasses.replace(snap, subnets={0: snap.root, **snap.subnets})
+    assert len(every.subnets) == 132 and fields.not_started(every) == [57, 109, 131]
+    direct = fields.snapshot_fields(every)
+    assert len(direct) == 128
+    assert sorted(set(every.subnets) - set(direct)) == [0, 57, 109, 131]
 
 
 def test_subnet_fields_takes_the_miner_slot_of_the_emission_weights():
