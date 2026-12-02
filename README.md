@@ -83,7 +83,8 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
 
 **Assumptions** (SIM-ASSUMPTIONS r1a).
 - SA00: each output names its phase. `observed` is at-H; its `tao_emission`, `emission_share`, `gate` and
-  `etao` are the terms of H+1's block-start hook computed from H's state.
+  `etao` are the terms of H+1's block-start hook computed from H's state (pure functions of H). On a bar
+  refresh block ((H+1) % 360 == 0) they use the refreshed bar, shown in `next.EmissionGateBar`.
 - SA01b: sell_scenario per field: the 4 legacy yields = none; price drops and net 4w = root; `yield_4wpct` =
   root_miner; new fields = none (`meta.sell_scenario`). SA02: oracle maintained (`meta.oracle`). SA03: a
   block author is present. SA04: no user extrinsics after H. SA07 / SA08: chain integers, production Config.
@@ -114,7 +115,8 @@ and for one subnet get_subnet_emission_weights and both sim_swaps).
 
 `dtaostats.json`: `time` (the write time), `block`, one `sn<netuid>` per row with today's 15 keys flat and
 the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
-(+ `_rao`), `dereg_next`, `totals` and a closed `meta` (block, hash, block time, spec version, the run's
+(+ `_rao`), `dereg_next`, `totals`, `next` (only when the emission terms use a refreshed gate bar:
+`{"EmissionGateBar": "<bits>"}`) and a closed `meta` (block, hash, block time, spec version, the run's
 calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result).
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. A ratio with a zero
@@ -176,7 +178,7 @@ change, a self-check mismatch. DEBUG adds no lines of this program's own.
     pip install --require-hashes -r requirements-dev.txt
     python -m pytest
 
-`202 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`203 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.
@@ -206,7 +208,7 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
 
 ## Known limits
 
-- No `next` and no `sim` yet: `yield_4wpct`, the 9 CSV yield / drop columns and
+- No `sim`, and `next` holds only a refreshed gate bar: `yield_4wpct`, the 9 CSV yield / drop columns and
   `totals.root_sell_tao_per_block` are null or empty (`meta.model_pending`).
 - 16 CSV-only columns (X1, X2, stakef, phi, adebt, abought, underwater, F, gain, gain100 ... gain140000) are
   empty: their formulas are unknown. TH0f = stakef + phi and adebt = alpha_in x phi hold on today's rows,

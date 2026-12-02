@@ -1,6 +1,7 @@
 """Writer tests. tests/fixtures/dtaostats-io/ holds excerpts of today's site files (see tests/fixtures/README.md)."""
 
 import csv
+import dataclasses
 import json
 import os
 
@@ -178,7 +179,7 @@ def test_emission_terms_runs_the_chain_functions_on_the_state_at_h():
     1/2 for both; renormalised, the shares stay 1/2 of the 1 TAO credit at TotalIssuance 0.
     Subnet 6 is outside the emit set (registration closed): no entry."""
     subnets = {4: EMITTING, 5: EMITTING, 6: {**EMITTING, "NetworkRegistrationAllowed": False}}
-    terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
+    _, terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
     assert sorted(terms) == [4, 5]
     assert [terms[n]["emission_share"] for n in (4, 5)] == [Q64 // 2, Q64 // 2]
     assert [terms[n]["gate"] for n in (4, 5)] == [Q64 // 2, Q64 // 2]
@@ -190,10 +191,26 @@ def test_emission_terms_runs_the_chain_functions_on_the_state_at_h():
 def test_the_disabled_emission_switch_moves_the_share_to_the_enabled_subnets():
     """gate.gate_and_awards: a disabled subnet keeps its alpha (etao) but its TAO share goes to the others."""
     subnets = {4: EMITTING, 5: {**EMITTING, "SubnetEmissionEnabled": False}}
-    terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
+    _, terms = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
     assert [terms[n]["emission_share"] for n in (4, 5)] == [Q64, 0]
     assert [terms[n]["tao_emission_rao"] for n in (4, 5)] == [RAO, 0]
     assert terms[5]["etao"] == TERMS["etao"]
+
+
+def test_on_a_bar_refresh_block_the_terms_use_the_new_bar_and_next_shows_it(tmp_path):
+    """subnet_emissions.rs:399,418-425: H+1 = 9,631,800 is a multiple of 360, so H+1's hook first refreshes the
+    bar to the rank-32 demand share (both are 1/2: the bar becomes 1/2), then gates with it: 1 / (1 + 1^3) = 1/2.
+    The top level keeps H's stored bar 1/4; next.EmissionGateBar (PROJECTED-H+1) is the refreshed one."""
+    snap = dataclasses.replace(snapshot({4: EMITTING, 5: EMITTING}), block=9_631_799)
+    bar, terms = writer.emission_terms(snap)
+    assert (bar, snap.globals["EmissionGateBar"]) == (1 << 63, 1 << 62)
+    assert [terms[n]["gate"] for n in (4, 5)] == [Q64 // 2, Q64 // 2]
+    writer.write(str(tmp_path), snap, RUN, 1_796_183_300.25)
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    assert (doc["emission_gate_bar"], doc["emission_gate_bar_bits"]) == (0.25, str(1 << 62))
+    assert doc["next"] == {"EmissionGateBar": str(1 << 63)}
+    assert list(doc)[-3:] == ["totals", "next", "meta"]
+    assert doc["sn4"]["observed"]["gate"] == 0.5
 
 
 def test_the_dereg_excess_is_int_zero_when_eq_price_is_not_above_price():
@@ -226,7 +243,7 @@ def test_not_started_subnets_get_no_row():
     found = writer.rows(snap)
     assert [row[0] for row in found] == [4, 5]
     # Both are started but outside the emit set (it needs both): no TAO, no alpha split, no gate.
-    assert writer.emission_terms(snap) == {}
+    assert writer.emission_terms(snap) == (1 << 62, {})  # H's bar: 9,631,807 is no refresh block
     assert all("gate" not in observed and observed["tao_emission_rao"] == "0" for _, _, observed, *_ in found)
 
 
@@ -312,7 +329,8 @@ def test_the_golden_block_emission_terms(node, client):
     """At 9631888 all 128 rows are in the emit set. The awards floor each subnet's share of the 0.5 TAO
     credit; 20 subnets have no demand under the positive bar, so no gate factor (SN72: MinerBurned 1)."""
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
-    terms = writer.emission_terms(snap)
+    bar, terms = writer.emission_terms(snap)
+    assert bar == snap.globals["EmissionGateBar"]  # 9,631,889 is no refresh block: no `next`
     assert sorted(terms) == sorted(netuid for netuid, *_ in writer.rows(snap))
     credit, shares = snap.block_emission, [t["emission_share"] for t in terms.values()]
     assert credit - len(terms) < sum(t["tao_emission_rao"] for t in terms.values()) <= credit
@@ -331,7 +349,7 @@ def test_etao_split_equals_accrue_split_without_roots_carve(node, client):
     state = dict.fromkeys(("SubnetAlphaOut", "TotalAlphaIssuance", "AlphaRecycled", "AlphaBurned",
                            "PendingServerEmission", "PendingValidatorEmission", "PendingRootAlphaDivs",
                            "PendingGammaEmission", "PendingOwnerCut", "SubnetOwnerCutAccrued"), 0)
-    for netuid, terms in writer.emission_terms(snap).items():
+    for netuid, terms in writer.emission_terms(snap)[1].items():
         values = snap.subnets[netuid]
         alpha_out_q32 = schedule(alpha_issuance(values["SubnetAlphaIn"], values["SubnetAlphaOut"],
                                                 values["Swap.BalancerAlphaReservoir"])) * Q32

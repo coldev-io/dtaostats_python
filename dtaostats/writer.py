@@ -2,8 +2,9 @@
 
 JSON (layout ruling 9ae9d3801ef6, main text + Addenda A-C): `time` (the write time), `block`, one
 `sn<netuid>` object per started non-root subnet in ascending price, each with today's 15 keys flat and
-every new number in `observed`; then the new top-level keys, `totals` and a closed `meta`. `next`
-(PROJECTED-H+1) and `sim` (SIMULATED) are left out until the block step and the simulation exist.
+every new number in `observed`; then the new top-level keys, `totals`, `next` and a closed `meta`. `next`
+(PROJECTED-H+1) is written only when the emission terms use a refreshed gate bar, and holds that bar;
+`sim` (SIMULATED) is left out until the simulation exists.
 CSV: today's 48 columns and `trading_price`, then every new column named by its JSON group path
 (`observed.<key>`, `observed.etao.<part>`; later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), so
 no header name repeats and each column carries its label.
@@ -85,7 +86,7 @@ def etao_split(alpha_out_q32, weights, gamma_targets):
 
 
 def emission_terms(snapshot):
-    """{netuid: emission_share, gate, tao_emission_rao, etao} for the subnets in the emit set.
+    """(bar, {netuid: emission_share, gate, tao_emission_rao, etao}) for the subnets in the emit set.
 
     The chain's own functions (dtaostats.chain) on the state at H, which is the input of the block-start
     hook of H+1 (block_step.rs:21-31): emission.issuance_emission (the minted credit, from TotalIssuance
@@ -93,6 +94,8 @@ def emission_terms(snapshot):
     the MinerBurned discount, the Hill gate with EmissionGateBar / BarRank / BarQuantile / GateExponent,
     the enable switch), buys.injection_terms (the participant alpha_out) and etao_split. A subnet outside
     the emit set (subnet_emissions.rs:21-31) has no entry: the hook gives it nothing.
+    bar = the EmissionGateBar those terms use: H's stored bar, or the one the hook refreshes first
+    (every 360 blocks, or while the stored bar is 0: subnet_emissions.rs:399,418-425).
     """
     g = snapshot.globals
     supply = dict(total_issuance=g["TotalIssuance"], balances_total_issuance=g["Balances.TotalIssuance"])
@@ -103,12 +106,12 @@ def emission_terms(snapshot):
                        values["SubnetMechanism"], values["SubnetMovingPrice"], values["MinerBurned"])
         for netuid, values in snapshot.subnets.items()
     }
-    awards = gate_and_awards(
+    step = gate_and_awards(
         snapshot.block, rows, credit_rao=int(credit["next"]["block_credit_rao"]), bar=g["EmissionGateBar"],
         rank=g["EmissionBarRank"], quantile=g["EmissionBarQuantile"], exponent=g["EmissionGateExponent"],
-    )["next"]["subnets"]
+    )["next"]
     terms = {}
-    for netuid, award in awards.items():
+    for netuid, award in step["subnets"].items():
         values = snapshot.subnets[netuid]
         pool = dict(alpha_in=values["SubnetAlphaIn"], alpha_out=values["SubnetAlphaOut"],
                     alpha_reservoir=values["Swap.BalancerAlphaReservoir"])
@@ -125,7 +128,7 @@ def emission_terms(snapshot):
             "etao": etao_split(budget["alpha_out_q32"], values["SubnetEmissionWeights"],
                                values["SubnetGammaEmission"]),
         }
-    return terms
+    return step["emission_gate_bar"], terms
 
 
 def subnet_metrics(row, refund_block):
@@ -219,12 +222,13 @@ def subnet_record(values, refund_block, terms=None):
     return legacy, observed, site
 
 
-def rows(snapshot):
+def rows(snapshot, terms=None):
     """[(netuid, legacy, observed, site, values)] of the started non-root subnets (fields.snapshot_fields)
-    in today's order: ascending price."""
+    in today's order: ascending price. terms = emission_terms(snapshot)[1], computed when not given."""
     skip = set(not_started(snapshot))
     refund_block = snapshot.globals["TaoInRefundDeploymentBlock"]
-    terms = emission_terms(snapshot)
+    if terms is None:
+        _, terms = emission_terms(snapshot)
     found = [(netuid, *subnet_record(values, refund_block, terms.get(netuid)), values)
              for netuid, values in snapshot.subnets.items() if netuid not in skip]
     return sorted(found, key=lambda row: (row[1]["price"], row[0]))
@@ -245,8 +249,10 @@ def totals(snapshot, found):
     }
 
 
-def render_json(snapshot, found, run, now):
-    """run: the run's counters (calls ... wall_seconds) and its selfcheck; now: the write time."""
+def render_json(snapshot, found, run, now, bar):
+    """run: the run's counters (calls ... wall_seconds) and its selfcheck; now: the write time; bar: the
+    EmissionGateBar of the emission terms. When it is not H's stored bar (a refresh block), the top-level
+    `next` (PROJECTED-H+1, complete: its one key) shows it."""
     doc = {"time": now, "block": snapshot.block}
     for netuid, legacy, observed, *_ in found:
         doc[f"sn{netuid}"] = {**legacy, "observed": observed}
@@ -259,6 +265,8 @@ def render_json(snapshot, found, run, now):
         dereg_next=snapshot.subnet_to_prune,
         totals=totals(snapshot, found),
     )
+    if bar != snapshot.globals["EmissionGateBar"]:
+        doc["next"] = {"EmissionGateBar": str(bar)}
     doc["meta"] = {
         "block": snapshot.block,
         "hash": snapshot.block_hash,
@@ -311,11 +319,13 @@ def render_csv(found):
     return out.getvalue()
 
 
-def write(out_dir, snapshot, run, now):
-    """Render both files first, then replace each one atomically; return (JSON path, rows written)."""
-    found = rows(snapshot)
+def write(out_dir, snapshot, run, now, terms=None):
+    """Render both files first, then replace each one atomically; return (JSON path, rows written).
+    terms = emission_terms(snapshot), computed when not given."""
+    bar, terms = emission_terms(snapshot) if terms is None else terms
+    found = rows(snapshot, terms)
     texts = {
-        "dtaostats.json": render_json(snapshot, found, run, now),
+        "dtaostats.json": render_json(snapshot, found, run, now, bar),
         "dtaostats.csv": render_csv(found),
     }
     for name, text in texts.items():
