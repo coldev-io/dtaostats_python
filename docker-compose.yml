@@ -4,9 +4,11 @@ services:
   backend:
     build: .
     environment:
-      - NODE_URL
-      - RUN_EVERY_BLOCKS
-      - LOG_LEVEL
+      # The one place that names the live node (R-NET): the code has no default. "-", not ":-": a NODE_URL set
+      # but empty stays empty, and the program refuses it (exit 2). The two below pass through only when set.
+      NODE_URL: "${NODE_URL-https://entrypoint-finney.opentensor.ai:443}"
+      RUN_EVERY_BLOCKS:
+      LOG_LEVEL:
     volumes:
       - data:/data
     read_only: true  # the program writes only to the /data volume

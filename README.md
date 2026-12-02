@@ -10,9 +10,9 @@ from a finney node at one finalized block and writes the two files dtaostats.io 
 
 This builds the image and starts the project `coldev-p2`: one run every 10 finalized blocks (2 minutes),
 7 INFO lines a run, the two files in the `data` volume at `/data` (`docker compose cp
-backend:/data/dtaostats.json .` copies one out). It reaches one host, the public finney endpoint
-`https://entrypoint-finney.opentensor.ai:443`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL`
-to read your own node instead; `docker compose down` stops all reads.
+backend:/data/dtaostats.json .` copies one out). It reaches one host, the public finney entrypoint named on
+the `NODE_URL` line of `docker-compose.yml`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL` to
+read your own node instead (see Configuration); `docker compose down` stops all reads.
 
 ## What is the same, what is new
 
@@ -136,12 +136,18 @@ place: a reader never sees a partial file; a failed run keeps the last good file
 
 | setting | default | meaning |
 |---|---|---|
-| `NODE_URL` | `https://entrypoint-finney.opentensor.ai:443` | the JSON-RPC endpoint; direct (`*_proxy` ignored), no redirects |
+| `NODE_URL` | none in the code | the JSON-RPC endpoint, http:// or https://; direct (`*_proxy` ignored), no redirects |
 | `RUN_EVERY_BLOCKS` | `10` | a run every N finalized blocks; below 10 is refused |
 | `OUT_DIR` | `/data` | where the two files go |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `--once` | off | one run, exit 0 or 1 |
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
+
+The live node is named in one place only: the `NODE_URL` line of `docker-compose.yml`
+(`"${NODE_URL-<the public finney entrypoint>}"`), used when `NODE_URL` is not set. To read another node:
+`NODE_URL=http://<your node>:9944 docker compose up`, or set `NODE_URL` in the shell or an `.env` file. The
+code has no default: a missing, empty or non-http(s) `NODE_URL` exits 2 before any client is made, so no test
+or run can reach a node by accident.
 
 ## Running with the other parts
 
@@ -180,7 +186,7 @@ this program's own.
     pip install --require-hashes -r requirements-dev.txt
     python -m pytest
 
-`204 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`211 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from . import reads, selfcheck, writer
 from .rpc import Client, RateLimited
 
-DEFAULT_NODE_URL = "https://entrypoint-finney.opentensor.ai:443"
+NODE_SCHEMES = ("http", "https")  # NODE_URL has no default in the code (R-NET); see node_url
 BLOCK_SECONDS = 12
 MIN_EVERY_BLOCKS = 10  # the r3 cadence; a run's ~13 requests take 26 s of pacing, far inside 120 s
 RATE_LIMIT_PAUSE = 3600
@@ -104,6 +104,15 @@ def loop(client, out_dir, every_blocks, netuid=None):
         client.sleep(max(0.0, started + every_blocks * BLOCK_SECONDS - client.clock()))
 
 
+def node_url(value):
+    """NODE_URL as given when it names an http or https node, else None (unset, empty, blank, other schemes).
+
+    The code has no default (R-NET): a run reaches only the node its environment names, so no test or run can
+    reach one by accident. The one deploy default is the NODE_URL line of docker-compose.yml."""
+    scheme, sep, rest = (value or "").partition("://")
+    return value if scheme in NODE_SCHEMES and sep and rest and value.split() == [value] else None
+
+
 def _setup_logging(level):
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%dT%H:%M:%SZ")
     formatter.converter = time.gmtime
@@ -121,8 +130,12 @@ def main(argv=None):
     every = os.environ.get("RUN_EVERY_BLOCKS", str(MIN_EVERY_BLOCKS))
     if not every.isdigit() or int(every) < MIN_EVERY_BLOCKS:
         parser.error(f"RUN_EVERY_BLOCKS must be a whole number of at least {MIN_EVERY_BLOCKS}, not {every!r}")
+    url = node_url(os.environ.get("NODE_URL"))
+    if url is None:  # the value is not echoed: a node URL may carry a key
+        schemes = " or ".join(f"{scheme}://" for scheme in NODE_SCHEMES)
+        parser.error(f"NODE_URL must name a subtensor node, {schemes}; the program has no default")
     _setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
-    client = Client(os.environ.get("NODE_URL", DEFAULT_NODE_URL))  # the one client of this process
+    client = Client(url)  # the one client of this process
     out_dir = os.environ.get("OUT_DIR", "/data")
     if args.once:
         try:

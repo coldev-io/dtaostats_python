@@ -60,7 +60,8 @@ def test_golden_replay(tmp_path, caplog):
     assert lines[7:13] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
                            "stage=selfcheck s=0.000", "stage=terms s=0.000", "stage=write s=0.000"]
     assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
-    assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={tmp_path / 'b' / 'dtaostats.json'}")
+    out = tmp_path / "b" / "dtaostats.json"
+    assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={out}")
 
 
 def test_a_stage_line_carries_the_seconds_of_its_own_stage(caplog):
@@ -134,17 +135,36 @@ def test_the_loop_keeps_every_post_inside_the_pacing(tmp_path):
     assert [start for start, n in starts if n == 1] == [0.0, 120.0, 240.0, 360.0]
 
 
+def no_client(url):
+    raise AssertionError("no client may be made")
+
+
 @pytest.mark.parametrize("every", ["1", "2", "9", "0", "-10", "ten", "10.5", ""])
 def test_run_every_blocks_below_ten_fails_before_any_read(monkeypatch, capsys, every):
-    def no_client(url):
-        raise AssertionError("no client may be made")
-
     monkeypatch.setattr(main, "Client", no_client)
+    monkeypatch.setenv("NODE_URL", URL)
     monkeypatch.setenv("RUN_EVERY_BLOCKS", every)
     with pytest.raises(SystemExit) as stop:
         main.main([])
     assert stop.value.code == 2
     assert "RUN_EVERY_BLOCKS must be a whole number of at least 10" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "ws://x", "http://", "node.invalid:443", " http://node.invalid"])
+def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value):
+    """R-NET: the code has no default node. Unset, empty, blank or another scheme: exit 2, no Client made."""
+    monkeypatch.setattr(main, "Client", no_client)
+    monkeypatch.delenv("RUN_EVERY_BLOCKS", raising=False)
+    if value is None:
+        monkeypatch.delenv("NODE_URL", raising=False)
+    else:
+        monkeypatch.setenv("NODE_URL", value)
+    with pytest.raises(SystemExit) as stop:
+        main.main(["--once"])
+    assert stop.value.code == 2
+    err = capsys.readouterr().err
+    assert "NODE_URL must name a subtensor node, http:// or https://; the program has no default" in err
+    assert not hasattr(main, "DEFAULT_NODE_URL")
 
 
 @pytest.mark.parametrize("status, code", [(200, 0), (429, 1)])
@@ -160,8 +180,9 @@ def test_once_exit_code(tmp_path, monkeypatch, status, code):
         return Client(url, post=post, clock=clock, sleep=clock.sleep)
 
     monkeypatch.setattr(main, "Client", client)
+    monkeypatch.setenv("NODE_URL", URL)
     monkeypatch.setenv("OUT_DIR", str(tmp_path))
     monkeypatch.setenv("RUN_EVERY_BLOCKS", "10")
     assert main.main(["--once", "--selfcheck-netuid", str(SELFCHECK_NETUID)]) == code
-    assert made == [main.DEFAULT_NODE_URL]
+    assert made == [URL]  # the given URL is the one used
     assert (tmp_path / "dtaostats.json").exists() == (code == 0)
