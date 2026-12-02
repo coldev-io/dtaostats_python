@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import logging
 import os
 import signal
@@ -37,6 +38,21 @@ def parse_args(argv=None):
                    help="keep running, regenerating every --every blocks (env DTAOSTATS_LOOP=1)")
     p.add_argument("--every", type=int, default=int(env("DTAOSTATS_EVERY", "5")),
                    help="blocks between regenerations in --loop mode (default 5 = 1 min)")
+    c = p.add_argument_group("choices", "modelling choices the chain does not decide (README)")
+    c.add_argument("--root-sell", type=float, default=float(env("DTAOSTATS_ROOT_SELL", "1")),
+                   metavar="FRACTION",
+                   help="fraction of root dividends assumed claimed and sold in the headline "
+                        "drop/yield columns (default 1 = all, as on dtaostats.io)")
+    c.add_argument("--alpha-held", choices=("with-pending", "staked-only"),
+                   default=env("DTAOSTATS_ALPHA_HELD", "with-pending"),
+                   help="count emitted-but-unstaked alpha as held (default) or only staked+protocol")
+    c.add_argument("--alpha-burned", choices=("conservation", "counter"),
+                   default=env("DTAOSTATS_ALPHA_BURNED", "conservation"),
+                   help="alpha_burned = alpha_out - held (default) or the AlphaBurned counter")
+    c.add_argument("--yield-base", choices=("dividend-stake", "held"),
+                   default=env("DTAOSTATS_YIELD_BASE", "dividend-stake"),
+                   help="yield denominator: stake of dividend-earning hotkeys, net of take "
+                        "(default), or all alpha held without take (dtaostats.io)")
     p.add_argument("--save-snapshot", metavar="FILE",
                    help="also save the raw storage that was read (gzip JSON) for offline replays")
     p.add_argument("--from-snapshot", metavar="FILE", help="run offline from a saved snapshot")
@@ -47,6 +63,11 @@ def parse_args(argv=None):
         p.error("--days must be at least 28 (the 4-week columns need it)")
     if args.step < 1 or args.every < 1:
         p.error("--step and --every must be positive")
+    try:
+        args.choices = metrics.Choices(root_sell=args.root_sell, alpha_held=args.alpha_held,
+                                       alpha_burned=args.alpha_burned, yield_base=args.yield_base)
+    except ValueError as e:
+        p.error(str(e))
     return args
 
 
@@ -66,10 +87,12 @@ async def generate(source, block: int, block_hash: str, spec: int, args) -> tupl
         st = await fetch_state(source, block, block_hash, spec)
     with Timer("metrics + simulation", log) as t_calc:
         sn = model.build(st)
-        per_subnet, summary, chain_info = metrics.compute(sn, step=args.step, days=args.days)
+        per_subnet, summary, chain_info = metrics.compute(sn, step=args.step, days=args.days,
+                                                          choices=args.choices)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": spec, "simulation_step_blocks": args.step,
-            "simulation_days": args.days, **chain_info}
+            "simulation_days": args.days, "choices": dataclasses.asdict(args.choices),
+            **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta),
             output.render_csv(per_subnet), timings)

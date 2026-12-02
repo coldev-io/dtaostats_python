@@ -5,6 +5,7 @@ Formulas and the subtensor code paths they mirror are documented in DESIGN.md
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 
@@ -20,13 +21,38 @@ log = logging.getLogger(__name__)
 DAYS_PER_YEAR = 365.25
 
 
-def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict, dict]:
+@dataclasses.dataclass(frozen=True)
+class Choices:
+    """Modelling choices where the chain does not decide the answer (README "Choices")."""
+    root_sell: float = 1.0               # fraction of root dividends claimed and sold
+    alpha_held: str = "with-pending"     # or "staked-only": TotalAlphaStaked + protocol
+    alpha_burned: str = "conservation"   # or "counter": AlphaAssets.AlphaBurned
+    yield_base: str = "dividend-stake"   # or "held": all alpha held, no validator take
+
+    def __post_init__(self):
+        if not 0.0 <= self.root_sell <= 1.0:
+            raise ValueError("root_sell must be within [0, 1]")
+        for name, allowed in (("alpha_held", ("with-pending", "staked-only")),
+                              ("alpha_burned", ("conservation", "counter")),
+                              ("yield_base", ("dividend-stake", "held"))):
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"{name} must be one of {allowed}")
+
+
+def compute(sn: Subnets, step: int = 20, days: int = 28,
+            choices: Choices = Choices()) -> tuple[dict, dict, dict]:
     """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta")."""
+    if choices.alpha_held == "staked-only":
+        sn = dataclasses.replace(sn, pending=np.zeros(sn.n))
+    if choices.yield_base == "held":
+        sn = dataclasses.replace(sn, dividend_stake=sn.staked + sn.protocol + sn.pending,
+                                 validator_take=np.zeros(sn.n))
     x, y, w = sn.x, sn.y, sn.w
     price = np.where(x > 0, y / np.where(x > 0, x, 1), 0.0)       # legacy "price": TAO_in / alpha_in
     spot = C.balancer_price(x, y, w)                               # what swaps actually start at
     held = sn.staked + sn.protocol + sn.pending
-    burned = np.maximum(sn.alpha_out - held, 0.0)
+    burned = sn.burned_counter if choices.alpha_burned == "counter" \
+        else np.maximum(sn.alpha_out - held, 0.0)
     sellable = held - sn.protocol            # protocol-owned (chain-bought) alpha is never sold
     tao_locked = C.tao_left_after_selling(x, y, w, sellable)
     low_price = C.balancer_price(x + sellable, tao_locked, w)
@@ -54,12 +80,13 @@ def compute(sn: Subnets, step: int = 20, days: int = 28) -> tuple[dict, dict, di
     with Timer("simulation (3 scenarios)", log):
         # Column semantics of the original: price drop "due to root selling", est. yield
         # "including miner sell pressure". Root dividends now sit in beta baskets and are
-        # only sold when claimed, so the root-selling scenario assumes every epoch's root
-        # dividend is claimed and sold; the "no_root_sell" variant keeps it in the baskets.
+        # only sold when claimed: the headline scenarios assume the fraction
+        # choices.root_sell of every epoch's root dividend is claimed and sold (default:
+        # all, as on the original page); the "no_root_sell" variant keeps it all.
         base, miners, hold = simulate.run(sn, (
-            simulate.Scenario(root_sell=True),
-            simulate.Scenario(root_sell=True, miner_sell=True),
-            simulate.Scenario(root_sell=False)), days=days, step=step)
+            simulate.Scenario(root_sell=choices.root_sell),
+            simulate.Scenario(root_sell=choices.root_sell, miner_sell=True),
+            simulate.Scenario(root_sell=0.0)), days=days, step=step)
 
     def drop(res, d):
         d = 1.0 - res.price[d] / np.where(spot > 0, spot, np.nan)

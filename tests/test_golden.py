@@ -72,6 +72,23 @@ class GoldenTest(unittest.TestCase):
                 self.assertAlmostEqual(m["tao_dereg_excess"], r["tao_dereg_excess"], delta=0.05,
                                        msg=f"sn{n}")
 
+    def test_choices(self):
+        with self.assertRaises(ValueError):
+            metrics.Choices(root_sell=1.5)
+        with self.assertRaises(ValueError):
+            metrics.Choices(alpha_held="bogus")
+        out, _, _ = metrics.compute(self.sn, step=360, choices=metrics.Choices(
+            root_sell=0.0, alpha_held="staked-only", alpha_burned="counter"))
+        with open(REFERENCE) as f:
+            ref = json.load(f)
+        for n, m in out.items():
+            # strict staked + protocol is the original's alpha_held
+            self.assertAlmostEqual(m["alpha_held"] / ref[f"sn{n}"]["alpha_held"], 1.0, places=12)
+            self.assertEqual(m["alpha_burned"], self.out[n]["alpha_burned_counter"])
+            # no root selling: headline drop equals the no-root-sell variant
+            self.assertAlmostEqual(m["price_drop_four_weeks"],
+                                   m["price_drop_four_weeks_no_root_sell"], places=9)
+
     def test_output_matches_golden(self):
         with gzip.open(GOLDEN, "rt") as f:
             golden = json.load(f)

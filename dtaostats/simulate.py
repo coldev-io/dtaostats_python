@@ -17,9 +17,9 @@ blocks at a time for up to 28 days, applying the same per-block flow as
 
 Nobody trades. Two scenario knobs model the remaining automatic sellers:
 miners selling their incentive (``miner_sell``) and root stakers claiming
-their basket dividends to TAO (``root_sell``). Without ``root_sell`` root
-dividends stay in the validators' beta baskets: the chain no longer swaps
-root alpha automatically (staking/claim_root.rs sells only on claim).
+their basket dividends to TAO (``root_sell``, the fraction claimed and sold).
+Unclaimed root dividends stay in the validators' beta baskets: the chain no
+longer swaps root alpha automatically (staking/claim_root.rs sells only on claim).
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ CHECKPOINT_DAYS = (1, 7, 28)
 
 @dataclass(frozen=True)
 class Scenario:
-    root_sell: bool = False
+    root_sell: float = 0.0     # fraction of root dividends claimed and sold (0..1)
     miner_sell: bool = False
 
 
@@ -54,7 +54,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     """Simulate all scenarios at once; returns one SimResult per scenario."""
     k_s = len(scenarios)
     tile = lambda a: np.tile(np.asarray(a, dtype=float), (k_s, 1))
-    root_sell = np.array([[s.root_sell] for s in scenarios])
+    root_sell = np.array([[float(s.root_sell)] for s in scenarios])
     miner_sell = np.array([[s.miner_sell] for s in scenarios])
     n_blocks = days * C.BLOCKS_PER_DAY
     marks = {d * C.BLOCKS_PER_DAY: d for d in checkpoints if d <= days}
@@ -123,7 +123,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion
         sell = np.where(miner_sell, alpha_emission * miner * (1.0 - miner_burned), 0.0) \
-            + np.where(root_sell & root_sell_flag, root_alpha, 0.0)
+            + np.where(root_sell_flag, root_alpha * root_sell, 0.0)
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
         if gamma_to is not None:
             x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,
