@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coldev.local/dtaostats.schema.json",
   "title": "dtaostats.json",
-  "description": "Schema r2. Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys (SCHEMA r2 cfeeacf6947e). P2 adds optional keys under the P2 layout ruling with its Addenda A-C (9ae9d3801ef6): every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none (cm C0031). meta is optional here, so that today's site files (no meta) validate for the parity check; every P2 file must carry meta, and check_schema.py --p2 enforces it (Addendum C1). Every decimal string has no leading zeros (Addendum C2). The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
+  "description": "Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys. The backend adds optional keys, each described as a P2 addition: every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none. meta is optional here, so that today's site files (no meta) validate for the parity check; every file the backend writes carries meta, and check_schema.py --p2 enforces it. Every decimal string has no leading zeros. The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
   "type": "object",
   "required": [
     "time",
@@ -19,30 +19,30 @@
     },
     "emission_gate_bar": {
       "type": "number",
-      "description": "P2 addition: OBSERVED-H. share. The emission gate bar theta (EmissionGateBar, U64F64; 0 = gate off). Its H+1 value is next.EmissionGateBar. sell_scenario: none."
+      "description": "P2 addition: observed at block H. share. The emission gate bar theta (EmissionGateBar, U64F64; 0 = gate off). Its H+1 value is next.EmissionGateBar. sell_scenario: none."
     },
     "emission_gate_bar_bits": {
       "$ref": "#/$defs/bits",
-      "description": "P2 addition: OBSERVED-H. Raw twin of emission_gate_bar (U64F64 bits). sell_scenario: none."
+      "description": "P2 addition: observed at block H. Raw twin of emission_gate_bar (U64F64 bits). sell_scenario: none."
     },
     "emission_bar_rank": {
       "type": "integer",
-      "description": "P2 addition: OBSERVED-H. EmissionBarRank N (u16, default 32; 0 = q-mass mode). sell_scenario: none."
+      "description": "P2 addition: observed at block H. EmissionBarRank N (u16, default 32; 0 = q-mass mode). sell_scenario: none."
     },
     "block_emission": {
       "type": "number",
-      "description": "P2 addition: OBSERVED-H. TAO per block: the block emission (runtime API get_block_emission). sell_scenario: none."
+      "description": "P2 addition: observed at block H. TAO per block: the block emission (runtime API get_block_emission). sell_scenario: none."
     },
     "block_emission_rao": {
       "$ref": "#/$defs/rao",
-      "description": "P2 addition: OBSERVED-H. Raw twin of block_emission. sell_scenario: none."
+      "description": "P2 addition: observed at block H. Raw twin of block_emission. sell_scenario: none."
     },
     "dereg_next": {
       "type": [
         "integer",
         "null"
       ],
-      "description": "P2 addition: OBSERVED-H. netuid. The next subnet to deregister: non-root, past immunity, lowest SubnetMovingPrice, then the earliest registration (the page's 'dereg now'). null when the runtime answer, an Option, is None. sell_scenario: none."
+      "description": "P2 addition: observed at block H. netuid. The next subnet to deregister: non-root, past immunity, lowest SubnetMovingPrice, then the earliest registration (the page's 'dereg now'). null when the runtime answer, an Option, is None. sell_scenario: none."
     },
     "totals": {
       "$ref": "#/$defs/totals",
@@ -50,11 +50,11 @@
     },
     "next": {
       "$ref": "#/$defs/topNext",
-      "description": "P2 addition: PROJECTED-H+1 pre-drain: the one global counter of the 13 parity counters. Optional: the writer omits it until the step exists; complete when present. sell_scenario: none."
+      "description": "P2 addition: projected for block H+1, before any epoch drain: the one global counter of the 13 parity counters. Optional: the writer omits it until the step exists; complete when present. sell_scenario: none."
     },
     "meta": {
       "$ref": "#/$defs/meta",
-      "description": "P2 addition: run metadata, closed (ruling 4). Optional in this schema so that site files validate; required in every P2 file, checked by check_schema.py --p2 (Addendum C1). sell_scenario: none."
+      "description": "P2 addition: run metadata, closed. Optional in this schema so that site files validate; required in every file the backend writes, checked by check_schema.py --p2. sell_scenario: none."
     }
   },
   "patternProperties": {
@@ -150,11 +150,11 @@
         },
         "observed": {
           "$ref": "#/$defs/observed",
-          "description": "P2 addition: the OBSERVED-H group: chain values at H and pure functions of them; no model, no future step. sell_scenario: none."
+          "description": "P2 addition: the observed group: chain values at block H and pure functions of them; no model, no future step. sell_scenario: none."
         },
         "next": {
           "$ref": "#/$defs/subnetNext",
-          "description": "P2 addition: the PROJECTED-H+1 group: the block-start hook of H+1, before any epoch drain. Optional: the writer omits it until the step exists; when present, all 12 counters, and null fails (no cross-row rule). sell_scenario: none."
+          "description": "P2 addition: the projected group: the block-start hook of H+1, before any epoch drain. Optional: the writer omits it until the step exists; when present, all 12 counters, and null fails (no cross-row rule). sell_scenario: none."
         },
         "sim": {
           "$ref": "#/$defs/sim",
@@ -172,7 +172,7 @@
     },
     "observed": {
       "type": "object",
-      "description": "OBSERVED-H values of one subnet. Every key is declared; keys are optional.",
+      "description": "The observed values of one subnet, at block H. Every key is declared; keys are optional.",
       "properties": {
         "moving_price": {
           "type": "number",
@@ -442,7 +442,7 @@
     },
     "subnetNext": {
       "type": "object",
-      "description": "PROJECTED-H+1 pre-drain: 12 of the 13 parity counters of one subnet, as raw decimal strings, keyed by their chain storage names. All 12 are required.",
+      "description": "Projected for block H+1, before any epoch drain: 12 of the 13 parity counters of one subnet, as raw decimal strings, keyed by their chain storage names. All 12 are required.",
       "required": [
         "SubnetTaoInEmission",
         "SubnetExcessTao",
@@ -511,7 +511,7 @@
     },
     "topNext": {
       "type": "object",
-      "description": "PROJECTED-H+1 pre-drain, global.",
+      "description": "Projected for block H+1, before any epoch drain: the global counter.",
       "required": [
         "EmissionGateBar"
       ],
@@ -697,11 +697,11 @@
       "properties": {
         "tao_in_total": {
           "type": "number",
-          "description": "OBSERVED-H. TAO: the sum of tao_in over the listed rows, i.e. the non-root, started subnets ('tao in pools ... total' on the page). sell_scenario: none."
+          "description": "Observed at block H. TAO: the sum of tao_in over the listed rows, i.e. the non-root, started subnets ('tao in pools ... total' on the page). sell_scenario: none."
         },
         "root_sell_tao_observed_rao": {
           "$ref": "#/$defs/rao",
-          "description": "OBSERVED-H. TAO rao: the sum of SubnetRootSellTao over ALL subnets at H, root and not-started included, not only the rows. A per-block counter (the block-start hook clears it), so it is comparable with root_sell_tao_per_block. sell_scenario: none."
+          "description": "Observed at block H. TAO rao: the sum of SubnetRootSellTao over ALL subnets at H, root and not-started included, not only the rows. A per-block counter (the block-start hook clears it), so it is comparable with root_sell_tao_per_block. sell_scenario: none."
         },
         "root_sell_tao_per_block": {
           "type": [
@@ -715,7 +715,7 @@
     },
     "meta": {
       "type": "object",
-      "description": "Run metadata: the 21 keys of ruling 4, all required when meta is present, and the run's settings and choices (optional, so that files written before them still pass; the program always writes both). Nothing else. meta itself is required in P2 files only (check_schema.py --p2; Addendum C1).",
+      "description": "Run metadata: 21 fixed keys, all required when meta is present, and the run's settings and choices (optional, so that files written before them still pass; the program always writes both). Nothing else. meta itself is required only in the files the backend writes (check_schema.py --p2).",
       "required": [
         "block",
         "hash",
@@ -875,7 +875,7 @@
             "yield_4wpct": "root_miner",
             "new_default": "none"
           },
-          "description": "P2 addition: the sell-scenario policy, a fixed object (Addendum A6): legacy yield_4wpct uses root_miner, a new field defaults to none, and every run computes all three scenarios (sim keys). sell_scenario: none."
+          "description": "P2 addition: the sell-scenario policy, a fixed object: legacy yield_4wpct uses root_miner with the default selling choices (with others, the scenario that ROOT_SELL and MINER_SELL in meta.choices pick), a new field defaults to none, and every run computes all three scenarios (sim keys). sell_scenario: none."
         },
         "oracle": {
           "$ref": "#/$defs/oracle",
@@ -887,14 +887,14 @@
         },
         "labels": {
           "$ref": "#/$defs/labels",
-          "description": "P2 addition: the fixed label of each group (ruling 4). sell_scenario: none."
+          "description": "P2 addition: the fixed label of each group. sell_scenario: none."
         },
         "not_started": {
           "type": "array",
           "items": {
             "type": "integer"
           },
-          "description": "P2 addition: netuids with FirstEmissionBlockNumber None AND SubtokenEnabled false. They have no row, as on the site; check_schema.py fails a row for a listed netuid (Addendum C4). sell_scenario: none."
+          "description": "P2 addition: netuids with FirstEmissionBlockNumber None AND SubtokenEnabled false. They have no row, as on the site; check_schema.py fails a row for a listed netuid. sell_scenario: none."
         },
         "model_pending": {
           "type": "array",
@@ -910,15 +910,15 @@
         },
         "rejected_lots": {
           "$ref": "#/$defs/rejectedLots",
-          "description": "P2 addition: per scenario, the claim slices burned on TerminalLiquidity (ruling 4). sell_scenario: the key."
+          "description": "P2 addition: per scenario, the claim slices burned on TerminalLiquidity. sell_scenario: the key."
         },
         "alpha_held_source": {
           "type": "string",
-          "description": "P2 addition: how alpha_held is computed. Today the one value 'alpha_out - AlphaAssets.AlphaBurned' (ruling 4); the alpha_held route is decided at G1. sell_scenario: none."
+          "description": "P2 addition: how alpha_held is computed, in words: the definition that the run's ALPHA_HELD choice (meta.choices) selects. sell_scenario: none."
         },
         "selfcheck": {
           "$ref": "#/$defs/selfcheck",
-          "description": "P2 addition: the runtime self-check of this run (r3 section 7.4). sell_scenario: none."
+          "description": "P2 addition: the runtime self-check of this run. sell_scenario: none."
         },
         "settings": {
           "type": "object",
@@ -999,7 +999,7 @@
     },
     "labels": {
       "type": "object",
-      "description": "Fixed values. SA00 phase names: at-H, pre-drain, post-drain, post-step, end-of-block.",
+      "description": "Fixed values: the label of each group, naming when in the chain's blocks its values hold.",
       "required": [
         "observed",
         "next",
@@ -1009,24 +1009,24 @@
         "observed": {
           "type": "string",
           "const": "OBSERVED-H",
-          "description": "SA00 phase at-H: stored at the end of block H."
+          "description": "Values stored at the end of block H."
         },
         "next": {
           "type": "string",
           "const": "PROJECTED-H+1 pre-drain",
-          "description": "SA00 phase pre-drain: the block-start hook of H+1, before any epoch drain."
+          "description": "The block-start hook of H+1, before any epoch drain."
         },
         "sim": {
           "type": "string",
           "const": "SIMULATED",
-          "description": "A horizon run; SA00 phase post-step (Addendum A6)."
+          "description": "The forecast: values at the end of each horizon's last block."
         }
       },
       "additionalProperties": false
     },
     "rejectedLots": {
       "type": "object",
-      "description": "The count of burned claim slices per scenario (Addendum A6). Keys are optional.",
+      "description": "The count of burned claim slices per scenario. Keys are optional.",
       "properties": {
         "none": {
           "type": "integer"
@@ -1050,14 +1050,14 @@
       "properties": {
         "netuid": {
           "type": "integer",
-          "description": "The subnet checked in this run (rotation, r3 section 7.4)."
+          "description": "The subnet checked in this run (the rotation, or --selfcheck-netuid)."
         },
         "ok": {
           "type": "boolean"
         },
         "mismatches": {
           "type": "integer",
-          "description": "The count of oracle answers that differ from P2's own result (Addendum A6)."
+          "description": "The count of the chain's runtime answers that differ from the backend's own result."
         }
       },
       "additionalProperties": false

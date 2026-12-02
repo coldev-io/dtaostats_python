@@ -211,7 +211,7 @@ a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cel
 max(NetworkRegisteredAt, 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in
 `alpha_protocol` and `tao_dereg_excess` is written `0`.
 
-The contract is `schema/dtaostats.schema.json` (sha12 8de96e4da629; the frontend and the docs copy it):
+The contract is `schema/dtaostats.schema.json` (sha12 b9948b774825; the frontend and the docs copy it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
