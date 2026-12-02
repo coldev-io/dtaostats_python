@@ -20,7 +20,8 @@ TEXT = (REPO / "docker-compose.yml").read_text()
 # full-line comments out, and inline " # ..." comments (the context's ".git#<sha>" has no space before "#")
 LINES = ["" if line.lstrip().startswith("#") else re.sub(r"\s+#\s.*$", "", line) for line in TEXT.splitlines()]
 SMOKE = ("node-standin", "backend-smoke", "web-smoke", "smoke")
-CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-https://github\.com/coldev-io/dtaostats_frontend\.git#[0-9a-f]{40}\}"')
+# the USER's fork (cm C0051): a build by git URL + sha needs a repo whose refs carry the sha
+CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-https://github\.com/randy707-star/dtaostats_frontend\.git#[0-9a-f]{40}\}"')
 PYTHON = "    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b\n"
 SMOKE_CONTEXT = "mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>"
 SMOKE_UP = ("P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build "
@@ -132,6 +133,7 @@ def test_a_plain_up_starts_the_writer_and_the_page_and_nothing_of_the_smoke():
 def test_web_is_p1s_image_from_p1s_repo_at_a_full_sha_with_the_sibling_clone_override():
     assert [line for line in LINES if "P1_CONTEXT" in line] == [line for line in LINES if CONTEXT.fullmatch(line)]
     assert len([line for line in LINES if CONTEXT.fullmatch(line)]) == 1
+    assert "coldev-io" not in "\n".join(LINES)  # not upstream: it holds P1's sha only after a merge
     assert "PROVISIONAL" in TEXT.split("    context:")[0].rsplit("x-web:", 1)[1]  # the freeze note, just above
     assert block("build:", 2) == [line for line in LINES if CONTEXT.fullmatch(line)][0] + "\n"
 

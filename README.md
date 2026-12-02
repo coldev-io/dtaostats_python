@@ -124,10 +124,9 @@ fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON nu
 denominator is 0.0, so legacy keys stay numbers; only `yield_4wpct` is null, listed in `meta.model_pending`.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
-`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95
-unique header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt,
-4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and
-`tao_dereg_excess` is written `0`.
+`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95 unique
+header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128;
+`observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
 
 The contract is SCHEMA r1c, `schema/dtaostats.schema.json` (sha12 18f9fa36cb9f, the same bytes in P1 and P3):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8192 mismatches=0`,
@@ -207,10 +206,11 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`265 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`267 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
+The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock`, `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.
 
 ## Dependencies
 

@@ -4,9 +4,10 @@ name: coldev-p2  # team rule: every compose project and container on the shared 
 # web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no capability.
 x-web: &web
   build:
-    # P1's repo at a full sha. PROVISIONAL: P1's HEAD today; cm sets P1's frozen sha here at the freeze (P1 freezes
-    # before P2). To build a sibling clone instead: P1_CONTEXT=../dtaostats_frontend.
-    context: "${P1_CONTEXT-https://github.com/coldev-io/dtaostats_frontend.git#eabd178d1bd6d07ae04ec8c1f954e01ebb7aee72}"
+    # P1's repo (the USER's fork) at a full sha. PROVISIONAL: P1's HEAD today. cm sets the fork URL's frozen sha here
+    # at the freeze (P1 first, then P2), because a build by git URL + sha needs a repo whose refs carry that sha, and
+    # upstream holds it only after a merge. To build a sibling clone instead: P1_CONTEXT=../dtaostats_frontend.
+    context: "${P1_CONTEXT-https://github.com/randy707-star/dtaostats_frontend.git#eabd178d1bd6d07ae04ec8c1f954e01ebb7aee72}"
   read_only: true
   tmpfs:
     - /tmp:size=64m
