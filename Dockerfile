@@ -21,4 +21,7 @@ COPY SCHEMA.md ./
 
 USER dtaostats
 ENV DTAOSTATS_OUT_DIR=/out
+# healthy while the output JSON is younger than 2 minutes (it is rewritten every block)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+  CMD ["python", "-c", "import os,sys,time; p=os.path.join(os.environ.get('DTAOSTATS_OUT_DIR','.'),'dtaostats.json'); sys.exit(not os.path.exists(p) or time.time()-os.path.getmtime(p)>120)"]
 CMD ["python", "-m", "dtaostats", "--loop"]

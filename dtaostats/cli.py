@@ -13,7 +13,7 @@ from . import __version__, metrics, model, output
 from .rpc import RpcClient, RpcError
 from .storage import (LiveSource, SnapshotSource, StateCache, fetch_state, load_snapshot,
                       save_snapshot)
-from .util import Timer, redact_url
+from .util import RedactFilter, Timer, redact_url
 
 log = logging.getLogger("dtaostats")
 
@@ -164,11 +164,19 @@ async def generate(source, block: int, block_hash: str, spec: int, args,
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": st.spec_version, "simulation_step_blocks": args.step,
             "choices": dataclasses.asdict(args.choices), "json_extras": args.json_extras,
-            **chain_info}
+            "settings": effective_settings(args), **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2),
                "forecast_block": chain_info["forecast_block"], "spec": st.spec_version}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
             output.render_csv(per_subnet), timings)
+
+
+def effective_settings(args) -> dict:
+    """Every setting this run uses (meta.settings), node URL redacted."""
+    return {"url": redact_url(args.url), "archive_url": redact_url(args.archive_url),
+            "loop": args.loop, "every": args.every, "forecast_every": args.forecast_every,
+            "horizons": args.horizons, "step": args.step, "per_block_dir": bool(args.per_block_dir),
+            "per_block_keep": args.per_block_keep, "json_extras": args.json_extras}
 
 
 _warned_public = False
@@ -382,6 +390,9 @@ def main(argv=None):
                         else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    redact = RedactFilter([args.url, args.archive_url])     # also inside tracebacks
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(redact)
     if args.loop and not args.from_snapshot:
         asyncio.run(daemon(args))
         return

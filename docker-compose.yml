@@ -42,10 +42,10 @@ services:
     volumes:
       - ${DTAOSTATS_OUT:-./out}:/out
     healthcheck:
-      # healthy while dtaostats.json is younger than 5 minutes
+      # healthy while dtaostats.json is younger than 2 minutes (rewritten every block)
       test: ["CMD", "python", "-c",
-             "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/out/dtaostats.json')>300)"]
-      interval: 60s
+             "import os,sys,time; p='/out/dtaostats.json'; sys.exit(not os.path.exists(p) or time.time()-os.path.getmtime(p)>120)"]
+      interval: 30s
       timeout: 5s
       start_period: 120s
       retries: 3

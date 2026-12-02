@@ -53,7 +53,7 @@ Rules:
 | `alpha_burned_total` | α (mixed subnets) | Σ `alpha_burned` |
 | `locked_increase_per_block` | τ | change of Σ `tao_locked` up to the shortest horizon, per block |
 | `dereg_next` | netuid | the subnet `get_network_to_prune` would pick now. It may not be listed: subnets appear only after their first emission |
-| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks`, `horizons`, `forecast_block` (block of the state the forecast keys were simulated from), `choices`, `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
+| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks`, `horizons`, `forecast_block` (block of the state the forecast keys were simulated from), `choices`, `settings` (every setting of the run, node URLs as scheme://host:port), `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
 | `sn<N>` | object | per subnet, below |
 
 ## Per subnet

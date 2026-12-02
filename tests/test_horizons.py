@@ -68,6 +68,14 @@ class DaemonTest(unittest.TestCase):
         with self.assertLogs("dtaostats", "WARNING"):
             self.assertEqual(cli.next_block(100, 200, 1), 200)  # too far behind: jump
 
+    def test_effective_settings_in_meta_are_redacted(self):
+        args = cli.parse_args(["--url", "wss://u:pw@node.example:9944/k/secret", "--every", "2",
+                               "--horizons", "1d,3d"])
+        s = cli.effective_settings(args)
+        self.assertEqual(s["url"], "wss://node.example:9944")
+        self.assertEqual((s["every"], s["horizons"]), (2, "1d,3d"))
+        self.assertNotIn("secret", json.dumps(s))
+
     def test_per_block_retention(self):
         with tempfile.TemporaryDirectory() as d:
             for b in range(95, 105):
