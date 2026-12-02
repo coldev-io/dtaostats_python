@@ -1,6 +1,7 @@
 """Shared fixtures, and the network guard: no test reaches a host other than this machine."""
 
 import socket
+import sys
 
 import pytest
 
@@ -8,6 +9,48 @@ from dtaostats.rpc import Client
 from .fakes import GOLDEN_SPACING, FakeClock, FakeNode
 
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _audit(event, args):
+    """A second layer under the guard below, for the whole test process: a Python audit hook, which sees name lookups
+    and connections made below the patched functions. A lookup of, or a connection to, a host other than loopback
+    raises; so does a network event raised with no arguments (the forecast tests check the hook that way, and match
+    the text "R-NET" in its message). Creating a socket reaches nothing and passes."""
+    if not event.startswith(("socket.", "http.client.", "urllib.Request")):
+        return
+    if not args:
+        raise RuntimeError(f"R-NET: {event} refused")
+    host = None
+    if event == "socket.getaddrinfo":
+        host = args[0]
+    elif event == "socket.connect" and isinstance(args[1], tuple) and args[1]:
+        host = args[1][0]
+    if host is not None and (host.decode() if isinstance(host, bytes) else host) not in LOOPBACK:
+        raise RuntimeError(f"R-NET: {event} {host!r} refused: tests reach only loopback")
+
+
+sys.addaudithook(_audit)
+
+# The four long forecast tests (about 13 minutes together on one core): they run only with --slow.
+SLOW = (
+    "test_forecast.py::ForecastTests::test_day_network_conservation_and_determinism",
+    "test_forecast.py::ForecastTests::test_public_contract_at_full_horizons",
+    "test_entry.py::ForecastEntryTests::test_terminal_fields_at_configured_horizon",
+    "test_sim_adapter.py::test_the_files_root_sale_is_the_forecasts_own_one_day_total",
+)
+
+
+def pytest_addoption(parser):
+    parser.addoption("--slow", action="store_true", help="also run the four long forecast tests")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--slow"):
+        return
+    skip = pytest.mark.skip(reason="a long forecast test: run it with --slow")
+    for item in items:
+        if item.nodeid.endswith(SLOW):
+            item.add_marker(skip)
 
 
 class NetworkBlocked(Exception):

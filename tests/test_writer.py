@@ -61,7 +61,8 @@ RUN = {"calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_sec
        "wall_seconds": 3.5, "selfcheck": {"netuid": 5, "ok": True, "mismatches": 0}}
 META_KEYS = [
     "block", "hash", "time", "spec_version", "calls", "requests", "bytes_up", "bytes_down", "http_seconds",
-    "wall_seconds", "sim_s", "step", "sell_scenario", "oracle", "version", "labels", "not_started",
+    "wall_seconds", "sim_s", "horizons", "sim_block", "sim_age_blocks", "sim_labels", "step", "sell_scenario",
+    "oracle", "version", "labels", "not_started",
     "model_pending", "rejected_lots", "alpha_held_source", "selfcheck",
 ]
 
@@ -352,11 +353,12 @@ def test_write(tmp_path):
     assert doc["meta"] == {
         "block": 9_631_806, "hash": "0xabc", "time": "2026-12-02T03:47:33.104Z", "spec_version": 497,
         "calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_seconds": 0.5,
-        "wall_seconds": 3.5, "sim_s": 0.0, "step": 1,
+        "wall_seconds": 3.5, "sim_s": 0.0, "horizons": [7200, 50400, 201600], "sim_block": None,
+        "sim_age_blocks": None, "sim_labels": None, "step": 1,
         "sell_scenario": {"yield_4wpct": "root_miner", "new_default": "none"}, "oracle": "maintained",
         "version": __version__,
         "labels": {"observed": "OBSERVED-H", "next": "PROJECTED-H+1 pre-drain", "sim": "SIMULATED"},
-        "not_started": [2], "model_pending": ["yield_4wpct", "root_sell_tao_per_block"], "rejected_lots": {},
+        "not_started": [2], "model_pending": ["yield_4wpct", "root_sell_tao_per_block", "sim"], "rejected_lots": {},
         "alpha_held_source": "alpha_out - AlphaAssets.AlphaBurned",
         "selfcheck": {"netuid": 5, "ok": True, "mismatches": 0},
     }

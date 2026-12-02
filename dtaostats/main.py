@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 
 from . import __version__, config, reads, selfcheck, writer
+from .forecast import legacy, publish, runner
 from .rpc import PUBLIC_SPACING, Client, RateLimited, RpcError, public
 
 RATE_LIMIT_PAUSE = 3600
@@ -36,7 +37,7 @@ class State:
 class Stages:
     """One DEBUG line per finished stage of a run, with its elapsed seconds on the client's clock: head (the block's
     hash), read (the POSTs after it), decode, selfcheck, terms (the chain functions for the next block's hook terms),
-    write. `seconds` keeps each stage's time for the run's one INFO line."""
+    forecast (what the files show of it), write. `seconds` keeps each stage's time for the run's one INFO line."""
 
     def __init__(self, clock):
         self.clock = clock
@@ -62,15 +63,18 @@ def meta_settings(settings, client):
         "out_dir": settings.out_dir,
         "log_level": settings.log_level,
         "catch_up_blocks": settings.catch_up_blocks,
+        "sim_workers": settings.sim_workers,
     }
 
 
-def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, prune=True):
+def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, prune=True, sim=None):
     """One run, at block number `block` (its hash from chain_getBlockHash), or at the finalized head when `block` is
     None. Writes the latest pair and, when settings keep block files, blocks/dtaostats-<block>.json; logs one INFO
     line. settings (config.Config) go to meta.settings, with meta.choices; without them neither key is written and
     no block file is kept. The client is the process's one client, so its pacing window carries over from the last
-    run; this run's counters are the difference of the client's totals."""
+    run; this run's counters are the difference of the client's totals. sim: the loop's forecast (runner.Forecast):
+    the files show what it publishes at this block, and a new forecast run may start from this block once it is
+    written; without it the files show no forecast."""
     before = client.counters()
     started = client.clock()
     stages = Stages(client.clock)
@@ -103,16 +107,22 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
     extra = {} if settings is None else {"settings": meta_settings(settings, client), "choices": {}}
-    path, rows = writer.write(out_dir, snap, {**counters, "selfcheck": check, **extra}, (now or time.time)(), terms)
+    horizons = publish.DEFAULT_HORIZONS if settings is None else settings.horizons
+    view = publish.View(snap.block, tuple(horizons)) if sim is None else sim.view(snap.block)
+    stages.done("forecast")
+    run_info = {**counters, "selfcheck": check, **extra, "sim": view}
+    path, rows = writer.write(out_dir, snap, run_info, (now or time.time)(), terms)
     keep_block(path, snap.block, 0 if settings is None else settings.retention_blocks, prune)
     stages.done("write")
+    if sim is not None:
+        sim.after_write(snap)
     undefined = sum(1 for *_, site, _ in writer.rows(snap, terms[1]) if site["undefined"])
     read = stages.seconds["head"] + stages.seconds["read"]
-    log.info("block=%d calls=%d/%d mb_down=%.3f read_s=%.1f compute_s=%.1f total_s=%.1f forecast_age=none "
+    log.info("block=%d calls=%d/%d mb_down=%.3f read_s=%.1f compute_s=%.1f total_s=%.1f forecast_age=%s "
              "rows=%d selfcheck=%s undefined=%d",
              snap.block, counters["calls"], counters["requests"], counters["bytes_down"] / 1e6, read,
-             sum(stages.seconds.values()) - read, client.clock() - started, rows, "ok" if check["ok"] else "fail",
-             undefined)
+             sum(stages.seconds.values()) - read, client.clock() - started,
+             "none" if view.age is None else view.age, rows, "ok" if check["ok"] else "fail", undefined)
     state.block, state.netuids = snap.block, answers.netuids
     return snap.block
 
@@ -169,8 +179,9 @@ def backoff(failures):
     return min(cap, first * 2 ** (failures - 1))
 
 
-def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
-    """Writes every finalized block in order until `stop` is set; returns then (the caller exits 0).
+def loop(client, settings, netuid=None, stop=None, wait=None, now=None, sim=None):
+    """Writes every finalized block in order until `stop` is set; returns then (the caller exits 0). sim: the
+    forecast (runner.Forecast), polled once a pass and handed to each run; the caller stops it.
 
     A pass polls the finalized head (chain_getFinalizedHead; when its hash is new, chain_getHeader for its number;
     one attempt each). When the head is 1 to CATCH_UP_BLOCKS blocks past the newest block written, each missing block
@@ -190,6 +201,8 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
     failures, down_since = 0, None
     while not stop.is_set():
         ran = False
+        if sim is not None:
+            sim.poll()
         try:
             head = client.call("chain_getFinalizedHead", retry=False)
             if down_since is not None:
@@ -200,7 +213,7 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
                 for block in to_run(state.block, number, settings.catch_up_blocks):
                     if stop.is_set():
                         break
-                    run(client, state, settings.out_dir, netuid, now, block, settings)
+                    run(client, state, settings.out_dir, netuid, now, block, settings, sim=sim)
                     ran = True
                 else:
                     seen = head
@@ -242,7 +255,8 @@ def start_line(settings, client, mode):
             f"REQUEST_SPACING={client.spacing}{floor if public(settings.node_url) else ''} "
             f"POLL_SECONDS={settings.poll_seconds} RETENTION_BLOCKS={settings.retention_blocks} "
             f"CATCH_UP_BLOCKS={settings.catch_up_blocks} HORIZONS={','.join(map(str, settings.horizons))} "
-            f"OUT_DIR={settings.out_dir} LOG_LEVEL={settings.log_level} spec={reads.SPEC_VERSION}")
+            f"SIM_WORKERS={settings.sim_workers} OUT_DIR={settings.out_dir} LOG_LEVEL={settings.log_level} "
+            f"spec={reads.SPEC_VERSION}")
 
 
 def _setup_logging(level):
@@ -272,6 +286,10 @@ def main(argv=None):
         settings = config.load()
     except config.ConfigError as error:  # one line, exit 2, no client made
         parser.exit(2, f"{parser.prog}: {error}\n")
+    selling = {name: os.environ[name] for name in ("ROOT_SELL", "MINER_SELL") if name in os.environ}
+    refused = legacy.refused(selling)
+    if refused:  # the same: one line, exit 2, no client made
+        parser.exit(2, f"{parser.prog}: {refused}\n")
     _setup_logging(settings.log_level)
     client = Client(settings.node_url, spacing=settings.request_spacing)  # the one client of this process
     once = args.once or args.block is not None
@@ -290,5 +308,9 @@ def main(argv=None):
     stop = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, stop_handler(stop))
-    loop(client, settings, args.selfcheck_netuid, stop)
+    sim = runner.Forecast(settings)
+    try:
+        loop(client, settings, args.selfcheck_netuid, stop, sim=sim)
+    finally:
+        sim.stop()
     return 0

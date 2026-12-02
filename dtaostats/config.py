@@ -19,7 +19,8 @@ DEFAULTS = {
     "POLL_SECONDS": "1.0",  # the wait before the next look at the finalized head when it has not moved
     "RETENTION_BLOCKS": "7200",  # the newest block files kept in <OUT_DIR>/blocks; 0 keeps none
     "CATCH_UP_BLOCKS": "100",  # the furthest behind the head the loop still writes every block; further, it jumps
-    "HORIZONS": "7200,50400,201600",  # the simulation horizons in blocks; parsed and checked, not used yet
+    "HORIZONS": "7200,50400,201600",  # the forecast horizons in blocks: 1 day, 1 week, 4 weeks
+    "SIM_WORKERS": "3",  # the forecast's child processes: its three scenarios run this many at a time
     "OUT_DIR": "/data",
     "LOG_LEVEL": "INFO",
 }
@@ -40,6 +41,7 @@ class Config:
     out_dir: str
     log_level: str
     catch_up_blocks: int = 100
+    sim_workers: int = 3
 
 
 def node_url(value):
@@ -82,6 +84,12 @@ def _horizons(value):
                       f"not {value!r}")
 
 
+def _workers(value):
+    if value in ("1", "2", "3"):
+        return int(value)
+    raise ConfigError(f"SIM_WORKERS must be 1, 2 or 3 (the forecast's three scenarios), not {value!r}")
+
+
 def load(environ=os.environ):
     """The settings from `environ`, each checked; ConfigError names the first bad one. An empty value is a bad
     value, not the default (docker-compose.yml passes "-" defaults, so only an unset name takes the default)."""
@@ -105,4 +113,5 @@ def load(environ=os.environ):
         out_dir=out_dir,
         log_level=level,
         catch_up_blocks=_blocks("CATCH_UP_BLOCKS", value["CATCH_UP_BLOCKS"], 1),
+        sim_workers=_workers(value["SIM_WORKERS"]),
     )

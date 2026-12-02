@@ -84,7 +84,7 @@ def execute_chain_buy_and_inject(block, rows, terms, credit_rao, *, funding=None
     low = high = credit_rao
     stakes = [0, 0]
     refund_possible = False
-    states, alternatives, reasons, fills = {}, {}, {}, {}
+    states, alternatives, reasons, fills, pot_spend = {}, {}, {}, {}, {}
     for n, original in rows.items():
         if n not in terms:
             states[n], alternatives[n] = original.copy(), [original.copy()]
@@ -107,11 +107,20 @@ def execute_chain_buy_and_inject(block, rows, terms, credit_rao, *, funding=None
                 choices.append((False, True))
             else:
                 choices.append((value,))
+        if low == high and not uncertainty:
+            row, rest, stake, fill = _pool_branch(block, original, amounts, low, **options)
+            refund_possible |= bool(fill and fill["error"] and options["refund_succeeds"])
+            states[n], alternatives[n], fills[n] = row, [row], fill
+            pot_spend[n] = low - rest
+            stakes[0] += stake
+            stakes[1] += stake
+            low = high = rest
+            continue
         # Spending behavior can change only at one of these thresholds (tao.rs:270-279).
         budgets = {low, high}
         for threshold in (excess, tao, excess + tao):
             budgets.update(x for x in (threshold - 1, threshold) if low <= x <= high)
-        variants, remaining, stake_deltas, receipts = [], [], [], []
+        variants, remaining, stake_deltas, receipts, spent = [], [], [], [], []
         for values in product(*choices):
             flags = dict(zip(options, values))
             for balance in budgets:
@@ -121,6 +130,7 @@ def execute_chain_buy_and_inject(block, rows, terms, credit_rao, *, funding=None
                 if row not in variants:
                     variants.append(row)
                 remaining.append(rest)
+                spent.append(balance - rest)
                 stake_deltas.append(stake)
                 receipts.append(fill)
         reason = "unrecorded " + ", ".join(uncertainty or ["available credit"])
@@ -130,7 +140,8 @@ def execute_chain_buy_and_inject(block, rows, terms, credit_rao, *, funding=None
         keys = set().union(*(row.keys() for row in variants))
         states[n] = {k: common([row.get(k) for row in variants], reason) for k in keys}
         alternatives[n], reasons[n], fills[n] = variants, reason, common(receipts, reason)
+        pot_spend[n] = common(spent, reason)
     return dict(block=block + 1, phase=PRE, subnets=states, alternatives=alternatives,
-                branch_reasons=reasons, fills=fills, refund_possible=refund_possible,
+                branch_reasons=reasons, fills=fills, refund_possible=refund_possible, pot_spend=pot_spend,
                 stake_delta=common(stakes, "unrecorded funding"),
                 recycled_credit_rao=common([str(low), str(high)], "unrecorded credit resolution/refund"))

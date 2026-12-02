@@ -107,7 +107,7 @@ def test_every_client_in_the_tests_has_a_fake_post_or_the_loopback_server():
         for owner in {owner for owner, call in calls if ast.unparse(call.func) == "main.main"}:
             assert any(ast.unparse(call).startswith("monkeypatch.setattr(main, 'Client', ")
                        for name, call in calls if name == owner), f"{path.name}: {owner}"
-    assert sorted(kinds) == ["fake post"] * 12 + ["guard test", "loopback"]
+    assert sorted(kinds) == ["fake post"] * 17 + ["guard test", "loopback"]
     server = Loopback(200)
     try:
         assert urlsplit(server.url).hostname == "127.0.0.1"

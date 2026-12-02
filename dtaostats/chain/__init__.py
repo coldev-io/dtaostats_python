@@ -1,1 +1,2 @@
-"""Chain functions 2-8, 11 and 12 (gpt-1 turns 2 and 3, checked: REVIEW 630bf678a47b, 1ca5070c9374): exact v497 integer arithmetic."""
+"""The chain's own arithmetic for runtime 497, in exact integers: emission, the gate, pool injections, swaps, one
+block of the block-start hook (sim), and the multi-block forecast built on it (forecast)."""

@@ -1,14 +1,26 @@
+from bisect import bisect_right
 import unittest
 
 from dtaostats.chain.amm import Pool, prices_and_anchors
 from dtaostats.chain.buys import injection_terms
-from dtaostats.chain.emission import SUPPLY, Subnet, alpha_issuance, issuance_emission, root_proportion
+from dtaostats.chain.emission import SUPPLY, Subnet, alpha_issuance, issuance_emission, root_proportion, schedule
 from dtaostats.chain.etao import accrue_split, canonical_weights
 from dtaostats.chain.fixed import Q32, Q64, U64_MAX
 from dtaostats.chain.gate import gate_and_awards
 
 
 class IssuanceTests(unittest.TestCase):
+    def test_schedule_interior_against_integer_halving_table(self):
+        """block_emission.rs:38-80, lib.rs:1001-1003,1049-1051. Independent plateau lookup, including review s02."""
+        supply = 21_000_000 * 10**9
+        edges = [supply - supply // 2**k for k in range(33)] + [supply]
+        mints = [10**9 // 2**k for k in range(33)] + [0]
+        samples = [lo + (hi-lo)*q//4 for lo,hi in zip(edges, edges[1:]) for q in (1,2,3)]
+        lo,hi = 5_940_096_232_441_073, 5_940_233_732_441_073
+        for issued in [*samples, lo, lo+1, (lo+hi)//2, hi-1, hi, supply, supply+1]:
+            with self.subTest(issued=issued):
+                self.assertEqual(schedule(issued), mints[bisect_right(edges,issued)-1])
+
     def test_tao_and_alpha_halving_boundaries(self):
         """block_emission.rs:38-80. Boundary rao uses ceiling, including late fractional thresholds."""
         for k in range(1, 33):

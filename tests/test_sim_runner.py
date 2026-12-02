@@ -1,0 +1,217 @@
+"""The forecast runs in child processes beside the block loop (forecast.runner): each run's scenarios at most
+SIM_WORKERS at a time, each horizon reported as reached, one INFO line at the start and one at the finish, a failed or
+dead child ends the run, a stop ends every child, the loop never waits for a run, and a restart reads the last
+finished run back. The stand-in forecasts are tests/fake_forecast.py; one real run is the chain forecast on golden
+block 2 over 2 and 4 blocks. Every wait here is bounded (WAIT_SECONDS), so a fault fails a test, never hangs it."""
+
+import functools
+import json
+import logging
+import threading
+import time
+
+import pytest
+
+from dtaostats import config, main, reads
+from dtaostats.chain.forecast import SCENARIOS, forecast
+from dtaostats.forecast import adapter, runner
+from dtaostats.rpc import Client
+from . import fake_forecast
+from .check_schema import main as check_schema
+from .fakes import BLOCK, FIXTURES, GOLDEN_SPACING, SELFCHECK_NETUID, WRITE_TIME, FakeClock, FakeNode
+from .test_loop import MovingNode, Waits
+
+WAIT_SECONDS = 60.0
+SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
+
+
+def row(added=True, first=1, subtoken=True):
+    return {"SubtensorModule.NetworksAdded": added, "SubtensorModule.FirstEmissionBlockNumber": first,
+            "SubtensorModule.SubtokenEnabled": subtoken}
+
+
+PARENT = {"number": 100, "hash": "0x" + "00" * 32, "globals": {},
+          "subnets": {"0": row(), "1": row(), "2": row(), "3": row(first=None, subtoken=False)}}
+REGISTERED = {1: 5, 2: 6, 3: 7}
+
+
+def until(done, step=lambda: None, seconds=WAIT_SECONDS):
+    """Call step() until done() is true; fail after `seconds`."""
+    deadline = time.monotonic() + seconds
+    while True:
+        step()
+        if done():
+            return
+        if time.monotonic() > deadline:
+            pytest.fail(f"not done within {seconds} s")
+        time.sleep(0.02)
+
+
+def finish(run_er):
+    """Poll the runner until its run finishes; that run."""
+    found = []
+    until(lambda: found, lambda: found.extend(r for r in [run_er.poll()] if r is not None))
+    return found[0]
+
+
+def messages(caplog, level=logging.INFO):
+    return [r.getMessage() for r in caplog.records if r.levelno == level and r.getMessage().startswith("forecast")]
+
+
+def test_a_run_reports_every_horizon_and_finishes(caplog):
+    caplog.set_level(logging.INFO)
+    run_er = runner.Runner((1, 2, 3), 3, fake_forecast.fast)
+    run_er.start(PARENT, REGISTERED)
+    assert len(run_er.procs) == 3 and not run_er.ready
+    run = finish(run_er)
+    assert run.finished and run.block == 100 and run.reached() == [1, 2, 3]
+    assert run.cells == {s: {h: {n: fake_forecast.cells(s, h, n) for n in (1, 2)} for h in (1, 2, 3)}
+                         for s in SCENARIOS}
+    assert run.root_sell == {h: fake_forecast.root_sell("root", h) for h in (1, 2, 3)}
+    assert run.yield_4w == {1: 2.01, 2: 2.02}
+    assert run.labels["uncaptured"] == ["RecycleOrBurn"] and run.labels["assumptions"] == ["a stand-in forecast"]
+    assert run_er.ready and run_er.procs == {} and run_er.run is None
+    info = messages(caplog)
+    assert info[0] == "forecast start block=100 scenarios=none,root,root_miner workers=3 horizons=1,2,3"
+    assert info[1].startswith("forecast done block=100 scenarios=none,root,root_miner s=") and len(info) == 2
+
+
+@pytest.mark.parametrize("workers", [1, 2, 3])
+def test_sim_workers_bounds_the_children(workers):
+    run_er = runner.Runner((1, 2), workers, fake_forecast.fast)
+    run_er.start(PARENT, REGISTERED)
+    most = []
+    until(lambda: run_er.run is None,
+          lambda: (most.append(len(run_er.procs)), run_er.poll(), most.append(len(run_er.procs))))
+    assert max(most) == workers
+
+
+def test_a_cold_start_reports_a_horizon_once_every_scenario_reached_it(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    (tmp_path / "1").touch()
+    run_er = runner.Runner((1, 2), 3, functools.partial(fake_forecast.gated, gate=str(tmp_path)))
+    run_er.start(PARENT, REGISTERED)
+    until(lambda: run_er.run.reached() == [1], run_er.poll)
+    time.sleep(0.3)
+    assert run_er.poll() is None and run_er.run.reached() == [1] and len(run_er.procs) == 3
+    assert run_er.run.labels is not None  # the none child sends the forecast's labels first
+    assert messages(caplog, logging.DEBUG)[0].startswith("forecast block=100 horizon=1 every scenario reached s=")
+    (tmp_path / "2").touch()
+    assert finish(run_er).reached() == [1, 2]
+
+
+@pytest.mark.parametrize("stand_in, why", [
+    (fake_forecast.failing, "ArithmeticError: a stand-in fault in "),
+    (fake_forecast.crashing, "its process ended (exit code 3) with no result"),
+])
+def test_a_failed_scenario_ends_the_run_and_the_next_one_waits(caplog, stand_in, why):
+    now = [0.0]
+    run_er = runner.Runner((1, 2), 3, stand_in, clock=lambda: now[0])
+    procs = []
+    run_er.start(PARENT, REGISTERED)
+    procs.extend(run_er.procs.values())
+    until(lambda: run_er.run is None, run_er.poll)
+    (line,) = messages(caplog, logging.ERROR)
+    assert line.startswith("forecast failed block=100 after 0.0 s: ") and why in line
+    assert line.endswith("; the last finished forecast stays; next run in 300 s")
+    assert not any(proc.is_alive() for proc in procs)
+    assert not run_er.ready
+    now[0] = 299.9
+    assert not run_er.ready
+    now[0] = 300.0
+    assert run_er.ready
+
+
+def test_stop_ends_every_child(tmp_path):
+    run_er = runner.Runner((1, 2), 3, functools.partial(fake_forecast.gated, gate=str(tmp_path)))
+    run_er.start(PARENT, REGISTERED)
+    procs = list(run_er.procs.values())
+    run_er.stop()
+    assert not any(proc.is_alive() for proc in procs) and run_er.run is None and run_er.ready
+
+
+def settings(out_dir, horizons=(1, 2), workers=3):
+    return config.Config(node_url="http://node.invalid", request_spacing=0.0, poll_seconds=1.0,
+                         retention_blocks=7200, horizons=horizons, out_dir=str(out_dir), log_level="INFO",
+                         catch_up_blocks=100, sim_workers=workers)
+
+
+def loop_waits(out_dir, sim):
+    """main.loop over blocks BLOCK to BLOCK + 3 on a MovingNode; the loop's waits."""
+    stop = threading.Event()
+    node, clock = MovingNode([BLOCK, BLOCK + 3], stop), FakeClock()
+    client = Client("http://node.invalid", post=node, clock=clock, sleep=clock.sleep)
+    waits = Waits(clock, stop)
+    main.loop(client, settings(out_dir), SELFCHECK_NETUID, stop, waits, now=lambda: WRITE_TIME, sim=sim)
+    return waits.seen
+
+
+def test_the_loop_never_waits_for_a_forecast(tmp_path, caplog):
+    """A forecast that holds (its gate never opens): the loop writes every block as it would without one, each INFO
+    line shows forecast_age=none, the run is still going when the loop ends, and stopping the forecast ends it."""
+    caplog.set_level(logging.INFO)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "plain").mkdir()
+    plain = loop_waits(tmp_path / "plain", None)
+    caplog.clear()
+    sim = runner.Forecast(settings(tmp_path / "out"), functools.partial(fake_forecast.gated, gate=str(tmp_path)))
+    started = time.monotonic()
+    try:
+        assert loop_waits(tmp_path / "out", sim) == plain  # the waits of a loop without a forecast
+        assert time.monotonic() - started < 30
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("block=")]
+        assert [int(line.split()[0][6:]) for line in lines] == list(range(BLOCK, BLOCK + 4))
+        assert all(" forecast_age=none " in line for line in lines)
+        assert sim.runner.run.block == BLOCK and all(proc.is_alive() for proc in sim.runner.procs.values())
+        procs = list(sim.runner.procs.values())
+    finally:
+        sim.stop()
+    assert not any(proc.is_alive() for proc in procs)
+    assert messages(caplog) == ["forecast start block=9631888 scenarios=none,root,root_miner workers=3 horizons=1,2"]
+
+
+@pytest.fixture(scope="module")
+def golden():
+    node, clock = FakeNode(), FakeClock()
+    client = Client("http://node.invalid", spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
+    return reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
+
+
+def test_a_finished_run_is_saved_and_a_restart_shows_it(tmp_path, golden, capsys):
+    sim = runner.Forecast(settings(tmp_path), fake_forecast.fast)
+    sim.after_write(golden)
+    until(lambda: sim.finished is not None, sim.poll)
+    assert (tmp_path / "state" / "forecast.json").is_file()
+    again = runner.Forecast(settings(tmp_path), fake_forecast.fast)
+    assert again.finished == sim.finished and again.runner.run is None
+    node, clock = FakeNode(), FakeClock()
+    client = Client("http://node.invalid", spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
+    main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID, now=lambda: WRITE_TIME, settings=settings(tmp_path),
+             sim=again)
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    assert (doc["meta"]["sim_block"], doc["meta"]["sim_age_blocks"], doc["meta"]["model_pending"]) == (
+        BLOCK, 0, ["yield_4wpct", "root_sell_tao_per_block"])  # horizons 1 and 2: no 4-week or 1-day cell
+    assert doc["sn1"]["sim"]["root"]["2"] == fake_forecast.cells("root", 2, 1)
+    again.stop()
+    capsys.readouterr()
+    assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
+
+
+def test_the_chain_forecast_runs_whole_in_the_children_on_golden_block_2(tmp_path, golden):
+    """The real forecast, 2 and 4 blocks: the cells the runner records are the forecast's own, called directly."""
+    sim = runner.Forecast(settings(tmp_path, horizons=(2, 4)))
+    sim.after_write(golden)
+    until(lambda: sim.finished is not None, sim.poll, seconds=180)
+    parent = adapter.parent(golden)
+    for scenario in SCENARIOS:
+        direct = forecast(parent, scenario, (2, 4))
+        assert sim.finished.cells[scenario] == {h: {n: r["sim"][scenario][str(h)] for n, r in direct["rows"].items()}
+                                                for h in (2, 4)}
+    assert sim.finished.root_sell == {2: direct_root(parent, 2), 4: direct_root(parent, 4)}
+    assert sim.finished.labels["uncaptured"] == ["RecycleOrBurn", "SubnetEpochConsensus",
+                                                 "SubtensorModule.UnconvertedGammaEmission", "Swap.PalSwapInitialized",
+                                                 "pot System.Account"]
+
+
+def direct_root(parent, horizon):
+    return forecast(parent, "root", (horizon,))["checkpoint_totals"][str(horizon)]["root_sell_tao_per_block"]

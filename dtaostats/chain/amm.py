@@ -15,12 +15,17 @@ class Pool:
     alpha: int
     quote_parts: int = PERQUINTILL // 2  # pallet/balancer.rs:83-89
 
+    @property
+    def base_parts(self):
+        """pallet/balancer.rs:115-117. ONE.saturating_sub(quote)."""
+        return max(0, PERQUINTILL - self.quote_parts)
+
 
 def spot(mechanism: int, pool: Pool) -> int:
     """pallet/impls.rs:22-35, pallet/balancer.rs:110-117,220-228. U64F64 TAO/alpha."""
     if mechanism != 1:
         return Q64
-    weight_ratio = udiv(PERQUINTILL - pool.quote_parts, pool.quote_parts, 64)
+    weight_ratio = udiv(pool.base_parts, pool.quote_parts, 64)
     return umul(weight_ratio, udiv(pool.tao, pool.alpha, 64), 64)
 
 
@@ -75,10 +80,10 @@ def prices_and_anchors(block: int, netuid: int, mechanism: int, pool: Pool, *,
     return result
 
 
-def _swap_output(reserve_in, reserve_out, amount, weight_in):
+def _swap_output(reserve_in, reserve_out, amount, weight_in, weight_out):
     """sw/pallet/balancer.rs:139-212; swap_step.rs:183-195,227-238."""
     scaled = pow_ratio_scaled(reserve_in, min(U64_MAX, reserve_in + amount),
-                              weight_in, PERQUINTILL - weight_in, 256, PERQUINTILL)
+                              weight_in, weight_out, 256, PERQUINTILL)
     ratio = udiv(scaled, PERQUINTILL, 64) if scaled is not None and 0 <= scaled <= U64_MAX else 0
     return reserve_out * (Q64 - min(Q64, ratio)) >> 64
 
@@ -87,7 +92,7 @@ def liquidity_trial(pool, tao, alpha):
     """sw/pallet/balancer.rs:102-108,230-248,259-295. Perquintill::from_rational rounds down."""
     base_product = min(U128_MAX, pool.tao * (pool.alpha + alpha))
     quote_product = min(U128_MAX, pool.alpha * (pool.tao + tao))
-    base = (base_product * (PERQUINTILL - pool.quote_parts) + PERQUINTILL // 2) // PERQUINTILL
+    base = (base_product * pool.base_parts + PERQUINTILL // 2) // PERQUINTILL
     quote = (quote_product * pool.quote_parts + PERQUINTILL // 2) // PERQUINTILL
     total = min(U128_MAX, base + quote)
     weight = quote * PERQUINTILL // total if total else PERQUINTILL // 2
@@ -145,19 +150,19 @@ def swap_fill(block, pool, direction, gross_in, limit_rao_per_alpha, *,
     limit = udiv(limit_rao_per_alpha, 10**9, 64)
     if (buy and current >= limit) or (not buy and current <= limit):
         return record | {"error": "PriceLimitExceeded"}
-    weight_in = working.quote_parts if buy else PERQUINTILL - working.quote_parts
+    weights = (working.quote_parts, working.base_parts) if buy else (working.base_parts, working.quote_parts)
     paid = requested
-    out = _swap_output(reserve_in, reserve_out, requested, weight_in)
+    out = _swap_output(reserve_in, reserve_out, requested, *weights)
     new_in = min(U64_MAX, reserve_in + requested)
     new_out = max(0, reserve_out - out)
     target_pool = Pool(new_in, new_out, working.quote_parts) if buy else Pool(new_out, new_in, working.quote_parts)
     target = spot(mechanism, target_pool)
     if (buy and target > limit) or (not buy and target < limit):
         num, den = (limit, current) if buy else (current, limit)
-        paid = _limit_input(num, den, reserve_in, PERQUINTILL - weight_in)
+        paid = _limit_input(num, den, reserve_in, weights[1])
         fee = min(U64_MAX, paid * udiv(rate, 65535 - rate, 64) >> 64)
         if paid != requested:
-            out = _swap_output(reserve_in, reserve_out, paid, weight_in)
+            out = _swap_output(reserve_in, reserve_out, paid, *weights)
     if paid and not out:
         return record | {"error": "ReservesTooLow"}
     if not simulate:

@@ -17,10 +17,27 @@ def load(tmp_path, **env):
 def test_the_defaults(tmp_path):
     assert load(tmp_path) == config.Config(
         node_url=URL, request_spacing=0.0, poll_seconds=1.0, retention_blocks=7200,
-        horizons=(7200, 50400, 201600), out_dir=str(tmp_path), log_level="INFO", catch_up_blocks=100)
+        horizons=(7200, 50400, 201600), out_dir=str(tmp_path), log_level="INFO", catch_up_blocks=100,
+        sim_workers=3)
     assert config.DEFAULTS == {"REQUEST_SPACING": "0.0", "POLL_SECONDS": "1.0", "RETENTION_BLOCKS": "7200",
-                               "CATCH_UP_BLOCKS": "100", "HORIZONS": "7200,50400,201600", "OUT_DIR": "/data",
-                               "LOG_LEVEL": "INFO"}
+                               "CATCH_UP_BLOCKS": "100", "HORIZONS": "7200,50400,201600", "SIM_WORKERS": "3",
+                               "OUT_DIR": "/data", "LOG_LEVEL": "INFO"}
+
+
+@pytest.mark.parametrize("value", ["1", "2", "3"])
+def test_sim_workers_takes_1_to_3(tmp_path, value):
+    assert load(tmp_path, SIM_WORKERS=value).sim_workers == int(value)
+
+
+def test_a_selling_pair_with_no_forecast_scenario_exits_2_with_one_line_and_no_client(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(main, "Client", no_client)
+    for name, value in {"NODE_URL": URL, "OUT_DIR": str(tmp_path), "ROOT_SELL": "none", "MINER_SELL": "all"}.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit) as stop:
+        main.main(["--once"])
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == ("python -m dtaostats: ROOT_SELL=none with MINER_SELL=all has no forecast "
+                                       "scenario; use all/all, all/none or none/none\n")
 
 
 def test_good_values(tmp_path):
@@ -48,6 +65,10 @@ BAD = [
     ("HORIZONS", value, "HORIZONS must be positive whole block counts, comma-separated and strictly increasing")
     for value in ("", "0", "0,7200", "7200,7200", "50400,7200", "7200,", ",7200", "7200;50400", "7200, 50400",
                   "-7200", "7200.5", "a")
+] + [
+] + [
+    ("SIM_WORKERS", value, "SIM_WORKERS must be 1, 2 or 3 (the forecast's three scenarios)")
+    for value in ("", "0", "4", "-1", "1.0", " 3", "x")
 ] + [
     ("OUT_DIR", "", "OUT_DIR must be an existing directory"),
     ("OUT_DIR", "/no/such/folder", "OUT_DIR must be an existing directory"),

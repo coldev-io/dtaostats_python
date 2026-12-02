@@ -185,8 +185,11 @@ class SpikeTests(unittest.TestCase):
 
     def test_all_subnet_reserves_floor_to_api(self):
         """Join worker3's decoded pool rows to the recorded API by netuid. runtime/src/lib.rs:2892-2907."""
-        pair = json.loads((FIXTURES / "p2-golden1-pair-9632036-decoded.json").read_bytes())["blocks"]
-        for height in (*HEIGHTS, 9_632_036, 9_632_037):
+        pair = {}
+        for path in FIXTURES.glob("p2-*decoded.json"):
+            pair.update(json.loads(path.read_bytes())["blocks"])
+        self.assertEqual(len(pair), 6)
+        for height in (*HEIGHTS, *map(int, pair)):
             inputs = json.loads((FIXTURES / f"p2-price-inputs-{height}.json").read_bytes())
             if height in HEIGHTS:
                 block_hash = json.loads((FIXTURES / "spike" / str(height) / "run_stats.json").read_bytes())["H"]

@@ -61,6 +61,7 @@ ENVIRONMENT = {
                 '      RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"\n'
                 '      CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"\n'
                 '      HORIZONS: "${HORIZONS-7200,50400,201600}"\n'
+                '      SIM_WORKERS: "${SIM_WORKERS-3}"\n'
                 "      LOG_LEVEL:\n"),
     "web": "",
     "node-standin": '    environment:\n      PYTHONDONTWRITEBYTECODE: "1"\n',

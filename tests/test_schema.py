@@ -23,8 +23,8 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_the_schema_and_the_checker_are_the_r1e_files():
-    assert sha256(SCHEMA).startswith("bd23bae7d7b5")
+def test_the_schema_and_the_checker_are_the_pinned_files():
+    assert sha256(SCHEMA).startswith("9bfc0668ff8d")
     assert sha256(CHECKER).startswith("80d858823058")
 
 
@@ -33,7 +33,7 @@ def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8202 mismatches=0", "PASS"]
+    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8207 mismatches=0", "PASS"]
 
 
 def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):

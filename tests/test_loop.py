@@ -377,6 +377,6 @@ def test_main_runs_the_loop_stops_on_sigterm_and_exits_0(tmp_path, monkeypatch, 
     assert tree(tmp_path) == ["blocks", *block_files(BLOCK), "dtaostats.csv", "dtaostats.json"]
     lines = [r.getMessage() for r in caplog.records]
     assert lines[0] == ("dtaostats 0.1.0 loop: NODE_URL=http://node.invalid REQUEST_SPACING=0.0 POLL_SECONDS=1.0 "
-                        "RETENTION_BLOCKS=7200 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 "
+                        "RETENTION_BLOCKS=7200 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 "
                         f"OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
     assert lines[-1] == "stopped: the last files stay"

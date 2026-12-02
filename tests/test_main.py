@@ -20,6 +20,18 @@ URL = "http://node.invalid"
 SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
 # The JSON pinned before meta.settings and meta.choices were added: the golden JSON without those two keys.
 GOLDEN_JSON_WITHOUT_SETTINGS_SHA256 = "c9288f12201fb3cf023938524404eb1b1dc080477f91c87abc7c524142d8441b"
+# The golden JSON pinned before the forecast was wired (with meta.settings and meta.choices).
+GOLDEN_JSON_BEFORE_FORECAST_SHA256 = "b4f701420c370acd251dc154f25ae5a00be1c39fc34c415a84d02b63fd20cc99"
+FORECAST_META = ("horizons", "sim_block", "sim_age_blocks", "sim_labels")
+
+
+def without_forecast(doc):
+    """The file as written before the forecast: no forecast meta keys, no "sim" pending, no sim_workers setting."""
+    meta = {key: value for key, value in doc["meta"].items() if key not in FORECAST_META}
+    meta["model_pending"] = [key for key in meta["model_pending"] if key != "sim"]
+    if "settings" in meta:
+        meta["settings"] = {key: value for key, value in meta["settings"].items() if key != "sim_workers"}
+    return {**doc, "meta": meta}
 
 
 def golden_run(out_dir):
@@ -61,9 +73,9 @@ def test_golden_replay(tmp_path, caplog):
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no undefined ratio at golden 2
     # one INFO line a run; the stage lines are DEBUG. The client's clock moves only in the pacing waits, all inside
     # the read stage (POSTs 2 and 3).
-    assert [r.getMessage() for r in ours if r.levelno == logging.DEBUG][6:] == [
+    assert [r.getMessage() for r in ours if r.levelno == logging.DEBUG][7:] == [
         "stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000", "stage=selfcheck s=0.000",
-        "stage=terms s=0.000", "stage=write s=0.000"]
+        "stage=terms s=0.000", "stage=forecast s=0.000", "stage=write s=0.000"]
     mb = meta["bytes_down"] / 1e6
     assert info == [f"block={BLOCK} calls=3/14 mb_down={mb:.3f} read_s=16.0 compute_s=0.0 total_s=16.0 "
                     "forecast_age=none rows=128 selfcheck=ok undefined=0"] * 2
@@ -71,17 +83,32 @@ def test_golden_replay(tmp_path, caplog):
 
 def test_meta_settings_and_choices_are_the_only_change_to_the_earlier_golden_json(tmp_path):
     """meta.settings (every run setting, the node as scheme://host:port) and meta.choices ({} until the modelling
-    choices are wired) close meta; without them the JSON is the earlier pin byte for byte."""
+    choices are wired) close meta; without them and the forecast's keys the JSON is the earlier pin byte for byte."""
     files, _ = golden_run(tmp_path)
     doc = json.loads(files["dtaostats.json"])
     assert list(doc["meta"])[-2:] == ["settings", "choices"]
     assert doc["meta"]["settings"] == {
         "node": "http://node-standin:8765", "request_spacing": 2.0, "retention_blocks": 7200,
         "horizons": [7200, 50400, 201600], "poll_seconds": 1.0, "out_dir": "/data", "log_level": "INFO",
-        "catch_up_blocks": 100}
+        "catch_up_blocks": 100, "sim_workers": 3}
     assert doc["meta"]["choices"] == {}
+    doc = without_forecast(doc)
     del doc["meta"]["settings"], doc["meta"]["choices"]
     assert hashlib.sha256(json.dumps(doc).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
+
+
+def test_the_forecast_keys_are_the_only_change_to_the_golden_json_before_the_forecast(tmp_path):
+    """With no forecast shown, the files gain meta.horizons, sim_block, sim_age_blocks and sim_labels, "sim" in
+    model_pending and meta.settings.sim_workers; without them the JSON is the pin before the forecast, byte for byte,
+    and the CSV has not changed."""
+    files, _ = golden_run(tmp_path)
+    doc = json.loads(files["dtaostats.json"])
+    assert {key: doc["meta"][key] for key in FORECAST_META} == {
+        "horizons": [7200, 50400, 201600], "sim_block": None, "sim_age_blocks": None, "sim_labels": None}
+    assert doc["meta"]["model_pending"] == ["yield_4wpct", "root_sell_tao_per_block", "sim"]
+    assert not any("sim" in row for key, row in doc.items() if key.startswith("sn"))
+    assert hashlib.sha256(json.dumps(without_forecast(doc)).encode()).hexdigest() == GOLDEN_JSON_BEFORE_FORECAST_SHA256
+    assert hashlib.sha256(files["dtaostats.csv"]).hexdigest() == GOLDEN_CSV_SHA256
 
 
 @pytest.mark.parametrize("change, mismatch", [
@@ -261,6 +288,7 @@ def test_block_n_runs_once_at_that_block_with_the_bytes_of_once(tmp_path, monkey
     doc["meta"]["bytes_up"] = golden["meta"]["bytes_up"]
     assert json.dumps(doc).encode() == once["dtaostats.json"]
     assert (tmp_path / f"blocks/dtaostats-{BLOCK}.json").read_bytes() == past["dtaostats.json"]
+    golden = without_forecast(golden)
     del golden["meta"]["settings"], golden["meta"]["choices"]
     assert hashlib.sha256(json.dumps(golden).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
 
@@ -314,7 +342,7 @@ def test_the_start_line_and_meta_name_every_setting_and_the_node_as_scheme_host_
     assert code == 0
     assert caplog.records[0].getMessage() == (
         f"dtaostats 0.1.0 once: NODE_URL={shown} {spacing}POLL_SECONDS=1.0 RETENTION_BLOCKS=7200 "
-        f"CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
+        f"CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
     written = (tmp_path / "dtaostats.json").read_text()
     assert json.loads(written)["meta"]["settings"]["node"] == shown
     for secret in ("user:", "secret", "key123", "k=v"):

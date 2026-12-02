@@ -25,6 +25,7 @@ from .chain.etao import canonical_weights
 from .chain.fixed import U64_MAX, udiv, umul, whole_rao
 from .chain.gate import gate_and_awards
 from .fields import not_started, site_metrics, subnet_fields
+from .forecast import publish
 from .selfcheck import spot_bits
 
 log = logging.getLogger("dtaostats")
@@ -255,24 +256,35 @@ def _iso_ms(ms):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms // 1000)) + f".{ms % 1000:03d}Z"
 
 
-def totals(snapshot, found):
+def totals(snapshot, found, sim=None):
     """tao_in_total: the TAO in the pools of the written rows; root_sell_tao_observed_rao: the sum of
-    SubnetRootSellTao at H over root and every subnet; root_sell_tao_per_block: SIMULATED, not built yet."""
-    root_sell = sum(values["SubnetRootSellTao"] for values in (snapshot.root, *snapshot.subnets.values()))
+    SubnetRootSellTao at H over root and every subnet, each netuid once (root once, from snapshot.root, also when
+    the subnets hold netuid 0 too); root_sell_tao_per_block: the forecast's (sim: forecast.publish.View), None
+    without one."""
+    every = {**snapshot.subnets, 0: snapshot.root}
+    root_sell = sum(values["SubnetRootSellTao"] for values in every.values())
     return {
         "tao_in_total": sum(values["SubnetTAO"] for *_, values in found) / RAO,
         "root_sell_tao_observed_rao": str(root_sell),
-        "root_sell_tao_per_block": None,  # model_pending
+        "root_sell_tao_per_block": None if sim is None else sim.root_sell(),
     }
 
 
 def render_json(snapshot, found, run, now, bar):
     """run: the run's counters (calls ... wall_seconds) and its selfcheck; now: the write time; bar: the
     EmissionGateBar of the emission terms. When it is not H's stored bar (a refresh block), the top-level
-    `next` (PROJECTED-H+1, complete: its one key) shows it."""
+    `next` (PROJECTED-H+1, complete: its one key) shows it. run["sim"] (forecast.publish.View; none when absent)
+    gives each row its `sim` group and yield_4wpct, totals.root_sell_tao_per_block and the forecast's meta keys."""
+    sim = run.get("sim") or publish.View(snapshot.block)
+    chosen = run.get("choices", {})
     doc = {"time": now, "block": snapshot.block}
-    for netuid, legacy, observed, *_ in found:
-        doc[f"sn{netuid}"] = {**legacy, "observed": observed}
+    for netuid, legacy, observed, _, values in found:
+        row = {**legacy, "observed": observed}
+        row["yield_4wpct"] = sim.legacy(netuid, values["NetworkRegisteredAt"], chosen)["yield_4wpct"]
+        group = sim.sim(netuid, values["NetworkRegisteredAt"])
+        if group is not None:
+            row["sim"] = group
+        doc[f"sn{netuid}"] = row
     doc.update(
         emission_gate_bar=snapshot.globals["EmissionGateBar"] / FRAC64,
         emission_gate_bar_bits=str(snapshot.globals["EmissionGateBar"]),
@@ -280,10 +292,13 @@ def render_json(snapshot, found, run, now, bar):
         block_emission=snapshot.block_emission / RAO,
         block_emission_rao=str(snapshot.block_emission),
         dereg_next=snapshot.subnet_to_prune,
-        totals=totals(snapshot, found),
+        totals=totals(snapshot, found, sim),
     )
     if bar != snapshot.globals["EmissionGateBar"]:
         doc["next"] = {"EmissionGateBar": str(bar)}
+    missing = {"yield_4wpct": any(doc[f"sn{netuid}"]["yield_4wpct"] is None for netuid, *_ in found),
+               "root_sell_tao_per_block": doc["totals"]["root_sell_tao_per_block"] is None}
+    pending = [key for key in MODEL_PENDING if missing[key]] + ([] if sim.complete else ["sim"])
     doc["meta"] = {
         "block": snapshot.block,
         "hash": snapshot.block_hash,
@@ -291,14 +306,14 @@ def render_json(snapshot, found, run, now, bar):
         "spec_version": snapshot.spec_version,
         **{key: run[key] for key in ("calls", "requests", "bytes_up", "bytes_down", "http_seconds",
                                      "wall_seconds")},
-        "sim_s": 0.0,  # no simulation yet
+        **sim.meta(),  # sim_s, horizons, sim_block, sim_age_blocks, sim_labels
         "step": 1,
         "sell_scenario": SELL_SCENARIO,
         "oracle": "maintained",
         "version": __version__,
         "labels": LABELS,
         "not_started": not_started(snapshot),
-        "model_pending": list(MODEL_PENDING),
+        "model_pending": pending,
         "rejected_lots": {},  # per scenario, the count of burned claim slices: no simulation, no scenario
         "alpha_held_source": ALPHA_HELD_SOURCE,
         "selfcheck": run["selfcheck"],
@@ -308,9 +323,10 @@ def render_json(snapshot, found, run, now, bar):
     return json.dumps(doc, allow_nan=False)
 
 
-def _csv_row(netuid, legacy, observed, site, values):
+def _csv_row(netuid, legacy, observed, site, values, forecast=None):
     """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f; the OPEN ones empty),
-    with today's text rules; then the `observed` group as JSON writes it, under `observed.` names."""
+    with today's text rules; then the `observed` group as JSON writes it, under `observed.` names. forecast: the
+    row's forecast columns (forecast.legacy.cells), empty without one."""
     cells = {
         "sn": netuid,
         **site,
@@ -323,6 +339,7 @@ def _csv_row(netuid, legacy, observed, site, values):
         "liq_price/price%": f"{site['liq_ratio_pct']:.4f}",
         "miner_burn": f"{site['miner_burn']:.4f}",
         "est_yield_per_4week%": None,  # model_pending
+        **(forecast or {}),
         "w2": observed["balancer_weight"],
         **{f"observed.{key}": value for key, value in observed.items() if key != "etao"},
         **{f"observed.etao.{key}": value for key, value in observed["etao"].items()},
@@ -330,11 +347,13 @@ def _csv_row(netuid, legacy, observed, site, values):
     return ["" if cells.get(column) is None else cells[column] for column in COLUMNS]
 
 
-def render_csv(found):
+def render_csv(found, sim=None, choices=None):
+    """sim: the forecast the JSON shows (forecast.publish.View), or None; choices: meta.choices."""
     out = io.StringIO()
     rows_out = csv.writer(out, lineterminator="\n")
     rows_out.writerow(COLUMNS)
-    rows_out.writerows(_csv_row(*row) for row in found)
+    rows_out.writerows(_csv_row(*row, None if sim is None else
+                                sim.legacy(row[0], row[-1]["NetworkRegisteredAt"], choices or {})) for row in found)
     return out.getvalue()
 
 
@@ -360,7 +379,7 @@ def write(out_dir, snapshot, run, now, terms=None):
         log.warning("undefined ratios (legacy 0.0, observed null): %s", undefined)
     texts = {
         "dtaostats.json": render_json(snapshot, found, run, now, bar),
-        "dtaostats.csv": render_csv(found),
+        "dtaostats.csv": render_csv(found, run.get("sim"), run.get("choices")),
     }
     for name, text in texts.items():
         replace_file(os.path.join(out_dir, name), text)

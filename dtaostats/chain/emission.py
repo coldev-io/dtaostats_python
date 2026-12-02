@@ -65,7 +65,8 @@ def demand_shares(rows: dict[int, Subnet]) -> tuple[dict[int, int], bool]:
               if n and row.networks_added and row.first_emission is not None
               and row.subtoken_enabled and row.registration_allowed}
     total = sum(prices.values())
-    # The root flag uses plain fixed Sum (release-width addition); price shares saturate.
+    # U64F64 Sum wraps at 2**128 raw bits, i.e. 2**64 whole price units.
+    # The separate share denominator saturates (run_coinbase.rs:581-590, subnet_emissions.rs:363-394).
     root_allowed = (total & U128_MAX) > Q64
     shares = {n: udiv(p, min(total, U128_MAX), 64) for n, p in prices.items()}
     products = {n: umul(s, Q64 - min(Q64, rows[n].miner_burned << 32), 64)

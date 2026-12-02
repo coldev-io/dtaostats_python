@@ -160,7 +160,7 @@ class GoldenBlockTests(unittest.TestCase):
         sn[PREFIX + "SubnetGammaEmission"] = [[1, share]]
         sn[PREFIX + "SubnetEmissionWeights"][4] -= share
         parent["subnets"]["1"][PREFIX + "SubnetGammaEnabled"] = True
-        receipt = advance_block(parent, funding=self.funding, keys={72: {}}, flush_recycled={})
+        receipt = advance_block(parent, funding=self.funding, keys={72: {}}, flush_recycled={}, legacy_gamma=True)
         pre = receipt[PRE]["subnets"][72]
         carried = receipt["gamma_pass_through"]["subnets"][72]
         self.assertGreater(int(pre["PendingGammaEmission"]), sn[PREFIX + "PendingGammaEmission"])
@@ -173,7 +173,7 @@ class GoldenBlockTests(unittest.TestCase):
         self.assertIn("missing", receipt[STEP]["subnets"][72]["MinerBurned"])
         explicit = dict(burned_rao=0, recycled_rao=0, withheld_miner_rao=0, total_incentive_rao=0)
         scenario = advance_block(parent, funding=self.funding, keys={72: {}}, epoch_outcomes={72: explicit},
-                                 flush_recycled={}, no_late_writes=True)
+                                 flush_recycled={}, no_late_writes=True, legacy_gamma=True)
         self.assertIn("missing", scenario[END]["subnets"][1]["SubnetMovingPrice"])
         state = scenario["next_state"]
         self.assertEqual(state["label"], "SIMULATED")

@@ -39,6 +39,7 @@ services:
       RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"
       CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"
       HORIZONS: "${HORIZONS-7200,50400,201600}"
+      SIM_WORKERS: "${SIM_WORKERS-3}"
       LOG_LEVEL:
     volumes:
       - data:/data
@@ -51,7 +52,8 @@ services:
       start_period: 300s
       retries: 3
     stop_grace_period: 90s  # SIGTERM ends the loop after the block in progress: one block at the public floor is ~30 s
-    cpus: 2
+    # one core for the block loop, one for each of the forecast's three scenarios (SIM_WORKERS)
+    cpus: 4
     mem_limit: 1g
     restart: unless-stopped
 

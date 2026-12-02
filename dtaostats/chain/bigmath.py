@@ -2,6 +2,7 @@
 src/integer.rs:243-385,614-737."""
 
 from math import gcd, isqrt
+from functools import lru_cache
 
 GUARD = 1 << 24
 
@@ -15,9 +16,10 @@ def _rounded(value):
 def _ln1p(x, unit, iterations):
     """integer.rs:637-668. Every signed series division floors."""
     term = result = x
+    shift = unit.bit_length() - 1
     previous = _rounded(result)
     for n in range(2, iterations + 1):
-        term = term * x // unit
+        term = (term * x) >> shift
         increment = term // n
         if increment == 0:
             break
@@ -27,6 +29,12 @@ def _ln1p(x, unit, iterations):
             break
         previous = current
     return result
+
+
+@lru_cache(maxsize=16)
+def _ln_two(unit, iterations):
+    """integer.rs:693-729. This normalization constant depends only on precision and iteration limit."""
+    return -_ln1p(-(unit >> 1), unit, iterations)
 
 
 def _ln_integer(value, unit, ln_two, iterations):
@@ -88,7 +96,7 @@ def pow_ratio_scaled(num, den, exponent_num, exponent_den, precision, scale, max
     bits = max(precision, 32, scale.bit_length() + 8)
     unit = 1 << (bits + 24)
     iterations = min(4096, bits + 24 + 128) if max_iters is None else max(1, max_iters)
-    ln_two = -_ln1p(-(unit >> 1), unit, iterations)
+    ln_two = _ln_two(unit, iterations)
     log_num = _ln_integer(num, unit, ln_two, iterations)
     log_den = _ln_integer(den, unit, ln_two, iterations)
     value = _exp((log_num - log_den) * p // q, unit, iterations)
