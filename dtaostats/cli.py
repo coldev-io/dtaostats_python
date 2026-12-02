@@ -177,6 +177,7 @@ async def daemon(args):
     last = None
     cache = StateCache()     # slow-changing storage, kept across refreshes
     _warn_public(args.url)
+    await wait_for_out_dir(args.out_dir, stop)
     while not stop.is_set():
         try:
             async with RpcClient(args.url) as rpc:
@@ -190,8 +191,9 @@ async def daemon(args):
                         await asyncio.wait_for(stop.wait(), timeout=wait)
                     except asyncio.TimeoutError:
                         pass
-        except PermissionError as e:      # retrying cannot fix this: say so once and stop
-            raise SystemExit(_out_dir_message(args.out_dir, e))
+        except PermissionError:      # output directory lost its permissions
+            await wait_for_out_dir(args.out_dir, stop)
+            continue
         except (RpcError, OSError) as e:
             log.error("run failed: %s; retrying in 30s", e)
         except Exception:  # keep serving the last good files; a bug must not stop the loop
@@ -218,8 +220,8 @@ def _out_dir_message(path: str, err: Exception) -> str:
             f"see README) or pass --out-dir.")
 
 
-def check_out_dir(path: str):
-    """Fail once, with a clear message, if the outputs cannot be written."""
+def out_dir_problem(path: str) -> str | None:
+    """Why the outputs cannot be written to ``path``, or None if they can."""
     try:
         os.makedirs(path, exist_ok=True)
         probe = os.path.join(path, f".dtaostats-write-test-{os.getpid()}")
@@ -227,7 +229,30 @@ def check_out_dir(path: str):
             pass
         os.remove(probe)
     except OSError as e:
-        raise SystemExit(_out_dir_message(path, e))
+        return _out_dir_message(path, e)
+    return None
+
+
+def check_out_dir(path: str):
+    """One-shot runs: stop at once, with a clear message, if the outputs cannot be written."""
+    problem = out_dir_problem(path)
+    if problem:
+        raise SystemExit(problem)
+
+
+async def wait_for_out_dir(path: str, stop: asyncio.Event):
+    """Daemon: report an unwritable output directory once, then wait quietly until it is
+    fixed (e.g. chown) instead of exiting into a container restart loop."""
+    problem = out_dir_problem(path)
+    if problem:
+        log.error("%s Waiting until it is writable.", problem)
+    while problem and not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=60)
+        except asyncio.TimeoutError:
+            problem = out_dir_problem(path)
+    if not stop.is_set():
+        log.debug("output directory %s is writable", path)
 
 
 def main(argv=None):
@@ -236,10 +261,11 @@ def main(argv=None):
                         else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    if args.loop and not args.from_snapshot:
+        asyncio.run(daemon(args))
+        return
     check_out_dir(args.out_dir)
     if args.from_snapshot:
         asyncio.run(offline(args))
-    elif args.loop:
-        asyncio.run(daemon(args))
     else:
         asyncio.run(one_shot(args))

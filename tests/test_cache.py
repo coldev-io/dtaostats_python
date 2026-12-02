@@ -67,6 +67,19 @@ class OutDirTest(unittest.TestCase):
         self.assertIn("cannot write to the output directory", str(ctx.exception.code))
         self.assertIn("DTAOSTATS_UID", str(ctx.exception.code))
 
+    def test_daemon_reports_once_and_waits(self):
+        async def scenario(path):
+            stop = asyncio.Event()
+            asyncio.get_running_loop().call_later(0.2, stop.set)
+            with self.assertLogs("dtaostats", level="ERROR") as logs:
+                await cli.wait_for_out_dir(path, stop)
+            return logs.output
+
+        with tempfile.NamedTemporaryFile() as f:
+            output = asyncio.run(scenario(os.path.join(f.name, "out")))
+        self.assertEqual(len(output), 1)
+        self.assertIn("Waiting until it is writable", output[0])
+
 
 if __name__ == "__main__":
     unittest.main()
