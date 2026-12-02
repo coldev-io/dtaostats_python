@@ -87,9 +87,25 @@ fields:
   value is undefined, e.g. no dereg rank while immune).
 * Subnets are listed once they have started emitting, as on dtaostats.io.
 
-`dtaostats.csv` has the original columns that can be computed (`sn` …
-`est_yield_per_4week%`, `w2`) followed by the added ones. The full field list
+`dtaostats.csv` has the original columns in their order (`sn` …
+`est_yield_per_4week%`, then the takeover block `TH` … `underwater`; only
+`F` and the `gain` columns are missing) followed by the added ones. The full field list
 with formulas is in [DESIGN.md](DESIGN.md#metrics).
+
+## Choices
+
+A few numbers depend on assumptions the chain does not settle. Each has a
+default and an option (CLI flag or environment variable, also usable in
+`.env` for Docker); the values used are recorded in `meta.choices`.
+Background in [DESIGN.md](DESIGN.md#choices).
+
+| option | env | default | alternative |
+| --- | --- | --- | --- |
+| `--root-sell FRACTION` | `DTAOSTATS_ROOT_SELL` | `1`: every root dividend is claimed and sold, as the original page assumed | any fraction; `0` = dividends stay in the validator baskets |
+| `--alpha-held` | `DTAOSTATS_ALPHA_HELD` | `with-pending`: also count alpha emitted but not yet staked | `staked-only`: staked + protocol, identical to dtaostats.io |
+| `--alpha-burned` | `DTAOSTATS_ALPHA_BURNED` | `conservation`: alpha_out - alpha_held | `counter`: the chain's `AlphaBurned` counter |
+| `--yield-base` | `DTAOSTATS_YIELD_BASE` | `dividend-stake`: stake of the hotkeys that earned dividends, net of validator take | `held`: all alpha held, no take (dtaostats.io) |
+| `--takeover-tao TAO` | `DTAOSTATS_TAKEOVER_TAO` | `3000` | budget TH of the takeover columns |
 
 ## Tests
 
