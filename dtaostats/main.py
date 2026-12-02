@@ -2,6 +2,7 @@
 (--block N, for an archive node); all on one paced client."""
 
 import argparse
+import json
 import logging
 import os
 import re
@@ -11,17 +12,29 @@ import time
 from dataclasses import dataclass
 
 from . import __version__, config, reads, selfcheck, writer
-from .rpc import PUBLIC_SPACING, Client, RateLimited, RpcError, public
+from .rpc import PUBLIC_SPACING, Client, RateLimited, RpcError, Stopped, public
 
-RATE_LIMIT_PAUSE = 3600
+RATE_LIMIT_PAUSE = 3600  # after HTTP 403 / 429 from a public endpoint (rpc.PUBLIC_ENDPOINTS): an hour of no reads
 BACKOFF = (2, 60)  # after a failed pass: 2, 4, 8 ... s, at most 60 s, until a pass works again
+RATE_LIMIT_CAP = 300  # after HTTP 403 / 429 from any other node: the same doubling, at most 5 minutes
 RUN_KEYS = ("calls", "requests", "bytes_up", "bytes_down", "http_seconds")
 BLOCKS = "blocks"  # the folder of the per-block files, in the output folder
 BLOCK_FILE = re.compile(r"dtaostats-([0-9]+)\.json")  # the only names retention touches (a full match)
+STATE = ("state", "loop.json")  # the loop's resume point, {"block": N}, in the output folder
+PAST = "past"  # --block N writes its two files to <OUT_DIR>/past/<N>/, never the loop's files
 # joined, so the package names no URL (tests/test_network.py)
 NODE_HINT = "set NODE_URL to your subtensor node's RPC, for example " + "://".join(("http", "<host>:9944"))
 
 log = logging.getLogger("dtaostats")
+
+
+class DecodeError(ValueError):
+    """The node's answer is JSON but does not decode (a ValueError in reads or decode): one ERROR line naming the
+    block and the error type, no traceback (the traceback at DEBUG)."""
+
+    def __init__(self, block, error):
+        where = "the finalized head" if block is None else f"block {block}"
+        super().__init__(f"{where}: the node's answer does not decode ({type(error).__name__}: {error})")
 
 
 @dataclass
@@ -65,12 +78,13 @@ def meta_settings(settings, client):
     }
 
 
-def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, prune=True):
+def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, keep=True):
     """One run, at block number `block` (its hash from chain_getBlockHash), or at the finalized head when `block` is
-    None. Writes the latest pair and, when settings keep block files, blocks/dtaostats-<block>.json; logs one INFO
-    line. settings (config.Config) go to meta.settings, with meta.choices; without them neither key is written and
-    no block file is kept. The client is the process's one client, so its pacing window carries over from the last
-    run; this run's counters are the difference of the client's totals."""
+    None. Writes the latest pair into out_dir (made when missing) and, when settings keep block files and `keep`,
+    blocks/dtaostats-<block>.json; logs one INFO line. settings (config.Config) go to meta.settings, with
+    meta.choices; without them neither key is written and no block file is kept. The client is the process's one
+    client, so its pacing window carries over from the last run; this run's counters are the difference of the
+    client's totals. An answer that does not decode raises DecodeError."""
     before = client.counters()
     started = client.clock()
     stages = Stages(client.clock)
@@ -81,13 +95,16 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
         if head is None:
             raise RpcError(f"the node has no block {block} (an archive node keeps every block)")
     stages.done("head")
-    answers = reads.fetch(client, head, state.netuids, netuid)
-    stages.done("read")
-    spec = answers.runtime_version["specVersion"]
-    if spec != state.spec_version:
-        log.warning("spec change %d -> %d", state.spec_version, spec)
-        state.spec_version = spec
-    snap = reads.snapshot(answers)
+    try:
+        answers = reads.fetch(client, head, state.netuids, netuid)
+        stages.done("read")
+        spec = answers.runtime_version["specVersion"]
+        if spec != state.spec_version:
+            log.warning("spec change %d -> %d", state.spec_version, spec)
+            state.spec_version = spec
+        snap = reads.snapshot(answers)
+    except ValueError as error:
+        raise DecodeError(block, error) from error
     if block is not None and snap.block != block:
         raise RpcError(f"the header of the hash of block {block} names block {snap.block}")
     stages.done("decode")
@@ -103,8 +120,10 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
     extra = {} if settings is None else {"settings": meta_settings(settings, client), "choices": {}}
+    os.makedirs(out_dir, exist_ok=True)
     path, rows = writer.write(out_dir, snap, {**counters, "selfcheck": check, **extra}, (now or time.time)(), terms)
-    keep_block(path, snap.block, 0 if settings is None else settings.retention_blocks, prune)
+    if keep:
+        keep_block(path, snap.block, 0 if settings is None else settings.retention_blocks)
     stages.done("write")
     undefined = sum(1 for *_, site, _ in writer.rows(snap, terms[1]) if site["undefined"])
     read = stages.seconds["head"] + stages.seconds["read"]
@@ -117,17 +136,17 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     return snap.block
 
 
-def keep_block(json_path, block, retention, prune=True):
+def keep_block(json_path, block, retention):
     """The per-block file: with retention > 0, the run's JSON (the file writer.write just renamed into place) is
-    copied, the same bytes, to blocks/dtaostats-<block>.json, also by a temp file and a rename. Then, unless
-    prune=False (a past block), every block file older than the newest `retention` blocks is deleted: number below
-    block - retention + 1. Only regular files whose whole name matches BLOCK_FILE are touched."""
+    copied, the same bytes, to blocks/dtaostats-<block>.json, also by a temp file and a rename. Then every block
+    file older than the newest `retention` blocks is deleted: number below block - retention + 1. Only regular
+    files whose whole name matches BLOCK_FILE are touched."""
     folder = os.path.join(os.path.dirname(json_path), BLOCKS)
     if retention:
         os.makedirs(folder, exist_ok=True)
         with open(json_path, encoding="utf-8", newline="") as f:
             writer.replace_file(os.path.join(folder, f"dtaostats-{block}.json"), f.read())
-    if not prune or not os.path.isdir(folder):
+    if not os.path.isdir(folder):
         return
     cutoff = block - retention + 1
     with os.scandir(folder) as entries:
@@ -137,36 +156,59 @@ def keep_block(json_path, block, retention, prune=True):
                 os.unlink(entry.path)
 
 
-def newest_block_file(out_dir):
-    """The highest block number among the regular files blocks/dtaostats-<n>.json, or None."""
-    folder = os.path.join(out_dir, BLOCKS)
-    if not os.path.isdir(folder):
+def resume_point(out_dir):
+    """The block the loop wrote last, from its state record <out_dir>/state/loop.json; None when there is no record
+    (a first start: the loop starts at the finalized head). The block files are not read: a stray or past-block file
+    there moves nothing. An unreadable record is None too, with one WARN line."""
+    path = os.path.join(out_dir, *STATE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            block = json.load(f)["block"]
+    except FileNotFoundError:
         return None
-    with os.scandir(folder) as entries:
-        numbers = [int(found.group(1)) for entry in entries
-                   if (found := BLOCK_FILE.fullmatch(entry.name)) and entry.is_file(follow_symlinks=False)]
-    return max(numbers, default=None)
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        block = error
+    if type(block) is int and block >= 0:
+        return block
+    log.warning("the resume point %s is unreadable (%s): the loop starts at the finalized head", path,
+                type(block).__name__ if isinstance(block, Exception) else f"block {block!r}")
+    return None
+
+
+def save_resume_point(out_dir, block):
+    """The state record after block `block` is written: {"block": N}, by a temp file and a rename, so a stop or a
+    crash leaves the last record whole."""
+    os.makedirs(os.path.join(out_dir, STATE[0]), exist_ok=True)
+    writer.replace_file(os.path.join(out_dir, *STATE), json.dumps({"block": block}) + "\n")
 
 
 def to_run(newest, head, bound):
-    """The blocks to run, in ascending order, when the finalized head is `head` and `newest` was written last: every
-    block after `newest` up to the head when it is at most `bound` blocks behind; else only the head (a jump, one
-    WARN line naming the blocks skipped). With nothing written yet: the head."""
+    """(blocks, warning): the blocks to run, in ascending order, when the finalized head is `head` and `newest` was
+    written last, and the WARN line the loop logs once the last of them is written (None when there is none), so a
+    retried jump is named once.
+    - Nothing written yet: the head.
+    - The head 1 to `bound` blocks past `newest`: every block after `newest` up to the head.
+    - Further past: only the head, a jump; the line names the blocks skipped.
+    - The head at most `bound` blocks behind `newest` (a node a little behind): nothing yet; the loop waits for it.
+    - Further behind (a resume point from another chain or another node): the head, and the loop follows the chain
+      from there; the line names both blocks."""
     if newest is None:
-        return [head]
-    if head <= newest:
-        return []
-    if head - newest <= bound:
-        return list(range(newest + 1, head + 1))
-    log.warning("jumped from block %d to the finalized head %d: %d blocks skipped (%d..%d), more than the catch-up "
-                "bound of %d", newest, head, head - newest - 1, newest + 1, head - 1, bound)
-    return [head]
+        return [head], None
+    if head > newest:
+        if head - newest <= bound:
+            return list(range(newest + 1, head + 1)), None
+        return [head], (f"jumped from block {newest} to the finalized head {head}: {head - newest - 1} blocks skipped "
+                        f"({newest + 1}..{head - 1}), more than the catch-up bound of {bound}")
+    if newest - head <= bound:
+        return [], None
+    return [head], (f"the resume point, block {newest}, is {newest - head} blocks past the finalized head {head}, more "
+                    f"than the catch-up bound of {bound}: following the chain from the head")
 
 
-def backoff(failures):
-    """The wait after the n-th failed pass in a row: 2, 4, 8 ... s, capped at 60 s."""
-    first, cap = BACKOFF
-    return min(cap, first * 2 ** (failures - 1))
+def backoff(failures, cap=BACKOFF[1]):
+    """The wait after the n-th failed pass in a row: 2, 4, 8 ... s, at most `cap` s (60 s; RATE_LIMIT_CAP after
+    HTTP 403 / 429 from a node that is not a public endpoint)."""
+    return min(cap, BACKOFF[0] * 2 ** (failures - 1))
 
 
 def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
@@ -174,18 +216,22 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
 
     A pass polls the finalized head (chain_getFinalizedHead; when its hash is new, chain_getHeader for its number;
     one attempt each). When the head is 1 to CATCH_UP_BLOCKS blocks past the newest block written, each missing block
-    runs in ascending order at its own hash; further behind, only the head runs (one WARN). A start resumes after the
-    newest file in blocks/. After a pass that ran, the next poll is at once (the client's pacing still holds); after
-    one that did not, POLL_SECONDS later. Waits are `wait(seconds)`, which returns True when the stop flag is set
-    (stop.wait by default): a stop ends a wait at once, and a run in progress finishes its write first.
-    A node error (no connection, a timeout, an HTTP error, an answer that is not JSON or names an error) logs one
-    ERROR line, no traceback; any other exception (a bug) logs one traceback. Either way the last good files stay,
-    the next pass starts again at the first block not written, and it waits backoff(n) first. HTTP 403 / 429: no
-    reads for 1 hour.
+    runs in ascending order at its own hash; further behind, only the head runs (one WARN once it is written). A
+    start resumes after the block of the state record (resume_point), which the loop rewrites after each block; a
+    resume point more than CATCH_UP_BLOCKS past the head gives one WARN, and the loop follows from the head. After a
+    pass that ran, the next poll is at once (the client's pacing still holds); after one that did not, POLL_SECONDS
+    later. Waits are `wait(seconds)`, which returns True when the stop flag is set (stop.wait by default): a stop ends
+    a wait at once. A client made with the same stop flag sends no request after it (rpc.Stopped): a block whose
+    answers are all in is written, any other block is left for the next start.
+    A node error (no connection, a timeout, an HTTP error, an answer that is not JSON or names an error, or one that
+    does not decode) logs one ERROR line, no traceback; any other exception (a bug) logs one traceback. Either way
+    the last good files stay, the next pass starts again at the first block not written, and it waits backoff(n)
+    first. HTTP 403 / 429: from a public endpoint, one ERROR line and no reads for 1 hour; from any other node, one
+    WARN line and backoff(n, RATE_LIMIT_CAP). After any of these, one INFO line when the node answers again.
     """
     stop = threading.Event() if stop is None else stop
     wait = stop.wait if wait is None else wait
-    state = State(block=newest_block_file(settings.out_dir))
+    state = State(block=resume_point(settings.out_dir))
     seen = None  # the head hash whose blocks are all written
     failures, down_since = 0, None
     while not stop.is_set():
@@ -197,16 +243,33 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None):
                 down_since = None
             if head != seen and not stop.is_set():
                 number = int(client.call("chain_getHeader", head, retry=False)["number"], 16)
-                for block in to_run(state.block, number, settings.catch_up_blocks):
+                blocks, warning = to_run(state.block, number, settings.catch_up_blocks)
+                for block in blocks:
                     if stop.is_set():
                         break
                     run(client, state, settings.out_dir, netuid, now, block, settings)
+                    save_resume_point(settings.out_dir, state.block)
                     ran = True
                 else:
                     seen = head
+                    if warning:
+                        log.warning("%s", warning)
+        except Stopped:
+            pause = 0.0
         except RateLimited as error:
-            log.error("%s; no reads for %d s", error, RATE_LIMIT_PAUSE)
-            pause = RATE_LIMIT_PAUSE
+            down_since = client.clock() if down_since is None else down_since
+            if public(client.url):
+                pause = RATE_LIMIT_PAUSE
+                log.error("%s; no reads for %d s", error, pause)
+            else:
+                failures += 1
+                pause = backoff(failures, RATE_LIMIT_CAP)
+                log.warning("%s; next try in %d s", error, pause)
+        except DecodeError as error:
+            failures += 1
+            pause = backoff(failures)
+            log.error("%s; the last good files stay; next try in %d s", error, pause)
+            log.debug("the decode error in full", exc_info=True)
         except RpcError as error:
             failures += 1
             down_since = client.clock() if down_since is None else down_since
@@ -264,7 +327,8 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="run once at the finalized head, write the files and exit")
     mode.add_argument("--block", type=_block_number, metavar="N",
-                      help="run once at past block N (an archive node), write the files and exit")
+                      help="run once at past block N (an archive node), write the two files to OUT_DIR/past/N/ "
+                           "and exit")
     parser.add_argument("--selfcheck-netuid", type=int, metavar="N",
                         help="run the per-subnet self-checks on subnet N (default: the rotation)")
     args = parser.parse_args(argv)
@@ -273,21 +337,27 @@ def main(argv=None):
     except config.ConfigError as error:  # one line, exit 2, no client made
         parser.exit(2, f"{parser.prog}: {error}\n")
     _setup_logging(settings.log_level)
-    client = Client(settings.node_url, spacing=settings.request_spacing)  # the one client of this process
+    stop = threading.Event()  # set by SIGTERM / SIGINT in the loop: no request after it, and every wait ends
+    client = Client(settings.node_url, spacing=settings.request_spacing, stop=stop)  # the one client of this process
     once = args.once or args.block is not None
     log.info("%s", start_line(settings, client, "loop" if not once else "once" if args.once else f"block {args.block}"))
     for retired in config.RETIRED:
         if retired in os.environ:
             log.warning("%s is retired and ignored: every finalized block is written", retired)
     if once:
+        # --block N writes its own pair to <OUT_DIR>/past/<N>/: never the loop's latest pair, blocks/ or state/
+        out_dir = settings.out_dir if args.block is None else os.path.join(settings.out_dir, PAST, str(args.block))
         try:
-            run(client, State(), settings.out_dir, args.selfcheck_netuid, block=args.block, settings=settings,
-                prune=args.block is None)
+            run(client, State(), out_dir, args.selfcheck_netuid, block=args.block, settings=settings,
+                keep=args.block is None)
+        except (RpcError, DecodeError) as error:
+            log.error("run failed: %s", error)
+            log.debug("the error in full", exc_info=True)
+            return 1
         except Exception:
             log.exception("run failed")
             return 1
         return 0
-    stop = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, stop_handler(stop))
     loop(client, settings, args.selfcheck_netuid, stop)

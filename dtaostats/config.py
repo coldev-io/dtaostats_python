@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 NODE_SCHEMES = ("http", "https")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 MAX_SECONDS = 60.0  # the most REQUEST_SPACING and POLL_SECONDS may be
+MAX_CATCH_UP = 7200  # the most CATCH_UP_BLOCKS may be: one day of blocks
 DEFAULTS = {
     "REQUEST_SPACING": "0.0",  # seconds per JSON-RPC request; rpc.PUBLIC_SPACING is the floor on a public endpoint
     "POLL_SECONDS": "1.0",  # the wait before the next look at the finalized head when it has not moved
@@ -66,10 +67,11 @@ def _seconds(name, value, zero_ok):
     raise ConfigError(f"{name} must be a number of seconds {low} up to {MAX_SECONDS:g}, not {value!r}")
 
 
-def _blocks(name, value, least):
-    if re.fullmatch(r"[0-9]+", value) and int(value) >= least:
+def _blocks(name, value, least, most=None):
+    if re.fullmatch(r"[0-9]+", value) and least <= int(value) <= (int(value) if most is None else most):
         return int(value)
-    raise ConfigError(f"{name} must be a whole number of blocks ({least} or more), not {value!r}")
+    span = f"{least} or more" if most is None else f"{least} to {most}"
+    raise ConfigError(f"{name} must be a whole number of blocks ({span}), not {value!r}")
 
 
 def _horizons(value):
@@ -104,5 +106,5 @@ def load(environ=os.environ):
         horizons=_horizons(value["HORIZONS"]),
         out_dir=out_dir,
         log_level=level,
-        catch_up_blocks=_blocks("CATCH_UP_BLOCKS", value["CATCH_UP_BLOCKS"], 1),
+        catch_up_blocks=_blocks("CATCH_UP_BLOCKS", value["CATCH_UP_BLOCKS"], 1, MAX_CATCH_UP),
     )

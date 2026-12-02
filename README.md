@@ -18,6 +18,7 @@ writes every finalized block in order, one INFO line a block, into the shared vo
     dtaostats.json                   the newest block; the page serves it, and the CSV, read-only
     dtaostats.csv                    the newest block as CSV
     blocks/dtaostats-<block>.json    each block's JSON, the newest 7,200 (one day, about 1.73 GB)
+    state/loop.json                  the newest block written, {"block": N}: a restart resumes after it
 
 Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration). `docker compose down` stops all reads.
 
@@ -87,16 +88,20 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
   demand equality: the spot price vs current_alpha_price_all and the emission vs get_block_emission.
 - The node: the owners' own archive node, on the same machine, unpaced. An archive node keeps every block, so a
   catch-up and `--block N` can read past blocks. A public endpoint works too, at 2 s a request at least, with an
-  hour of no reads after HTTP 403 / 429.
+  hour of no reads after HTTP 403 / 429 from it; from any other node a 403 / 429 waits like an error, doubling up
+  to 5 minutes.
 - Polling, not subscribing: the writer asks for the finalized head every `POLL_SECONDS`. A subscription needs a
   WebSocket client, which the standard library does not have; polling keeps the runtime dependencies at zero.
 - Every finalized block, in order, each at its own hash. When the head is 1 to `CATCH_UP_BLOCKS` (100) blocks past
   the newest block written, each missing block is written in turn; further behind (a long stop, an outage), the
-  writer jumps to the head with one WARN line naming the blocks skipped. No block is written twice or out of order;
-  a restart resumes after the newest file in `blocks/` (with `RETENTION_BLOCKS=0` there is none: it starts at the head).
+  writer jumps to the head with one WARN line naming the blocks skipped, once the head is written. No block is
+  written twice or out of order. A restart resumes after the block in `state/loop.json`, which the writer replaces
+  (temp file, rename) after each block; with no record it starts at the head, and block files never move it. A
+  record more than `CATCH_UP_BLOCKS` past the head (another chain or node) gives one WARN line, and the writer
+  follows the chain from the head.
 - Keeping up: a block is 3 POSTs, 14 requests. Unpaced on the owners' node that is far below the 12 s block time
   (0.1 s on the recorded answers over loopback), so the writer keeps up. On a public endpoint the 2 s floor makes a
-  block about 28 s: the writer falls behind, and about every half hour it jumps.
+  block about 28 s: the writer falls behind, and about every 40 minutes it jumps.
 - A site formula is used only where it is proven on today's rows (MATRIX section D); the rest is null.
 
 **Assumptions.**
@@ -160,13 +165,13 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC, http:// or https://; direct (`*_proxy` ignored), no redirects |
 | `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60 |
 | `POLL_SECONDS` | `1.0` | the wait before the next look at an unmoved finalized head, above 0 to 60 |
-| `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written; further, one jump |
+| `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
 | `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
 | `HORIZONS` | `7200,50400,201600` | the forecast horizons in blocks, strictly increasing (recorded; nothing forecasts yet) |
 | `OUT_DIR` | `/data` | an existing folder for the files |
 | `LOG_LEVEL` | `INFO` | `DEBUG` adds a line per stage of each block |
 | `--once` | off | one block, the finalized head; exit 0 or 1 |
-| `--block N` | off | one block, N (an archive node); exit 0 or 1; it deletes no block file |
+| `--block N` | off | one block, N (an archive node), its two files in `<OUT_DIR>/past/<N>/`; never the latest pair, `blocks/` or `state/`; exit 0 or 1 |
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
 | `PORT`, `P1_CONTEXT` | `8080`, the frontend's repo | `web`'s published port and build context (Running) |
 
@@ -199,36 +204,43 @@ tree. The last `smoke` is load-bearing: without it, `up` also starts `backend` (
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user with 2 CPUs
 and 1 GB on the host's network (the node's port on 127.0.0.1); it is healthy while `dtaostats.json` is younger than
-300 s (25 blocks), and a stop gives it 90 s: SIGTERM ends it after the block in progress, exit 0. Its image is
-178 MB (`docker image ls`, 2026-12-02), the `python:3.12-slim` base and a 133 kB package. The page: the frontend's
-hardening (`/tmp` in memory, no capabilities, `/healthz`). Disk: a block JSON is 240,250 B on golden 2, so the
-default `RETENTION_BLOCKS` keeps 7,200 x 240,250 B = 1,729,800,000 B (about 1.73 GB, one day of blocks), next to
-the latest pair (240,250 + 115,378 B).
+300 s (25 blocks), and a stop gives it 90 s: after SIGTERM it sends no new request and no retry and every wait ends;
+only a request in flight finishes or times out (60 s at most), then it exits 0. A block whose answers are all in is
+written; any other is left for the next start. Its image is 178 MB (`docker image ls`, 2026-12-02), the
+`python:3.12-slim` base and a 133 kB package. The page: the frontend's hardening (`/tmp` in memory, no
+capabilities, `/healthz`). Disk: a block JSON is 240,250 B on golden 2, so the default `RETENTION_BLOCKS` keeps
+7,200 x 240,250 B = 1,729,800,000 B (about 1.73 GB, one day of blocks), next to the latest pair (240,250 + 115,378
+B).
 
 ## Logs
 
-The loop on the recorded golden-2 answers on loopback (no network; from the repo root), restarted with an old block
-file 888 blocks back and `RETENTION_BLOCKS=3`; then a node that answers 5 s late. Each ended by SIGTERM:
+The loop on the recorded golden-2 answers on loopback (no network; from the repo root), restarted with a resume
+point 888 blocks back (`out/state/loop.json` holding `{"block": 9631000}`) and `RETENTION_BLOCKS=3`; then, into a
+new folder, a node that answers 5 s late. Each ended by SIGTERM:
 
     python -m tests.golden_node 8765 &
     NODE_URL=http://127.0.0.1:8765 OUT_DIR=out RETENTION_BLOCKS=3 python -m dtaostats --selfcheck-netuid 72
 
-    2026-12-02T12:58:26Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=3 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 OUT_DIR=out LOG_LEVEL=INFO spec=497
-    2026-12-02T12:58:26Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
-    2026-12-02T12:58:26Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
-    2026-12-02T12:58:32Z INFO stopped: the last files stay
+    2026-12-02T14:27:21Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=3 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 OUT_DIR=out LOG_LEVEL=INFO spec=497
+    2026-12-02T14:27:21Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
+    2026-12-02T14:27:21Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
+    2026-12-02T14:27:26Z INFO stopped: the last files stay
 
-    2026-12-02T12:58:32Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 2 s
-    2026-12-02T12:58:34Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 4 s
-    2026-12-02T12:58:38Z INFO node answers again after 6 s
-    2026-12-02T12:58:38Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
+    2026-12-02T14:27:27Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 2 s
+    2026-12-02T14:27:29Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 4 s
+    2026-12-02T14:27:33Z INFO node answers again after 6 s
+    2026-12-02T14:27:33Z INFO block=9631888 calls=3/14 mb_down=0.604 read_s=0.0 compute_s=0.1 total_s=0.1 forecast_age=none rows=128 selfcheck=ok undefined=0
 
 The start line names every setting in effect (on a public endpoint: `REQUEST_SPACING=2.0 (a public endpoint: the
 floor 2.0, the setting 0.0)`). Then one INFO line a block: POSTs / requests of the block (the head poll not counted),
 MB received, seconds reading, computing and in all, the forecast's age (`none`: no forecast yet), rows, the
-self-check, and the rows with an undefined ratio. WARN: a jump, a retried POST, a spec change, a
-self-check mismatch, undefined ratios (Data). ERROR: no usable answer from the node, one line a backoff step (2, 4,
-8 ... 60 s); HTTP 403 / 429 (an hour of no reads); a bug (one traceback, the same backoff). The last good files stay.
+self-check, and the rows with an undefined ratio. WARN: a jump (after the head is written), a resume point far
+past the head or unreadable, a retried POST, a spec change, a self-check mismatch, undefined ratios (Data), HTTP
+403 / 429 from a node that is not a public endpoint (one line a pause: 2, 4, 8 ... 300 s). ERROR: no usable answer
+from the node, one line a backoff step (2, 4, 8 ... 60 s); an answer that does not decode (one line naming the block
+and the error type, the traceback at DEBUG, the same backoff); HTTP 403 / 429 from a public endpoint (an hour of no
+reads); a bug (one traceback, the same backoff). After a pause, one INFO line when the node answers again. The last
+good files stay.
 
 ## Tests
 
@@ -244,9 +256,10 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 session, and `tests/test_network.py` holds the public endpoints to one place (`dtaostats/rpc.py`) and the default
 node to one line (`docker-compose.yml`).
 
-`406 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
-at its own hash, the catch-up and the jump, the restart, retention, backoff, the stop); the golden-2 run writes
-files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...); function 1 equals the chain's DynamicInfo;
+`437 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the settings; the loop (every block in order
+at its own hash, the catch-up and the jump, the restart from the resume point, the past-block folder, retention,
+backoff, the stop); the golden-2 run writes files with fixed sha256 (JSON b4f701420c37..., CSV 3479f7b97452...);
+function 1 equals the chain's DynamicInfo;
 section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks; the chain
 functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
 The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tests/fakes.py`), `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.
