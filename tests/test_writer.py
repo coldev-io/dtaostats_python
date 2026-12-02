@@ -42,6 +42,11 @@ VALUES = {
     "NetworkRegistrationAllowed": True,
     "SubnetEmissionWeights": (0, 0, QUARTER, QUARTER, U64_MAX - 2 * QUARTER),
     "SubnetGammaEmission": (),
+    "Tempo": 360,
+    "LastMechansimStepBlock": 9_631_700,
+    "SubnetTaoInEmission": 4 * RAO,
+    **dict.fromkeys(("PendingServerEmission", "PendingValidatorEmission", "PendingRootAlphaDivs", "PendingOwnerCut",
+                     "PendingGammaEmission"), 0),
 }
 GLOBALS = {"TaoInRefundDeploymentBlock": 10, "EmissionGateBar": 1 << 62, "EmissionBarRank": 32,
            "Timestamp.Now": 1_796_183_253_104, "TotalIssuance": 0, "Balances.TotalIssuance": 0,
@@ -79,7 +84,7 @@ def test_legacy_columns_are_todays():
 
 def test_subnet_record_uses_the_r3_formulas():
     """T 300, A 1000, Hd = 600 - 100 = 500, P 5 (in TAO / alpha): r3 section 4."""
-    legacy, observed = writer.subnet_record(VALUES, refund_block=10, terms=TERMS)
+    legacy, observed, _ = writer.subnet_record(VALUES, refund_block=10, terms=TERMS)
     assert tuple(legacy) == writer.LEGACY_KEYS
     assert legacy == {
         "price": 0.3,
@@ -96,7 +101,7 @@ def test_subnet_record_uses_the_r3_formulas():
         "liq_price": 0.6,  # T / Hd: registered at 7 <= TaoInRefundDeploymentBlock 10
         "root_prop": 0.5,
         "yield_4wpct": None,
-        "burnpct": 0.41,
+        "burnpct": 0.5,  # D15: the own miner slot (2^63 + 1 parts: U96F32 fraction 1/2) x MinerBurned 1
     }
     assert tuple(observed) == writer.OBSERVED_KEYS
     assert observed == {
@@ -142,7 +147,7 @@ def test_subnet_record_uses_the_r3_formulas():
 
 
 def test_outside_the_emit_set_the_emission_is_zero_and_there_is_no_gate():
-    _, observed = writer.subnet_record(VALUES, refund_block=10)
+    _, observed, _ = writer.subnet_record(VALUES, refund_block=10)
     assert "gate" not in observed and "gate_bits" not in observed
     assert (observed["tao_emission"], observed["tao_emission_rao"]) == (0.0, "0")
     assert (observed["emission_share"], observed["emission_share_bits"]) == (0.0, "0")
@@ -151,7 +156,7 @@ def test_outside_the_emit_set_the_emission_is_zero_and_there_is_no_gate():
 
 
 def test_a_zero_demand_share_under_a_positive_bar_has_no_gate_key():
-    _, observed = writer.subnet_record(VALUES, refund_block=10, terms={**TERMS, "gate": None})
+    _, observed, _ = writer.subnet_record(VALUES, refund_block=10, terms={**TERMS, "gate": None})
     assert tuple(observed) == tuple(key for key in writer.OBSERVED_KEYS if key not in ("gate", "gate_bits"))
 
 
@@ -193,19 +198,19 @@ def test_the_disabled_emission_switch_moves_the_share_to_the_enabled_subnets():
 
 def test_the_dereg_excess_is_int_zero_when_eq_price_is_not_above_price():
     held_more = {**VALUES, "SubnetAlphaOut": 1200 * RAO}  # Hd 1100 >= A 1000
-    legacy, _ = writer.subnet_record(held_more, refund_block=10)
+    legacy, *_ = writer.subnet_record(held_more, refund_block=10)
     assert legacy["tao_dereg_excess"] == 0 and type(legacy["tao_dereg_excess"]) is int
     assert 4 * 300 * 1000 / 2100**2 <= legacy["price"]
 
 
 def test_liq_price_after_the_refund_deployment_block_uses_alpha_in_plus_held():
-    legacy, observed = writer.subnet_record({**VALUES, "NetworkRegisteredAt": 11}, refund_block=10)
+    legacy, observed, _ = writer.subnet_record({**VALUES, "NetworkRegisteredAt": 11}, refund_block=10)
     assert legacy["liq_price"] == 300 / 1500
     assert observed["registered_at"] == 11
 
 
 def test_an_empty_pool_keeps_numbers():
-    legacy, _ = writer.subnet_record({**VALUES, "SubnetAlphaIn": 0}, refund_block=10)
+    legacy, *_ = writer.subnet_record({**VALUES, "SubnetAlphaIn": 0}, refund_block=10)
     assert legacy["price"] == legacy["trading_price"] == legacy["tao_dereg_excess"] == 0
     assert None not in [value for key, value in legacy.items() if key != "yield_4wpct"]
 
@@ -222,7 +227,7 @@ def test_not_started_subnets_get_no_row():
     assert [row[0] for row in found] == [4, 5]
     # Both are started but outside the emit set (it needs both): no TAO, no alpha split, no gate.
     assert writer.emission_terms(snap) == {}
-    assert all("gate" not in observed and observed["tao_emission_rao"] == "0" for _, _, observed, _ in found)
+    assert all("gate" not in observed and observed["tao_emission_rao"] == "0" for _, _, observed, *_ in found)
 
 
 def test_rows_are_in_ascending_price():
@@ -267,7 +272,8 @@ def test_write(tmp_path):
     assert [row[c] for c in ("sn", "registered_at", "price", "alpha_protocol", "tao_dereg_excess", "w2",
                              "miner_burn", "alpha_in/alpha_held", "alpha_burned%", "liq_price/price%")] == [
         "4", "4920350", "0.3", "0", "0", "0.4", "100.0000", "0.9090909090909091", "8.3333", "90.9091"]
-    assert row["est_yield_per_4week%"] == row["yield_per_day%"] == row["TH"] == row["gain140000"] == ""
+    assert row["est_yield_per_4week%"] == row["yield_per_day%"] == row["stakef"] == row["gain140000"] == ""
+    assert [row["TH"], row["TH0f"]] == ["3000", "10.0"]  # site-fitted: TH / tao_in
     assert [row["trading_price"], row["emission_enabled"], row["chain_buy_tao_rao"]] == [
         "0.45", "False", "1180591620717411303424"]
     # MinerBurned 1 and a negative moving price: no demand, so no TAO and no gate factor; alpha still splits
@@ -282,7 +288,7 @@ def test_the_golden_block_rows(node, client):
     found = writer.rows(snap)
     assert writer.not_started(snap) == [57, 109, 131]
     assert len(found) == 128  # the site's 128 rows at 9631888
-    for _, legacy, observed, _ in found:
+    for _, legacy, observed, *_ in found:
         assert None not in [value for key, value in legacy.items() if key != "yield_4wpct"]
         assert legacy["trading_price"] >= legacy["price"] > 0
         assert observed["eq_price"] <= legacy["price"] or legacy["tao_dereg_excess"] > 0

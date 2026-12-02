@@ -10,7 +10,7 @@ runtime calls by name and arguments, whatever the request order.
 
 | file | size | sha12 | what |
 |---|---|---|---|
-| 9631888.req.json | 456,787 | f4f5c5bfbed1 | the recorded batch at B: header, runtime version, get_all_dynamic_info (no longer read), current_alpha_price_all, NetworksAdded keys, state_queryStorageAt of the 16 globals + 45 maps x netuids 0..131 |
+| 9631888.req.json | 456,787 | f4f5c5bfbed1 | the recorded batch at B: header, runtime version, get_all_dynamic_info (not read by the product; tests/test_fields.py checks function 1 against it), current_alpha_price_all, NetworksAdded keys, state_queryStorageAt of the 16 globals + 45 maps x netuids 0..131 |
 | 9631888.resp.json | 704,564 | 079072e4a104 | its answers |
 | selfcheck.req.json | 970 | 20d45064e32e | get_subnet_to_prune, get_block_emission, and for netuid 72 get_subnet_emission_weights and both sim_swaps of 1e9 rao |
 | selfcheck.resp.json | 572 | 833a1be65c5a | their answers |
@@ -25,6 +25,18 @@ CSV header (tests/test_writer.py).
 |---|---|---|---|
 | dtaostats.csv | 1,224 | ae6d8490fa99 | the first 2 lines (header + first row) of dtaostats.csv 79daa0f7b547 |
 | dtaostats.json | 546 | 74766ad6d907 | `time`, `block` and `sn86` of dtaostats.json ed39b93a43e3 |
+
+## dtaostats-io-044910Z/ (254,741 B): today's site at golden block 2
+
+The three files of the team's one-fetch cache of dtaostats.io, capture 2026-12-02T04:49:10Z (`block` 9631888 =
+golden block 2, the block of golden-9631888/), copied unchanged. tests/test_site.py measures the MATRIX-r2b
+section D parity and the "why our numbers differ" counts on them.
+
+| file | size | sha12 |
+|---|---|---|
+| dtaostats.csv | 88,681 | db64fc0ab16f |
+| dtaostats.json | 63,458 | 778c8c24ff82 |
+| index.html | 102,602 | 573c07f42d0b |
 
 ## spike/ (558,574 B): the P2 spike's answers at blocks 9631790 and 9631806
 

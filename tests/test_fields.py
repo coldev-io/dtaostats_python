@@ -1,6 +1,7 @@
-"""Function 1 (fields.snapshot_fields) against the chain's own report at the same hash, and its own rules."""
+"""Function 1 (fields.snapshot_fields) against the chain's own report at the same hash; function 14's rules."""
 
-from dtaostats import fields, reads
+from dtaostats import fields, reads, writer
+from dtaostats.chain.fixed import U64_MAX, udiv
 from dtaostats.decode import decode
 from .fakes import SELFCHECK_NETUID, _recorded
 
@@ -65,3 +66,39 @@ def test_subnet_fields_takes_the_miner_slot_of_the_emission_weights():
         fields.canonical_weights()[4]
     assert fields.subnet_fields({**values, "SubnetEmissionWeights": (1, 2, 3, 4, 5)})["miner_slot"] == 5
     assert fields.subnet_fields({**values, "SubnetEmissionWeights": (1, 2, 3)})["miner_slot"] == 0
+
+
+SITE_ROW = dict(tao_in=3.0, alpha_in=10.0, alpha_out=6.0, alpha_held=5.0, alpha_burned=1.0, alpha_protocol=0.0,
+                weight=(1, 2), registered_at=1, refund_block=2, miner_burned=0.5, miner_slot=0.41)
+
+
+def test_burnpct_uses_the_subnets_own_miner_slot():
+    """D15: burnpct = the miner slot x MinerBurned. A 0.41 slot gives today's 0.41 x miner_burn / 100; another
+    slot gives its own share (SN72's owner-set 33.001% slot)."""
+    assert fields.site_metrics(**SITE_ROW)["burnpct"] == 0.41 * 0.5
+    assert fields.site_metrics(**{**SITE_ROW, "miner_slot": 0.33001})["burnpct"] == 0.33001 * 0.5
+    # the writer passes the U96F32 fraction the chain applies to the slot; the v497 default slot is 0.41000229
+    default = udiv(fields.canonical_weights()[4], U64_MAX, 32) / 2**32
+    assert round(default, 8) == 0.41000229
+    values = {"SubnetTAO": 3, "SubnetAlphaIn": 10, "SubnetAlphaOut": 6, "AlphaAssets.AlphaBurned": 1,
+              "SubnetProtocolAlpha": 0, "Swap.SwapBalancer": 5 * 10**17, "NetworkRegisteredAt": 1,
+              "MinerBurned": 1 << 31, "SubnetEmissionWeights": None}
+    row = fields.subnet_fields({**dict.fromkeys(fields.DIRECT.values(), 0), **values})
+    assert writer.subnet_metrics(row, refund_block=2)["burnpct"] == default * 0.5
+
+
+def test_open_fields_are_null_and_the_site_fitted_ones_are_kept():
+    """D00: every OPEN field is None (an empty CSV cell); TH and TH0f are kept (128 of 128, test_site.py)."""
+    metrics = fields.site_metrics(**SITE_ROW)
+    assert {key: metrics[key] for key in fields.OPEN} == dict.fromkeys(fields.OPEN)
+    assert (metrics["TH"], metrics["TH0f"]) == (3000, 1000.0)
+    assert fields.site_metrics(**SITE_ROW, unit=10**9)["TH0f"] == 1000.0 * 10**9
+
+
+def test_liq_price_switches_regime_after_the_refund_block():
+    """D04 (staking/remove_stake.rs:733-744): registered at or before TaoInRefundDeploymentBlock -> T / Hd;
+    after it -> T / (A + Hd), the site's skull rows."""
+    before = fields.site_metrics(**{**SITE_ROW, "registered_at": 2})
+    after = fields.site_metrics(**{**SITE_ROW, "registered_at": 3})
+    assert (before["liq_price"], before["dissolve_regime_b"]) == (3 / 5, False)
+    assert (after["liq_price"], after["dissolve_regime_b"]) == (3 / 15, True)

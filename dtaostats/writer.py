@@ -20,14 +20,13 @@ from .chain.emission import Subnet, issuance_emission
 from .chain.etao import canonical_weights
 from .chain.fixed import U64_MAX, udiv, umul, whole_rao
 from .chain.gate import gate_and_awards
-from .fields import not_started
+from .fields import not_started, site_metrics, subnet_fields
 from .selfcheck import spot_bits
 
 RAO = 10**9
 PERQUINTILL = 10**18  # Swap.SwapBalancer quote weight parts
 FRAC32 = 1 << 32  # I96F32 / U96F32 fraction bits
 FRAC64 = 1 << 64  # U64F64 fraction bits
-MINER_SHARE = 0.41  # burnpct = the MinerBurned fraction x the miner share (SCHEMA r2 section 4)
 SITE_REGISTERED_AT_FLOOR = 4_920_350  # site rule, fitted 128/128, NOT a chain value (CSV registered_at only)
 
 LEGACY_KEYS = (
@@ -66,11 +65,6 @@ LABELS = {"observed": "OBSERVED-H", "next": "PROJECTED-H+1 pre-drain", "sim": "S
 ALPHA_HELD_SOURCE = "alpha_out - AlphaAssets.AlphaBurned"
 MODEL_PENDING = ("yield_4wpct", "root_sell_tao_per_block")  # null until the simulation exists
 SELL_SCENARIO = {"yield_4wpct": "root_miner", "new_default": "none"}
-
-
-def _div(numerator, denominator):
-    """A ratio as a float; 0.0 when it is undefined (an empty pool), so legacy keys stay numbers."""
-    return numerator / denominator if denominator else 0.0
 
 
 def etao_split(alpha_out_q32, weights, gamma_targets):
@@ -132,44 +126,49 @@ def emission_terms(snapshot):
     return terms
 
 
-def subnet_record(values, refund_block, terms=None):
-    """(today's 15 keys, the `observed` group) of one subnet; amounts in rao, see r3 section 4.
+def subnet_metrics(row, refund_block):
+    """fields.site_metrics on one subnet's direct fields (fields.subnet_fields), amounts in rao.
 
-    T = tao_in, A = alpha_in, Hd = alpha_held = alpha_out - AlphaBurned, P = alpha_protocol.
+    Hd = alpha_held = alpha_out - AlphaAssets.AlphaBurned. The miner slot is the U96F32 fraction the
+    chain applies to it (etao_split); MinerBurned is a U96F32 fraction.
+    """
+    return site_metrics(
+        tao_in=row["tao_in"], alpha_in=row["alpha_in"], alpha_out=row["alpha_out"],
+        alpha_held=row["alpha_out"] - row["alpha_burned"], alpha_burned=row["alpha_burned"],
+        alpha_protocol=row["alpha_protocol"], weight=(row["quote"], PERQUINTILL),
+        registered_at=row["registered_at"], refund_block=refund_block,
+        miner_burned=row["miner_burned"] / FRAC32, miner_slot=udiv(row["miner_slot"], U64_MAX, 32) / FRAC32,
+        unit=RAO,
+    )
+
+
+def subnet_record(values, refund_block, terms=None):
+    """(today's 15 keys, the `observed` group, the site_metrics fields) of one subnet; see r3 section 4.
+
     terms = this subnet's emission_terms entry; None outside the emit set, where the TAO emission, the
     share and every etao part are 0 and there is no gate factor (no `gate` / `gate_bits` keys).
     """
-    tao, alpha_in = values["SubnetTAO"], values["SubnetAlphaIn"]
-    alpha_out, burned = values["SubnetAlphaOut"], values["AlphaAssets.AlphaBurned"]
+    row = subnet_fields(values)
+    site = subnet_metrics(row, refund_block)
+    tao, alpha_in, alpha_out, burned = row["tao_in"], row["alpha_in"], row["alpha_out"], row["alpha_burned"]
     held = alpha_out - burned
-    protocol = values["SubnetProtocolAlpha"]
-    quote = values["Swap.SwapBalancer"]
-    dump = alpha_in + held - protocol  # the alpha a full dump of the holders' alpha leaves in the pool
-    price = _div(tao, alpha_in)
-    eq_price = _div(4 * tao * alpha_in, (alpha_in + held) ** 2)
-    if values["NetworkRegisteredAt"] <= refund_block:
-        liq_price = _div(tao, held)
-    else:  # the v497 dissolve split: subnets registered after TaoInRefundDeploymentBlock
-        liq_price = _div(tao, alpha_in + held)
-    # T - Hd x eq_price when eq_price > price, else 0; with T, A > 0 that is T (A - Hd)^2 / (A + Hd)^2
-    # when A > Hd, computed here without the float cancellation.
-    excess = tao * (alpha_in - held) ** 2 if alpha_in > held else 0
+    protocol, quote = row["alpha_protocol"], row["quote"]
     legacy = {
-        "price": price,
-        "trading_price": _div((PERQUINTILL - quote) * tao, quote * alpha_in),
-        "low_price": _div(tao * alpha_in, dump**2),
+        "price": site["price"],
+        "trading_price": site["trading_price"],
+        "low_price": site["low_price"],
         "tao_in": tao / RAO,
         "alpha_in": alpha_in / RAO,
         "alpha_out": alpha_out / RAO,
         "alpha_held": held / RAO,
         "alpha_burned": burned / RAO,
-        "alpha_ratio": _div(alpha_in, held),
-        "tao_locked": _div(tao * alpha_in, dump * RAO),
-        "tao_dereg_excess": excess / ((alpha_in + held) ** 2 * RAO) if excess else 0,
-        "liq_price": liq_price,
-        "root_prop": values["RootProp"] / FRAC32,
+        "alpha_ratio": site["alpha_ratio"],
+        "tao_locked": site["tao_locked"],
+        "tao_dereg_excess": site["tao_dereg_excess"],
+        "liq_price": site["liq_price"],
+        "root_prop": row["root_prop"] / FRAC32,
         "yield_4wpct": None,  # model_pending
-        "burnpct": MINER_SHARE * (values["MinerBurned"] / FRAC32),
+        "burnpct": site["burnpct"],
     }
     if terms is None:
         terms = {"emission_share": 0, "gate": None, "tao_emission_rao": 0, "etao": dict.fromkeys(ETAO_PARTS, 0)}
@@ -177,49 +176,50 @@ def subnet_record(values, refund_block, terms=None):
     etao = {part: amount / RAO for part, amount in terms["etao"].items()}
     etao.update((f"{part}_rao", str(amount)) for part, amount in terms["etao"].items())
     observed = {
-        "moving_price": values["SubnetMovingPrice"] / FRAC32,
-        "registered_at": values["NetworkRegisteredAt"],
+        "moving_price": row["moving_price"] / FRAC32,
+        "registered_at": row["registered_at"],
         "alpha_protocol": protocol / RAO,
         "balancer_weight": quote / PERQUINTILL,
-        "fee_rate": values["Swap.FeeRate"],  # the raw u16, parts of 65535
-        "emission_enabled": values["SubnetEmissionEnabled"],
-        "alpha_emission": values["SubnetAlphaOutEmission"] / RAO,
-        "alpha_injected": values["SubnetAlphaInEmission"] / RAO,
-        "chain_buy_tao": values["SubnetExcessTao"] / RAO,
+        "fee_rate": row["fee_rate"],  # the raw u16, parts of 65535
+        "emission_enabled": row["emission_enabled"],
+        "alpha_emission": row["last_participant_alpha"] / RAO,
+        "alpha_injected": row["last_pool_alpha"] / RAO,
+        "chain_buy_tao": row["last_chain_buy_tao"] / RAO,
         "tao_emission": tao_emission / RAO,
         "emission_share": share / FRAC64,
         "gate": None if gate is None else gate / FRAC64,
         "etao": etao,
-        "eq_price": eq_price,
-        "low_ratio_pct": _div(100 * legacy["low_price"], price),
-        "liq_ratio_pct": _div(100 * liq_price, price),
-        "alpha_burned_pct": _div(100 * burned, alpha_out),
+        "eq_price": site["eq_price"],
+        "low_ratio_pct": site["low_ratio_pct"],
+        "liq_ratio_pct": site["liq_ratio_pct"],
+        "alpha_burned_pct": site["alpha_burned_pct"],
         "tao_in_rao": str(tao),
         "alpha_in_rao": str(alpha_in),
         "alpha_out_rao": str(alpha_out),
         "alpha_held_rao": str(held),
         "alpha_burned_rao": str(burned),
         "alpha_protocol_rao": str(protocol),
-        "alpha_emission_rao": str(values["SubnetAlphaOutEmission"]),
-        "alpha_injected_rao": str(values["SubnetAlphaInEmission"]),
-        "chain_buy_tao_rao": str(values["SubnetExcessTao"]),
+        "alpha_emission_rao": str(row["last_participant_alpha"]),
+        "alpha_injected_rao": str(row["last_pool_alpha"]),
+        "chain_buy_tao_rao": str(row["last_chain_buy_tao"]),
         "tao_emission_rao": str(tao_emission),
-        "tao_reservoir_rao": str(values["Swap.BalancerTaoReservoir"]),
-        "alpha_reservoir_rao": str(values["Swap.BalancerAlphaReservoir"]),
+        "tao_reservoir_rao": str(row["tao_reservoir"]),
+        "alpha_reservoir_rao": str(row["alpha_reservoir"]),
         "trading_price_bits": str(spot_bits(values)),  # the chain's U64F64 spot (chain.amm.spot)
-        "root_prop_bits": str(values["RootProp"]),
-        "moving_price_bits": str(values["SubnetMovingPrice"]),
+        "root_prop_bits": str(row["root_prop"]),
+        "moving_price_bits": str(row["moving_price"]),
         "balancer_weight_bits": str(quote),
         "emission_share_bits": str(share),
         "gate_bits": None if gate is None else str(gate),
     }
     if gate is None:  # gate is a number in the schema: no factor, no key
         del observed["gate"], observed["gate_bits"]
-    return legacy, observed
+    return legacy, observed, site
 
 
 def rows(snapshot):
-    """[(netuid, legacy, observed, values)] of the started non-root subnets in today's order: ascending price."""
+    """[(netuid, legacy, observed, site, values)] of the started non-root subnets (fields.snapshot_fields)
+    in today's order: ascending price."""
     skip = set(not_started(snapshot))
     refund_block = snapshot.globals["TaoInRefundDeploymentBlock"]
     terms = emission_terms(snapshot)
@@ -246,7 +246,7 @@ def totals(snapshot, found):
 def render_json(snapshot, found, run, now):
     """run: the run's counters (calls ... wall_seconds) and its selfcheck; now: the write time."""
     doc = {"time": now, "block": snapshot.block}
-    for netuid, legacy, observed, _ in found:
+    for netuid, legacy, observed, *_ in found:
         doc[f"sn{netuid}"] = {**legacy, "observed": observed}
     doc.update(
         emission_gate_bar=snapshot.globals["EmissionGateBar"] / FRAC64,
@@ -279,9 +279,11 @@ def render_json(snapshot, found, run, now):
     return json.dumps(doc, allow_nan=False)
 
 
-def _csv_row(netuid, legacy, observed, values):
+def _csv_row(netuid, legacy, observed, site, values):
+    """One CSV row: the JSON numbers, the CSV-only site_metrics fields (TH, TH0f; the OPEN ones empty)."""
     cells = {
         "sn": netuid,
+        **site,
         **legacy,
         **observed,
         **{f"etao.{key}": value for key, value in observed["etao"].items()},
@@ -291,7 +293,7 @@ def _csv_row(netuid, legacy, observed, values):
         "alpha_in/alpha_held": legacy["alpha_ratio"],
         "alpha_burned%": f"{observed['alpha_burned_pct']:.4f}",
         "liq_price/price%": f"{observed['liq_ratio_pct']:.4f}",
-        "miner_burn": f"{100 * values['MinerBurned'] / FRAC32:.4f}",
+        "miner_burn": f"{site['miner_burn']:.4f}",
         "est_yield_per_4week%": None,  # model_pending
         "w2": observed["balancer_weight"],
     }
