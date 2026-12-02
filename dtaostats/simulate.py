@@ -20,7 +20,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .emission import DEFAULT_VALIDATOR_SHARE, emission_for_issuance, subnet_emissions
+from .emission import (
+    DEFAULT_VALIDATOR_SHARE,
+    TOTAL_SUPPLY,
+    emission_for_issuance,
+    subnet_emissions,
+)
 from .model import Snapshot, Subnet
 
 BLOCKS_PER_DAY = 7200
@@ -34,53 +39,81 @@ class Drops:
     root_and_miners: tuple[float, float, float]  # root and miners selling
 
 
+def _halving_guard(alpha_out: float) -> float:
+    """Issuance below which `alpha_out` is sure to hold: the next halving, less a margin for rounding."""
+    return TOTAL_SUPPLY * (1 - alpha_out / 2) * (1 - 1e-9) if alpha_out else 0.0
+
+
 def _run(snap: Snapshot, s: Subnet, tao_emission: float, root_sells: bool,
-         miners_sell: bool, step: int, gamma_buy_tao: float = 0.0) -> tuple[float, float, float]:
-    tao, alpha = s.tao, s.alpha_in
-    if not alpha or not tao:
-        return (0.0, 0.0, 0.0)
-    start = tao / alpha
-    issuance = s.alpha_issuance
+         step: int, gamma_buy_tao: float = 0.0) -> Drops:
+    """Drops for both variants. They share the per-subnet set-up but not the loop: after the first
+    step their prices, and so their issuance and α emission, differ. Each step keeps the exact
+    arithmetic order of the first version, so the results are the same to the last bit."""
+    tao0, alpha0 = s.tao, s.alpha_in
+    if not alpha0 or not tao0:
+        return Drops((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    start = tao0 / alpha0
     weighted_root = snap.root_tao * snap.tao_weight
     price_factor = s.pool_price / start  # Balancer weight ratio, about 1
     validator_slot, miner_slot = s.weights[3], s.weights[4]
     miner_keep = miner_slot * (1 - min(s.miner_burned, 1.0))
+    gamma_share = s.gamma_share
+    buy = gamma_buy_tao > 0
+    # With nothing for miners to sell, the second variant is the first: run it once.
+    variants = (False, True) if miner_keep else (False,)
 
     out = []
-    block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in HORIZON_DAYS]
-    while checkpoints:
+    for miners_sell in variants:
+        tao, alpha, issuance = tao0, alpha0, s.alpha_issuance
+        # α emission only changes at a halving: recompute it only near the next one.
         alpha_out = emission_for_issuance(issuance)
-        rp = weighted_root / (weighted_root + issuance)
-        price = price_factor * tao / alpha
+        recheck = _halving_guard(alpha_out)
+        drops = []
+        block, checkpoints = 0, [d * BLOCKS_PER_DAY for d in HORIZON_DAYS]
+        next_check = checkpoints[0]
+        while True:
+            if issuance >= recheck:
+                alpha_out = emission_for_issuance(issuance)
+                recheck = _halving_guard(alpha_out)
+            rp = weighted_root / (weighted_root + issuance)
+            price = price_factor * tao / alpha
 
-        # 1. injection at the current price, capped
-        alpha_in = min(tao_emission / price, rp * alpha_out)
-        excess = tao_emission - alpha_in * price
-        ratio = tao / alpha
-        alpha += alpha_in * step
-        tao = alpha * ratio
-        # 2. chain buy with the excess τ, and gamma buys from other subnets (both remove α)
-        if excess > 0 or gamma_buy_tao > 0:
-            k = tao * alpha
-            tao += (max(excess, 0.0) + gamma_buy_tao) * step
-            alpha = k / tao
-        # 3. sales into the pool
-        sold = alpha_out * s.gamma_share
-        if root_sells:
-            sold += alpha_out * min(DEFAULT_VALIDATOR_SHARE * rp, validator_slot)
-        if miners_sell:
-            sold += alpha_out * miner_keep
-        if sold:
-            k = tao * alpha
-            alpha += sold * step
-            tao = k / alpha
+            # 1. injection at the current price, capped
+            alpha_in = tao_emission / price
+            cap = rp * alpha_out
+            if cap < alpha_in:  # noqa: PLR1730 (conditionals, not min/max calls: 0.3 s a run)
+                alpha_in = cap
+            excess = tao_emission - alpha_in * price
+            ratio = tao / alpha
+            alpha += alpha_in * step
+            tao = alpha * ratio
+            # 2. chain buy with the excess τ, and gamma buys from other subnets (both remove α)
+            if excess > 0 or buy:
+                k = tao * alpha
+                tao += ((0.0 if 0.0 > excess else excess) + gamma_buy_tao) * step  # noqa: FURB136
+                alpha = k / tao
+            # 3. sales into the pool
+            sold = alpha_out * gamma_share
+            if root_sells:
+                root_cut = DEFAULT_VALIDATOR_SHARE * rp
+                sold += alpha_out * (validator_slot if validator_slot < root_cut else root_cut)  # noqa: FURB136
+            if miners_sell:
+                sold += alpha_out * miner_keep
+            if sold:
+                k = tao * alpha
+                alpha += sold * step
+                tao = k / alpha
 
-        issuance += (alpha_in + alpha_out) * step
-        block += step
-        if block >= checkpoints[0]:
-            checkpoints.pop(0)
-            out.append(100 * (1 - (tao / alpha) / start))
-    return tuple(out)
+            issuance += (alpha_in + alpha_out) * step
+            block += step
+            if block >= next_check:
+                checkpoints.pop(0)
+                drops.append(100 * (1 - (tao / alpha) / start))
+                if not checkpoints:
+                    break
+                next_check = checkpoints[0]
+        out.append(tuple(drops))
+    return Drops(out[0], out[-1])
 
 
 def gamma_tao(snap: Snapshot) -> dict[int, float]:
@@ -98,8 +131,5 @@ def price_drops(snap: Snapshot, netuids: list[int], root_sells: bool, step: int 
     result = {}
     for n in netuids:
         s, e, g = snap.subnets[n], emissions.get(n, 0.0), gamma_buys.get(n, 0.0)
-        result[n] = Drops(
-            root=_run(snap, s, e, root_sells, False, step, g),
-            root_and_miners=_run(snap, s, e, root_sells, True, step, g),
-        )
+        result[n] = _run(snap, s, e, root_sells, step, g)
     return result

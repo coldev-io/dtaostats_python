@@ -2,8 +2,14 @@
 
 A run costs a handful of RPC calls, all pinned to one block hash:
   1. the block hash (finalised head, or the hash of a given block number),
-  2. the list of netuids (`NetworksAdded`, one paged key listing plus one read),
-  3. every other value in a single `state_queryStorageAt` batch (about 3,000 keys).
+  2. every value in a single `state_queryStorageAt` batch (about 3,000 keys).
+
+The list of netuids (`NetworksAdded`, a paged key listing plus a read) is kept between runs.
+The batch also reads `TotalNetworks` and each kept netuid's `NetworksAdded` flag. Registering
+and dissolving a subnet both change `TotalNetworks` with the flag (subtensor v497,
+subnets/subnet.rs init_new_network and subnets/dissolution.rs), so if the count is what it was
+when the list was taken and every kept netuid is still added, the list is unchanged. Otherwise,
+or when the runtime changes, the list is taken again and the batch re-read at the same hash.
 
 The snapshot is kept as raw chain integers (fixed-point numbers as their `bits`), so it can be
 saved as a test fixture and decoded offline exactly as it is decoded live.
@@ -27,6 +33,7 @@ GLOBAL_ITEMS = [
     ("SubtensorModule", "EmissionBarQuantile"),
     ("SubtensorModule", "NetworkImmunityPeriod"),
     ("SubtensorModule", "TaoInRefundDeploymentBlock"),
+    ("SubtensorModule", "TotalNetworks"),  # checks the kept netuid list, see above
 ]
 
 # Values read for every netuid, root included (root's SubnetTAO feeds the root proportion).
@@ -55,6 +62,7 @@ SUBNET_ITEMS = [
     ("Swap", "BalancerTaoReservoir"),
     ("Swap", "BalancerAlphaReservoir"),
     ("AlphaAssets", "AlphaBurned"),
+    ("SubtensorModule", "NetworksAdded"),  # checks the kept netuid list, see above
 ]
 
 
@@ -71,12 +79,13 @@ def _plain(value):
 
 
 class ChainReader:
-    """One websocket connection. Storage keys are built once per (runtime, netuid list)."""
+    """One websocket connection. The netuid list and storage keys are kept per runtime."""
 
     def __init__(self, url: str):
         self.url = url
         self.substrate = AsyncSubstrateInterface(url)
         self._key_cache: tuple | None = None
+        self._listed: tuple | None = None  # (runtime version, netuids, TotalNetworks when listed)
 
     async def __aenter__(self):
         await self.substrate.initialize()
@@ -103,9 +112,8 @@ class ChainReader:
                 netuids.append(int(getattr(key, "value", key)))
         return sorted(netuids)
 
-    async def _keys(self, block_hash: str, netuids: list[int]):
-        runtime = await self.substrate.init_runtime(block_hash=block_hash)
-        cache_id = (runtime.runtime_version, tuple(netuids))
+    async def _keys(self, block_hash: str, version: int, netuids: list[int]):
+        cache_id = (version, tuple(netuids))
         if self._key_cache and self._key_cache[0] == cache_id:
             return self._key_cache[1]
         keys = []
@@ -123,15 +131,26 @@ class ChainReader:
         """Raw state at `block` (default: finalised head) as plain JSON-able integers."""
         if block is None or block_hash is None:
             block, block_hash = await self.block_hash(block)
+        version = (await self.substrate.init_runtime(block_hash=block_hash)).runtime_version
+        if self._listed and self._listed[0] == version:
+            raw = await self._read(block, block_hash, version, self._listed[1])
+            total = raw["globals"]["TotalNetworks"]
+            if total == self._listed[2] and all(s.get("NetworksAdded") for s in raw["subnets"].values()):
+                return raw
         netuids = await self._netuids(block_hash)
-        keys = await self._keys(block_hash, netuids)
+        raw = await self._read(block, block_hash, version, netuids)
+        self._listed = (version, netuids, raw["globals"]["TotalNetworks"])
+        return raw
+
+    async def _read(self, block: int, block_hash: str, version: int, netuids: list[int]) -> dict:
+        keys = await self._keys(block_hash, version, netuids)
         by_hex = {sk.to_hex(): (netuid, name) for sk, netuid, name in keys}
         pairs = await self.substrate.query_multi([sk for sk, _, _ in keys], block_hash=block_hash)
 
         raw = {
             "block": block,
             "block_hash": block_hash,
-            "spec_version": self._key_cache[0][0],
+            "spec_version": version,
             "globals": {},
             "subnets": {str(n): {} for n in netuids},
         }

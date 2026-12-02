@@ -56,7 +56,7 @@ python -m dtaostats --block 9632198 --save-snapshot snap.json   # a past block (
 - For past blocks, use an archive node such as `wss://archive.chain.opentensor.ai:443`.
 - Every 12 s (one block) it checks the finalised head, which costs one call. A full
   run happens only when the block has moved, so the files track the chain block by
-  block for about 5 to 8 calls per block. Set `INTERVAL=120` for the old cadence.
+  block for about 2 to 5 calls per block. Set `INTERVAL=120` for the old cadence.
 - Your own lite node is kinder to the public endpoints.
 
 ## Logging
@@ -64,7 +64,7 @@ python -m dtaostats --block 9632198 --save-snapshot snap.json   # a past block (
 One line per run:
 
 ```
-2026-12-02 06:58:54,307 INFO run block=9632552 subnets=128 read_s=0.72 compute_s=1.81 total_s=2.53 root_sells=true dereg=40 node=wss://...
+2026-12-02 08:13:24,913 INFO run block=9632925 subnets=128 read_s=0.45 compute_s=0.70 total_s=1.15 root_sells=true dereg=40 node=wss://entrypoint-finney.opentensor.ai:443
 ```
 
 The fields are:
@@ -74,9 +74,12 @@ The fields are:
 - the time spent reading and computing;
 - whether the chain is paying root dividends (see "Root selling");
 - the subnet next in line for deregistration;
-- the node.
+- the node, as scheme, host and port only, so a key in a paid node URL never reaches
+  the log (the full URL is also masked in error messages and tracebacks).
 
-A failed run logs `ERROR run failed: <reason>`. A run that hangs is abandoned after 60
+A failed run logs `ERROR run failed: <reason>`. A network fault or timeout is one line
+(a timeout with no message says "timed out"); any other error is logged with its
+traceback, since it is probably a bug, and the service still carries on. A run that hangs is abandoned after 60
 seconds, and closing a broken connection is given 10. The connection is rebuilt on the next run, and the old files stay in place
 until a run succeeds.
 
@@ -87,10 +90,15 @@ Measured at steady state:
 | Call                       | Count | What for                                     |
 | -------------------------- | ----: | -------------------------------------------- |
 | `chain_getFinalizedHead`   |     1 | block to read                                |
-| `state_getKeysPaged`       |     2 | list of netuids (`NetworksAdded`)            |
-| `state_queryStorageAt`     |     2 | netuid flags, then every value in one batch  |
+| `state_queryStorageAt`     |     1 | every value in one batch                     |
 | header and runtime version |   0-3 | only when the library rechecks the runtime   |
 
+- That is 2 to 5 calls a run, down from 5 to 8 (measured on finney over four runs on
+  new blocks, before and after).
+- The netuid list (`state_getKeysPaged` twice and a flag read, 3 calls) is kept between
+  runs. The batch also reads `TotalNetworks` and each listed netuid's `NetworksAdded`;
+  the list is taken again, at the same block, when the count differs from the one seen
+  when it was taken, when a listed netuid is gone, or when the runtime changes.
 - Storage keys are built once, and kept until the runtime or the subnet list changes.
 - Big maps (`Alpha`, `TotalHotkeyAlpha`, `Incentive`, `Keys`) are never read.
   `TotalAlphaStaked` gives the per-subnet stake total and `MinerBurned` the burn
@@ -188,8 +196,9 @@ steps of 20 blocks. Each step has:
   here it is spread evenly over the blocks, at the starting prices;
 - for `est_yield_per_4week%` only, the miners' unburned α sold as well.
 
-It records the price at 1, 7 and 28 days. All 128 subnets take about 1.8 s in plain
-Python.
+It records the price at 1, 7 and 28 days. A whole run (decode, simulate, write) takes
+about 0.7 s in plain Python. A subnet whose miners keep nothing is simulated once, as
+both variants are then the same.
 
 ### Dereg
 
@@ -309,8 +318,15 @@ They check:
 - the gate bar recomputed at block 9,632,160, which must equal what the chain stored;
 - gamma flows and the burned total;
 - the halving schedule, the paired atomic write and the simulation invariants;
+- the simulation against its first plain version (`tests/test_simulate.py`), equal to
+  the last bit on the fixtures, at a step that does not divide a day, and across a
+  halving;
 - the service loop (`tests/test_loop.py`): after a dropped connection it reconnects,
-  and it skips a block it has already written.
+  and it skips a block it has already written; network errors log one line, other
+  errors their traceback, and the node URL is logged without its key;
+- the kept netuid list (`tests/test_chain.py`, a fake node): not listed again while
+  unchanged, listed again for a new subnet, a dissolve plus register at the same
+  count, and a runtime upgrade.
 
 **One-block replay.** From the state at block B, the test predicts each subnet's τ
 emission, chain-buy τ, α injection and α emission in block B+1. It then compares

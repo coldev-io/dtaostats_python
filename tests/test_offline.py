@@ -193,10 +193,10 @@ def test_gate_bar_refresh_matches_chain():
 
 def test_simulation_without_sellers_or_buys_keeps_price(snap):
     s = snap.subnets[86]
-    assert _run(snap, s, 0.0, root_sells=False, miners_sell=False, step=20) == pytest.approx((0, 0, 0), abs=1e-9)
+    assert _run(snap, s, 0.0, root_sells=False, step=20).root == pytest.approx((0, 0, 0), abs=1e-9)
 
 
 def test_simulation_root_selling_lowers_price(snap):
     s = snap.subnets[86]
-    d1, d7, d28 = _run(snap, s, 0.0, root_sells=True, miners_sell=False, step=20)
+    d1, d7, d28 = _run(snap, s, 0.0, root_sells=True, step=20).root
     assert 0 < d1 < d7 < d28 < 100

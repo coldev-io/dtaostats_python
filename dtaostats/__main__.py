@@ -11,10 +11,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from async_substrate_interface.errors import SubstrateRequestException
+from websockets.exceptions import WebSocketException
 
 from .chain import ChainReader, save_snapshot
 from .emission import root_sells
@@ -30,6 +35,30 @@ INTERVAL = float(os.environ.get("INTERVAL", "12"))
 SIM_STEP = int(os.environ.get("SIM_STEP", "20"))
 RUN_TIMEOUT = 60  # seconds before a hung connection or read is abandoned and retried
 CLOSE_TIMEOUT = 10  # seconds to wait for a broken connection to close
+TIMEOUTS = (asyncio.TimeoutError, TimeoutError)  # distinct classes on Python 3.10
+# WebSocketException covers a dropped socket and a refused handshake (HTTP 429 or 502).
+NETWORK_ERRORS = (OSError, WebSocketException, SubstrateRequestException, *TIMEOUTS)
+
+
+def safe_url(url: str) -> str:
+    """Scheme, host and port only: a paid node URL can carry its key in the user, path or query."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:  # an unparseable URL is not logged at all
+        return "<node url hidden>"
+    return f"{parts.scheme}://{host}{port}" if parts.scheme and host else "<node url hidden>"
+
+
+class RedactingFormatter(logging.Formatter):
+    """Replaces the full node URL wherever it appears, tracebacks and library messages included."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = super().format(record)
+        return text.replace(NODE_URL, safe_url(NODE_URL)) if NODE_URL else text
 
 
 async def run_once(reader: ChainReader, block: int | None, save: Path | None, block_hash: str | None = None) -> int:
@@ -49,7 +78,7 @@ async def run_once(reader: ChainReader, block: int | None, save: Path | None, bl
     dereg = next((r.values["sn"] for r in rows if r.dereg), "-")
     log.info(
         "run block=%d subnets=%d read_s=%.2f compute_s=%.2f total_s=%.2f root_sells=%s dereg=%s node=%s",
-        snap.block, len(rows), t1 - t0, t2 - t1, t2 - t0, str(root_sells(snap)).lower(), dereg, reader.url,
+        snap.block, len(rows), t1 - t0, t2 - t1, t2 - t0, str(root_sells(snap)).lower(), dereg, safe_url(reader.url),
     )
     return snap.block
 
@@ -71,13 +100,16 @@ async def loop(iterations: int | None = None) -> None:
                 log.debug("skip block=%d unchanged", head)
             else:
                 last_block = await asyncio.wait_for(run_once(reader, head, None, head_hash), RUN_TIMEOUT)
-        except Exception as e:  # a dropped socket, timeout or node error must not end the service
-            log.error("run failed: %s: %s; reconnecting next run", type(e).__name__, str(e) or "timed out")
+        except Exception as e:  # any error, a code bug included, must not end the service
+            reason = str(e) or ("timed out" if isinstance(e, TIMEOUTS) else "no message")
+            if isinstance(e, NETWORK_ERRORS):
+                log.error("run failed: %s: %s; reconnecting next run", type(e).__name__, reason)
+            else:  # not a network fault, so probably a bug: keep the traceback
+                log.exception("run failed: %s: %s; reconnecting next run", type(e).__name__, reason)
             if reader is not None:
-                try:
+                # The socket is being dropped anyway, so a failed close does not matter.
+                with contextlib.suppress(Exception):
                     await asyncio.wait_for(reader.__aexit__(None, None, None), CLOSE_TIMEOUT)
-                except Exception:
-                    pass  # the socket is being dropped anyway
             reader = None
         await asyncio.sleep(max(0.0, INTERVAL - (time.monotonic() - started)))
 
@@ -93,11 +125,17 @@ def main() -> None:
     parser.add_argument("--block", type=int, help="read this block (needs an archive node if old); implies --once")
     parser.add_argument("--save-snapshot", type=Path, help="also save the raw chain snapshot (test fixture)")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handler = logging.StreamHandler()
+    handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
     if args.once or args.block is not None or args.save_snapshot:
-        asyncio.run(once(args.block, args.save_snapshot))
+        try:
+            asyncio.run(once(args.block, args.save_snapshot))
+        except Exception:  # logged, so the traceback goes through the URL mask too
+            log.exception("run failed")
+            raise SystemExit(1) from None
     else:
-        log.info("start node=%s output=%s interval_s=%g", NODE_URL, OUTPUT_DIR, INTERVAL)
+        log.info("start node=%s output=%s interval_s=%g", safe_url(NODE_URL), OUTPUT_DIR, INTERVAL)
         asyncio.run(loop())
 
 

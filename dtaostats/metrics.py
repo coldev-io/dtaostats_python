@@ -26,8 +26,9 @@ class Row:
 @dataclass
 class Totals:
     emission: float        # τ per block emitted to subnets
-    root_selling: float    # τ per block of root dividend α, valued at the pool price, if sold
-    burned_as_alpha: float  # τ per block of α burned or recycled: eTAO burn/recycle slots, withheld miner α, gamma buys
+    root_selling: float    # τ per block of root dividend α, valued at the spot price (τ/α), if sold
+    burned_as_alpha: float  # τ per block of α burned or recycled: eTAO burn/recycle slots and withheld miner α
+    #                         at the spot price, plus gamma buys at the selling subnet's Balancer pool price
 
 
 def div(a: float, b: float) -> float:
@@ -127,7 +128,7 @@ def compute(snap: Snapshot, step: int = 20) -> tuple[list[Row], Totals]:
         rows.append(Row(s, v, em.moving_price(s), "now" if n == victim else ""))
     rows.sort(key=lambda r: r.values["price"])
 
-    alpha_value = lambda s, share: s.alpha_out_emission * share * s.spot_price  # noqa: E731
+    alpha_value = lambda s, share: s.alpha_out_emission * share * s.spot_price
     totals = Totals(
         emission=em.emission_for_issuance(snap.total_issuance),
         root_selling=sum(alpha_value(r.s, em.root_share(snap, r.s)) for r in rows) if root_sells else 0.0,
