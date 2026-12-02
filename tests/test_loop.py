@@ -141,7 +141,7 @@ def test_exactly_one_info_line_per_block_at_log_level_info(tmp_path, caplog):
     info = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert info[:-1] == [line for line in info if line.startswith("block=")]  # then the one "stopped" line
     assert written(caplog) == list(range(BLOCK, BLOCK + 4))
-    assert info[0].startswith(f"block={BLOCK} calls=3/14 mb_down=0.6")
+    assert info[0].startswith(f"block={BLOCK} calls=3/16 mb_down=0.6")
     assert " forecast_age=none rows=128 selfcheck=ok undefined=0" in info[0]
 
 

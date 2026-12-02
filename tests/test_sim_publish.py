@@ -158,7 +158,7 @@ def test_the_files_show_a_finished_run_and_pass_the_schema(tmp_path, snap, capsy
     doc, rows = write(tmp_path, snap, publish.view(run, None, snap.block, HORIZONS))
     sn1 = doc["sn1"]
     assert sn1["sim"] == {s: {str(h): fake_forecast.cells(s, h, 1) for h in HORIZONS} for s in SCENARIOS}
-    assert list(sn1)[-2:] == ["observed", "sim"]
+    assert list(sn1)[-3:] == ["observed", "drain_note", "sim"]
     assert sn1["yield_4wpct"] == sn1["sim"]["root_miner"]["201600"]["est_yield_pct"]
     assert doc["totals"]["root_sell_tao_per_block"] == fake_forecast.root_sell("root", 7200)
     meta = doc["meta"]

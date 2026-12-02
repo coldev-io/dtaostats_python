@@ -15,16 +15,27 @@ from .fakes import BLOCK, FIXTURES, GOLDEN_SPACING, SELFCHECK_NETUID, FakeClock,
 
 DECODED = FIXTURES / "p2-golden2-pair-9631888-decoded.json"
 TINY = (2, 4)  # horizons small enough for the suite: 4 blocks
-ADDED = set()  # names the adapter gives a subnet beyond the recorded block's
+# names the adapter gives a subnet beyond the recorded block's: two items the run reads that the recording lacks
+ADDED = {"SubtensorModule.SubnetEpochConsensus", "SubtensorModule.TotalAlphaStaked"}
+# SubnetEpochConsensus stored Null at golden block 2, as an independent decoder read it
+# (tests/fixtures/golden-9631888/subnet-epoch-consensus.README.md); every other subnet is Yuma
+NULL_CONSENSUS = {24, 37, 42, 57, 58, 116, 120}
 
 
 @pytest.fixture(scope="module")
 def golden():
-    """(P2's snapshot of golden block 2, read from the recorded node; the recorded, decoded parent block)."""
+    """(the run's snapshot of golden block 2, read from the recorded node; the recorded, decoded parent block)."""
     node, clock = FakeNode(), FakeClock()
     client = Client("http://node.invalid", spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
     return snap, json.loads(DECODED.read_text())["blocks"][str(BLOCK)]
+
+
+def with_consensus(decoded):
+    """The recorded block with each subnet's SubnetEpochConsensus as the independent decoder read it."""
+    return {**decoded, "subnets": {
+        netuid: {**row, "SubtensorModule.SubnetEpochConsensus": "Null" if int(netuid) in NULL_CONSENSUS else "Yuma"}
+        for netuid, row in decoded["subnets"].items()}}
 
 
 def test_every_key_the_forecast_reads_equals_the_recorded_block(golden):
@@ -41,10 +52,20 @@ def test_every_key_the_forecast_reads_equals_the_recorded_block(golden):
         assert set(ours) - set(row) == ADDED, netuid
 
 
+def test_the_input_carries_each_subnets_epoch_consensus(golden):
+    """Null on exactly the 7 subnets the independent decoder found stored Null; Yuma (stored or the default)
+    elsewhere, root included."""
+    subnets = adapter.parent(golden[0])["subnets"]
+    consensus = {int(n): row["SubtensorModule.SubnetEpochConsensus"] for n, row in subnets.items()}
+    assert {n for n, mode in consensus.items() if mode == "Null"} == NULL_CONSENSUS
+    assert {mode for n, mode in consensus.items() if n not in NULL_CONSENSUS} == {"Yuma"} and len(consensus) == 132
+
+
 def test_root_is_in_the_input_once_as_subnet_0(golden):
     snap, decoded = golden
     parent = adapter.parent(snap)
-    assert list(parent["subnets"]).count("0") == 1 and parent["subnets"]["0"] == decoded["subnets"]["0"]
+    root = decoded["subnets"]["0"]
+    assert list(parent["subnets"]).count("0") == 1 and {name: parent["subnets"]["0"][name] for name in root} == root
     # a snapshot whose subnets hold netuid 0 too gives the same input: root comes from snapshot.root
     doubled = dataclasses.replace(snap, subnets={**snap.subnets, 0: {**snap.root, "SubnetTAO": 1}})
     assert adapter.parent(doubled) == parent
@@ -56,7 +77,7 @@ def test_the_forecast_on_the_adapter_is_the_forecast_on_the_recorded_block_and_t
     snap, decoded = golden
     reached = []
     ours = forecast(adapter.parent(snap), scenario, TINY, checkpoint=lambda *args: reached.append(args))
-    recorded = forecast(decoded, scenario, TINY)
+    recorded = forecast(with_consensus(decoded), scenario, TINY)
     assert json.dumps(ours) == json.dumps(recorded)
     # the hook: one call per horizon, in order, with that horizon's cells of every row and root's mean sale
     assert [horizon for horizon, *_ in reached] == list(TINY)

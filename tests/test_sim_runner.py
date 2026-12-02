@@ -208,7 +208,7 @@ def test_the_chain_forecast_runs_whole_in_the_children_on_golden_block_2(tmp_pat
         assert sim.finished.cells[scenario] == {h: {n: r["sim"][scenario][str(h)] for n, r in direct["rows"].items()}
                                                 for h in (2, 4)}
     assert sim.finished.root_sell == {2: direct_root(parent, 2), 4: direct_root(parent, 4)}
-    assert sim.finished.labels["uncaptured"] == ["RecycleOrBurn", "SubnetEpochConsensus",
+    assert sim.finished.labels["uncaptured"] == ["RecycleOrBurn",
                                                  "SubtensorModule.UnconvertedGammaEmission", "Swap.PalSwapInitialized",
                                                  "pot System.Account"]
 

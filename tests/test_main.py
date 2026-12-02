@@ -7,10 +7,11 @@ import hashlib
 import io
 import json
 import logging
+from math import ceil
 
 import pytest
 
-from dtaostats import main
+from dtaostats import choices, main, reads
 from dtaostats.rpc import Client
 from .check_schema import main as check_schema
 from .fakes import (BLOCK, FIXTURES, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSON_SHA256, GOLDEN_SETTINGS, GOLDEN_SPACING,
@@ -18,11 +19,16 @@ from .fakes import (BLOCK, FIXTURES, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSO
 
 URL = "http://node.invalid"
 SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
-# The JSON pinned before meta.settings and meta.choices were added: the golden JSON without those two keys.
-GOLDEN_JSON_WITHOUT_SETTINGS_SHA256 = "c9288f12201fb3cf023938524404eb1b1dc080477f91c87abc7c524142d8441b"
-# The golden JSON pinned before the forecast was wired (with meta.settings and meta.choices).
-GOLDEN_JSON_BEFORE_FORECAST_SHA256 = "b4f701420c370acd251dc154f25ae5a00be1c39fc34c415a84d02b63fd20cc99"
+# The golden JSON pinned before meta.settings, meta.choices and the forecast's keys were added (the field values'
+# own pin): the golden JSON without them.
+GOLDEN_JSON_WITHOUT_SETTINGS_SHA256 = "1ddf3fcbae985462887c21174a5ac327839b27deb6f463a4bcb12ebb4b2a6065"
 FORECAST_META = ("horizons", "sim_block", "sim_age_blocks", "sim_labels")
+GLOBALS, MAPS = len(reads.GLOBALS), len(reads.SUBNET_ITEMS)  # 16 global keys, 47 per-subnet maps
+# Requests per POST at golden block 2, from the key counts and one state_queryStorageAt per 2,048 keys: a first run
+# (the head; 7 calls and the globals' and root's keys; 3 self-check calls and the 131 netuids' keys) and a later run
+# (all 132 netuids' keys in POST 2)
+FIRST = (1, 7 + ceil((GLOBALS + MAPS) / reads.QUERY_CHUNK), 3 + ceil(131 * MAPS / reads.QUERY_CHUNK))
+LATER = (1, 7 + ceil((GLOBALS + 132 * MAPS) / reads.QUERY_CHUNK), 3)
 
 
 def without_forecast(doc):
@@ -58,10 +64,10 @@ def test_golden_replay(tmp_path, caplog):
         "block": BLOCK,
         "spec_version": 497,
         "calls": 3,
-        "requests": 1 + 7 + 6,
+        "requests": sum(FIRST),
         "bytes_up": sum(len(body) for body in sent),
         "http_seconds": 0.0,
-        "wall_seconds": 2.0 + 14.0,  # the pacing waits after POST 1 (1 request) and POST 2 (7)
+        "wall_seconds": 2.0 + 16.0,  # the pacing waits after POST 1 (1 request) and POST 2 (8)
         "not_started": [57, 109, 131],
         "selfcheck": {"netuid": SELFCHECK_NETUID, "ok": True, "mismatches": 0},
     }
@@ -74,16 +80,17 @@ def test_golden_replay(tmp_path, caplog):
     # one INFO line a run; the stage lines are DEBUG. The client's clock moves only in the pacing waits, all inside
     # the read stage (POSTs 2 and 3).
     assert [r.getMessage() for r in ours if r.levelno == logging.DEBUG][7:] == [
-        "stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000", "stage=selfcheck s=0.000",
+        "stage=head s=0.000", "stage=read s=18.000", "stage=decode s=0.000", "stage=selfcheck s=0.000",
         "stage=terms s=0.000", "stage=forecast s=0.000", "stage=write s=0.000"]
+    assert (FIRST, LATER) == ((1, 8, 7), (1, 11, 3))
     mb = meta["bytes_down"] / 1e6
-    assert info == [f"block={BLOCK} calls=3/14 mb_down={mb:.3f} read_s=16.0 compute_s=0.0 total_s=16.0 "
+    assert info == [f"block={BLOCK} calls=3/{sum(FIRST)} mb_down={mb:.3f} read_s=18.0 compute_s=0.0 total_s=18.0 "
                     "forecast_age=none rows=128 selfcheck=ok undefined=0"] * 2
 
 
 def test_meta_settings_and_choices_are_the_only_change_to_the_earlier_golden_json(tmp_path):
-    """meta.settings (every run setting, the node as scheme://host:port) and meta.choices ({} until the modelling
-    choices are wired) close meta; without them and the forecast's keys the JSON is the earlier pin byte for byte."""
+    """meta.settings (every run setting, the node as scheme://host:port) and meta.choices (every modelling choice)
+    close meta; without them and the forecast's keys the JSON is the earlier pin byte for byte."""
     files, _ = golden_run(tmp_path)
     doc = json.loads(files["dtaostats.json"])
     assert list(doc["meta"])[-2:] == ["settings", "choices"]
@@ -91,24 +98,21 @@ def test_meta_settings_and_choices_are_the_only_change_to_the_earlier_golden_jso
         "node": "http://node-standin:8765", "request_spacing": 2.0, "retention_blocks": 7200,
         "horizons": [7200, 50400, 201600], "poll_seconds": 1.0, "out_dir": "/data", "log_level": "INFO",
         "catch_up_blocks": 100, "sim_workers": 3}
-    assert doc["meta"]["choices"] == {}
+    assert doc["meta"]["choices"] == choices.DEFAULT.as_meta()
     doc = without_forecast(doc)
     del doc["meta"]["settings"], doc["meta"]["choices"]
     assert hashlib.sha256(json.dumps(doc).encode()).hexdigest() == GOLDEN_JSON_WITHOUT_SETTINGS_SHA256
 
 
-def test_the_forecast_keys_are_the_only_change_to_the_golden_json_before_the_forecast(tmp_path):
-    """With no forecast shown, the files gain meta.horizons, sim_block, sim_age_blocks and sim_labels, "sim" in
-    model_pending and meta.settings.sim_workers; without them the JSON is the pin before the forecast, byte for byte,
-    and the CSV has not changed."""
+def test_with_no_forecast_shown_the_files_carry_only_its_meta_keys(tmp_path):
+    """With no forecast shown, the JSON gains meta.horizons, sim_block, sim_age_blocks and sim_labels and "sim" in
+    model_pending, and no row has a sim group (the test above: nothing else changes)."""
     files, _ = golden_run(tmp_path)
     doc = json.loads(files["dtaostats.json"])
     assert {key: doc["meta"][key] for key in FORECAST_META} == {
         "horizons": [7200, 50400, 201600], "sim_block": None, "sim_age_blocks": None, "sim_labels": None}
     assert doc["meta"]["model_pending"] == ["yield_4wpct", "root_sell_tao_per_block", "sim"]
     assert not any("sim" in row for key, row in doc.items() if key.startswith("sn"))
-    assert hashlib.sha256(json.dumps(without_forecast(doc)).encode()).hexdigest() == GOLDEN_JSON_BEFORE_FORECAST_SHA256
-    assert hashlib.sha256(files["dtaostats.csv"]).hexdigest() == GOLDEN_CSV_SHA256
 
 
 @pytest.mark.parametrize("change, mismatch", [
@@ -137,8 +141,8 @@ def test_the_run_line_counts_the_rows_with_an_undefined_ratio(client, node, tmp_
     caplog.set_level(logging.INFO)
     real = main.writer.rows
 
-    def rows(snapshot, terms=None):
-        found = real(snapshot, terms)
+    def rows(*args):
+        found = real(*args)
         for _, _, _, site, _ in found[:3]:
             site["undefined"]["price"] = "alpha_in = 0"
         return found
@@ -193,14 +197,23 @@ def test_a_spec_change_is_logged_and_the_run_goes_on(client, tmp_path, caplog):
     assert (tmp_path / "dtaostats.json").exists()
 
 
-def test_the_pacing_window_carries_from_one_run_to_the_next(node, client, clock, tmp_path):
-    """One client per process: the next run's first POST waits out the last POST of the run before."""
+def test_the_pacing_window_carries_from_one_run_to_the_next(node, client, clock, tmp_path, caplog):
+    """One client per process: the next run's first POST waits out the last POST of the run before. Each run's
+    meta.requests and its INFO line's calls= are the requests that run sent, a first run's and a later run's."""
+    caplog.set_level(logging.INFO)
     state = main.State()
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
-    assert clock.sleeps == [2.0, 14.0]  # POST 3 (6 requests) leaves a 12 s window
+    assert clock.sleeps == [2.0 * FIRST[0], 2.0 * FIRST[1]]  # POST 3 (7 requests) leaves a 14 s window
+    requests = [json.loads((tmp_path / "dtaostats.json").read_text())["meta"]["requests"]]
+    node.head = "0x" + "11" * 32
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
-    assert clock.sleeps == [2.0, 14.0, 12.0, 2.0, 18.0]
+    assert clock.sleeps == [2.0, 16.0, 2.0 * FIRST[2], 2.0 * LATER[0], 2.0 * LATER[1]] == [2.0, 16.0, 14.0, 2.0, 22.0]
     assert client.counters()["calls"] == 6
+    requests.append(json.loads((tmp_path / "dtaostats.json").read_text())["meta"]["requests"])
+    assert [len(batch) for batch in node.batches] == [*FIRST, *LATER]
+    assert requests == [sum(FIRST), sum(LATER)] == [16, 15]
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("block=")]
+    assert [line.split(" calls=")[1].split()[0] for line in lines] == ["3/16", "3/15"]
 
 
 def no_client(url, spacing=None):

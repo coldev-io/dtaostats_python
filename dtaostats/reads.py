@@ -7,7 +7,7 @@ equals the v497 metadata default. Values stay raw integers: balances in rao, U64
 as their bits, Perquintill as parts of 10**18.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, NamedTuple
 
 from .decode import Reader, ScaleError, decode, identity, storage_key, twox64concat
@@ -57,6 +57,18 @@ def _gamma_emission(r):
 
 def _tao_usd_price(r):
     return {"accepted": r.u64(), "feed": r.u64(), "fed_at": r.u64()}  # TaoUsdPriceState, lib.rs:771
+
+
+# EpochConsensus (lib.rs:654-661): the variants in index order. SubnetEpochConsensus is a ValueQuery with the default
+# Yuma (lib.rs:3090): an absent key reads as Yuma.
+EPOCH_CONSENSUS = ("Yuma", "Null")
+
+
+def _epoch_consensus(r):
+    index = r.u8()
+    if index >= len(EPOCH_CONSENSUS):
+        raise ScaleError(f"EpochConsensus has no variant {index}")
+    return EPOCH_CONSENSUS[index]
 
 
 def _default_emission_weights():
@@ -131,9 +143,15 @@ SUBNET_ITEMS = (  # read for every netuid, root included
     Item("Swap", "FeeRate", Reader.u16, 33, twox64concat),  # DefaultFeeRate, swap/src/pallet/mod.rs:97
     Item("AlphaAssets", "AlphaRecycled", Reader.u64, 0, twox64concat),
     Item("AlphaAssets", "TotalAlphaIssuance", Reader.u64, 0, twox64concat),
+    Item(SM, "TotalAlphaStaked", Reader.u64, 0, identity),  # lib.rs:2259-2262: the alpha staked on the subnet
+    Item(SM, "SubnetEpochConsensus", _epoch_consensus, "Yuma", identity),  # lib.rs:3090
 )
 
 NETWORKS_ADDED_PREFIX = storage_key(SM, "NetworksAdded")
+# UnconvertedGammaEmission (lib.rs:4294): a double map, Identity source netuid (u16), Identity target netuid (u16)
+# -> alpha rao (u64, default 0): the gamma alpha a source subnet has allotted to a target and not yet converted.
+# Its keys are walked in POST 2; their values join POST 3's storage keys.
+UNCONVERTED_GAMMA_PREFIX = storage_key(SM, "UnconvertedGammaEmission")
 
 
 def read_alpha_prices(r):
@@ -185,6 +203,7 @@ class Answers:
     storage: dict  # storage key -> SCALE hex, None when absent
     apis: dict  # runtime API name -> SCALE hex
     selfcheck_netuid: int | None  # the subnet of the per-subnet self-checks
+    gamma_keys: dict = field(default_factory=dict)  # (source, target) -> its UnconvertedGammaEmission key
 
 
 @dataclass(frozen=True)
@@ -201,6 +220,7 @@ class Snapshot:
     block_emission: int  # get_block_emission, rao
     subnet_to_prune: int | None  # get_subnet_to_prune
     selfcheck: dict  # {"netuid", "emission_weights", "sim_tao_for_alpha", "sim_alpha_for_tao"}, or {}
+    unconverted_gamma: dict = field(default_factory=dict)  # (source, target) -> UnconvertedGammaEmission, alpha rao
 
 
 def selfcheck_netuid(block, netuids):
@@ -226,17 +246,19 @@ def _api(name, args, block_hash):
 def fetch(client, block_hash, known, netuid=None):
     """All reads at block_hash, in two POSTs.
 
-    POST 2: header, runtime version, the global self-check calls, the NetworksAdded keys and every
-    storage key of the globals, root and the known netuids. POST 3: the per-subnet self-check calls
-    (they need H's block number and netuid list from POST 2) and the keys of netuids not known yet.
+    POST 2: header, runtime version, the global self-check calls, the NetworksAdded keys, the
+    UnconvertedGammaEmission keys and every storage key of the globals, root and the known netuids. POST 3:
+    the per-subnet self-check calls (they need H's block number and netuid list from POST 2), the keys of
+    netuids not known yet and the UnconvertedGammaEmission values (their keys come from POST 2).
     known: the non-root netuids of the previous run. netuid: the self-check subnet (default: rotation).
     """
     keys = [item.key() for item in GLOBALS] + _subnet_keys((0, *sorted(known)))
-    header, version, prices, added, emission, prune, *changes = client.batch([
+    header, version, prices, added, gamma, emission, prune, *changes = client.batch([
         ("chain_getHeader", [block_hash]),
         ("state_getRuntimeVersion", [block_hash]),
         _api(ALPHA_PRICES, "", block_hash),
         ("state_getKeysPaged", [NETWORKS_ADDED_PREFIX, KEYS_PAGE, None, block_hash]),
+        ("state_getKeysPaged", [UNCONVERTED_GAMMA_PREFIX, KEYS_PAGE, None, block_hash]),
         _api(BLOCK_EMISSION, "", block_hash),
         _api(SUBNET_TO_PRUNE, "", block_hash),
         *_queries(keys, block_hash),
@@ -251,13 +273,15 @@ def fetch(client, block_hash, known, netuid=None):
         amount = SELFCHECK_AMOUNT.to_bytes(8, "little").hex()
         calls = [(name, _api(name, args + extra, block_hash)) for name, extra in (
             (EMISSION_WEIGHTS, ""), (SIM_TAO_FOR_ALPHA, amount), (SIM_ALPHA_FOR_TAO, amount))]
-    new_keys = _subnet_keys(sorted(set(netuids) - set(known)))
+    gamma_keys = _gamma_keys(gamma)
+    new_keys = _subnet_keys(sorted(set(netuids) - set(known))) + list(gamma_keys.values())
     if calls or new_keys:
         results = client.batch([call for _, call in calls] + _queries(new_keys, block_hash))
         apis.update((name, result) for (name, _), result in zip(calls, results))
         changes += results[len(calls):]
         keys += new_keys
-    return Answers(block_hash, header, version, netuids, _storage(keys, changes, block_hash), apis, netuid)
+    return Answers(block_hash, header, version, netuids, _storage(keys, changes, block_hash), apis, netuid,
+                   gamma_keys)
 
 
 def _netuids(keys):
@@ -269,6 +293,20 @@ def _netuids(keys):
             raise ValueError(f"not a NetworksAdded key: {key}")
         netuids.add(int.from_bytes(bytes.fromhex(key[-4:]), "little"))
     return tuple(sorted(netuids - {0}))
+
+
+def _gamma_keys(keys):
+    """{(source netuid, target netuid): key} of the UnconvertedGammaEmission keys. A full page is an error, not a
+    silent cut: the read takes one page."""
+    if len(keys) >= KEYS_PAGE:
+        raise ValueError(f"UnconvertedGammaEmission has {len(keys)} keys, more than one page may hold")
+    pairs = {}
+    for key in keys:
+        if not key.startswith(UNCONVERTED_GAMMA_PREFIX) or len(key) != len(UNCONVERTED_GAMMA_PREFIX) + 8:
+            raise ValueError(f"not an UnconvertedGammaEmission key: {key}")
+        raw = bytes.fromhex(key[-8:])
+        pairs[(int.from_bytes(raw[:2], "little"), int.from_bytes(raw[2:], "little"))] = key
+    return dict(sorted(pairs.items()))
 
 
 def _storage(keys, changes, block_hash):
@@ -319,6 +357,13 @@ def snapshot(answers):
             "sim_tao_for_alpha": _decode_api(answers, SIM_TAO_FOR_ALPHA),
             "sim_alpha_for_tao": _decode_api(answers, SIM_ALPHA_FOR_TAO),
         }
+    gamma = {}
+    for pair, key in answers.gamma_keys.items():
+        raw = answers.storage[key]
+        try:
+            gamma[pair] = 0 if raw is None else decode(raw, Reader.u64)  # ValueQuery, default 0
+        except ScaleError as error:
+            raise ScaleError(f"{SM}.UnconvertedGammaEmission{list(pair)}: {error}") from None
     return Snapshot(
         block=int(answers.header["number"], 16),
         block_hash=answers.block_hash,
@@ -330,4 +375,5 @@ def snapshot(answers):
         block_emission=_decode_api(answers, BLOCK_EMISSION),
         subnet_to_prune=_decode_api(answers, SUBNET_TO_PRUNE),
         selfcheck=selfcheck,
+        unconverted_gamma=gamma,
     )

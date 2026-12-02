@@ -24,48 +24,73 @@ Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration)
 ## What is the same, what is new
 
 The same: the started non-root subnets in ascending price (128 rows at block 9,631,888, the site's rows in the site's
-order), today's 15 JSON keys and 48 CSV columns in today's order and types. At that block `price`, `trading_price`,
-`tao_in`, `alpha_in` and the CSV `registered_at`, `alpha_protocol`, `w2`, `TH` and `TH0f` equal today's on 128 of 128
-rows (rel 1e-9). `trading_price` is the chain's spot: `observed.trading_price_bits` / 2^64.
+order), today's 15 JSON keys and 48 CSV columns in today's order and types, each computed the way the site computes
+it unless a modelling choice below says otherwise. At that block, with the default choices, `price`, `trading_price`,
+`low_price`, `tao_in`, `alpha_in`, `alpha_held`, `alpha_ratio`, `tao_locked`, `liq_price` and the CSV
+`registered_at`, `alpha_protocol`, `w2`, `TH` and `TH0f` equal today's on 128 of 128 rows (rel 1e-9); with
+`ALPHA_OUT=site`, so do `alpha_out`, `alpha_burned`, `root_prop` and the four yield columns (at 4 decimals).
+`trading_price` is the chain's spot: `observed.trading_price_bits` / 2^64.
 
 New, per subnet in `observed` and at the top level:
 - chain buys: the last block's chain-buy TAO (SubnetExcessTao) and the protocol alpha it holds;
 - eTAO: the block's alpha split by the subnet's own SubnetEmissionWeights into burn / recycle / owner /
-  validator / miner / gamma (`etao`), and `burnpct` from the subnet's own miner slot;
+  validator / miner / gamma (`etao`), and `burn_share`, the subnet's own miner slot x MinerBurned;
 - the emission gate: the subnet's TAO award (`tao_emission`), its share after the gate and the enable
   switch (`emission_share`), its Hill factor (`gate`), the bar and its rank;
 - gamma: its part of the alpha split (the conversion is not built, see Known limits);
+- the observed yields: `yield_per_day`, `_week`, `_4week` and `_year` from the next block's validator alpha over
+  the staked alpha base (see Data);
+- the chain's own numbers where the legacy keys follow the site: `alpha_out_rao` (SubnetAlphaOut),
+  `alpha_out_unburned` (SubnetAlphaOut - AlphaAssets.AlphaBurned), `alpha_burned_counter` (AlphaBurned),
+  `root_prop_stored` (RootProp), `burn_share`; each choice below can put one of them in its legacy key;
 - the Balancer pool: quote weight, fee rate, both reservoirs, the chain's U64F64 spot; the moving price
-  and `dereg_next`; every amount also as a decimal string (`*_rao`), every fixed-point value as bits (`*_bits`).
+  and `dereg_next`; every amount also as a decimal string (`*_rao`), every fixed-point value as bits (`*_bits`);
+- `drain_note`, per row: "null consensus: if no UID holds stake, this drain goes to miners, not validators" on a
+  subnet whose SubnetEpochConsensus is Null, else null.
+
+### Modelling choices
+
+Eight settings, read at start (`dtaostats/choices.py`); a bad value stops the start with one line naming the setting
+and its allowed values. Each run records all eight in `meta.choices`. A default is today's site meaning, except
+where the site is provably wrong against the chain at the live release (a named chain fix, or a type cut that loses
+data): there the default is the chain's value and the option gives the site's. `observed` carries the chain's
+numbers whatever the choices.
+
+| setting | default | other option | what it sets |
+|---|---|---|---|
+| `ALPHA_OUT` | `chain`: SubnetAlphaOut | `site`: SubnetAlphaOut plus the site's fixed patch, 17,473 alpha on netuids 1-64, 4,950 on 65, 2,003 on 66 | the legacy `alpha_out`, and the `alpha_burned`, `root_prop` and yields made from it. The default is the chain's, not today's site value, because the site counts the old correction twice: its patch covers the SubnetAlphaOut undercount after the RAO launch, which the chain has corrected itself since runtime 446 (pallets/subtensor/src/migrations/migrate_fix_rao_alpha_out_accounting.rs, table at :23-80) |
+| `ALPHA_HELD` | `site`: TotalAlphaStaked + SubnetProtocolAlpha | `unburned`: SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters the chain never compares (it can be below zero: then undefined) | the legacy `alpha_held` and all made from it; `meta.alpha_held_source` names it |
+| `ALPHA_BURNED` | `site`: the legacy alpha_out less the site's alpha_held | `counter`: AlphaAssets.AlphaBurned | the legacy `alpha_burned` and `alpha_burned%` |
+| `ROOT_PROP` | `site`: R w / (R w + alpha_in + alpha_out), R = root's SubnetTAO, w = TaoWeight | `stored`: the RootProp the block-start hook stored | the legacy `root_prop` |
+| `BURN_PCT` | `site`: 0.41 x MinerBurned | `slot`: the subnet's own miner slot x MinerBurned (`observed.burn_share`) | the legacy `burnpct` |
+| `YIELD_BASE` | `site`: 100 x 7200 x the block's alpha-out emission x 0.41 x (1 - root_prop) / TotalAlphaStaked a day; x 7, 28, 365.25 | `stake`: the observed yields | today's four CSV yield columns. The site's base counts staked alpha only, at a flat 41% validator slot, while ours uses the subnet's real slot and the chain's root carve |
+| `ROOT_SELL` | `all` | `none` | recorded only: the sell scenario of the simulation, not built yet |
+| `MINER_SELL` | `all` | `none` | recorded only, as `ROOT_SELL` |
+
+`miner_burn` is no choice: it is 100 x MinerBurned, the chain's value at the block.
 
 ### Why our numbers differ
 
-Golden block 2 (9,631,888): our files (the run under Logs) against the site's capture of the same block
-(2026-12-02T04:49:10Z, `tests/fixtures/dtaostats-io-044910Z/`). One row per changed column; "rows" =
-rows of 128 not equal at rel 1e-9; today / ours / delta on the example subnet. The counts are asserted
-in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows are CHAINMAP r2 part D.
+Golden block 2 (9,631,888): our files with the default choices (the run under Logs) against the site's capture of
+the same block (2026-12-02T04:49:10Z, `tests/fixtures/dtaostats-io-044910Z/`). One row per column that still
+differs; "rows" = rows of 128 not equal at rel 1e-9 (CSV cells at 4 decimals: not the same text); today / ours /
+delta on the example subnet. The counts are asserted in `tests/test_site.py` (`python -m pytest tests/test_site.py`);
+the ledger below lists the v497 runtime changes by number.
 
 | column | rows | today | ours | delta | cause (ledger row) | proof |
 |---|---|---|---|---|---|---|
-| alpha_out | 65 | SN7 49454.36824 | 31981.36824 | -17473 | OPEN: today is higher by exactly 17,473 alpha on 63 rows (4,950 on SN65, 2,003 on SN66); ours = SubnetAlphaOut = DynamicInfo.alpha_out | test_why_our_numbers_differ |
-| alpha_held | 128 | SN72 1836952.909 | 1834616.322 | -2336.59 | definition (27): today = alpha_out - the sum of holdings; ours = alpha_out - AlphaAssets.AlphaBurned | same |
-| alpha_burned | 128 | SN72 715638.0591 | 717974.6456 | +2336.59 | definition (27), as alpha_held | same |
-| alpha_ratio | 128 | SN72 1.844087972 | 1.846436622 | +0.00234865 | follows alpha_held: the formula fits today's rows 128/128 | test_d01_d02_d03... |
-| tao_locked | 128 | SN72 3442.769767 | 3444.310201 | +1.54043 | follows alpha_held (D01 128/128) | test_d01_d02_d03... |
-| low_price | 128 | SN72 0.0006589719546 | 0.0006595617878 | +5.89833e-07 | follows alpha_held (D02 128/128) | test_d01_d02_d03... |
-| liq_price | 128 | SN72 0.002890489179 | 0.002894170536 | +3.68136e-06 | follows alpha_held (D04 104 + 24 of 128; 32) | test_d04... |
-| tao_dereg_excess | 47 | SN72 467.6907098 | 469.5212196 | +1.83051 | follows alpha_held (D05; the 81 zero rows stay 0; 32) | test_d05... |
-| eq_price (CSV) | 128 | SN72 0.002635887818 | 0.002638247151 | +2.35933e-06 | follows alpha_held (D03 128/128) | test_d01_d02_d03... |
-| low_price/price% (CSV) | 128 | SN72 42.0414 | 42.079 | +0.0376 | follows alpha_held (D16 128/128) | test_d16... |
-| liq_price/price% (CSV) | 128 | SN72 184.4088 | 184.6437 | +0.2349 | follows alpha_held (D16 128/128) | test_d16... |
-| alpha_burned% (CSV) | 128 | SN72 28.0358 | 28.1273 | +0.0915 | follows alpha_burned (D16 128/128) | test_d16... |
-| root_prop | 128 | SN72 0.1450554416 | 0.1450556628 | +2.21205e-07 | definition (15): today = R w / (R w + alpha_in + alpha_out) on its own end-of-block numbers (128/128); ours = RootProp as the block-start hook stored it | test_why_our_numbers_differ |
-| burnpct | 60 | SN72 0.41 | 0.3300099999 | -0.07999 | eTAO (20, D15): the own miner slot (SN72 33.001%; the default slot is 0.41000229, not 0.41) x MinerBurned | test_d15... |
-| miner_burn (CSV) | 37 | SN43 0 | 78.9895 | +78.9895 | OPEN: today's value is not MinerBurned at the block on 37 rows (26) | test_d15... |
-| yield_4wpct, 9 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built (SA01b scenarios) | meta.model_pending |
-| X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | OPEN, no known formula (MATRIX D00, D06-D11) | test_open_fields... |
+| alpha_out | 65 | SN7 49454.36824 | 31981.36824 | -17473 | `ALPHA_OUT=chain`: today adds a fixed patch, 17,473 alpha on 63 rows, 4,950 on SN65, 2,003 on SN66, on top of the chain's own correction (4) | test_by_default_the_only_differences_from_the_site_are_the_alpha_out_patch |
+| alpha_burned | 65 | SN7 17941.03327 | 468.0332731 | -17473 | follows alpha_out: alpha_out - the site's alpha_held | same |
+| alpha_burned% (CSV) | 65 | SN7 36.2780 | 1.4635 | -34.8145 | follows alpha_burned | same |
+| root_prop | 65 | SN7 0.8969590391 | 0.9111277385 | +0.0141687 | follows alpha_out: R w / (R w + alpha_in + alpha_out) with the chain's alpha_out (15) | same |
+| yield_per_day% .. yield_per_year% (4 CSV columns) | 25, 63, 65, 65 | SN7 0.9652 (a day) | 0.8325 | -0.1327 | follow root_prop: x (1 - our root_prop) / (1 - the site's) | test_the_four_yield_columns_against_the_site |
+| burnpct | 39 | SN43 0 | 0.3238568717 | +0.323857 | 0.41 x MinerBurned at the block; today's miner_burn is not the chain's on these rows (26) | test_burnpct_is_a_miner_share_times_minerburned |
+| miner_burn (CSV) | 37 | SN43 0.0000 | 78.9895 | +78.9895 | the chain's MinerBurned at the block; today's is that value floored to 65535 parts on 123 of 128 rows and shows 0 or 100 on 5 (SN12, 43, 44, 93, 120) (26) | test_the_sites_miner_burn_is_floored_to_65535_parts_or_stale |
+| tao_dereg_excess | 40 | SN3 2661.490976 | 2661.491226 | +0.00025 | rounding only: the same sign on 128 of 128 rows, within 2.5e-4 TAO | test_dereg_excess_sign_mask_and_tolerance |
+| yield_4wpct, 5 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built | meta.model_pending |
+| X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | no known formula yet | test_open_fields_relations_hold_but_their_inputs_are_unknown |
 
-### The runtime-change ledger (CHAINMAP r2 part D, 37 rows)
+### The runtime-change ledger (37 rows)
 
 | state | rows |
 |---|---|
@@ -128,12 +153,28 @@ Conditions: spec 497 at both ends, no migration in the pair (SA09), the funding 
 ## Data
 
 Input: JSON-RPC at one finalized hash: `chain_getFinalizedHead`, `chain_getHeader`, `state_getRuntimeVersion`,
-`state_getKeysPaged` (the NetworksAdded keys), `state_queryStorageAt` (16 globals and 45 per-subnet maps, up
-to 2,048 keys a request), `state_call` (current_alpha_price_all, get_block_emission, get_subnet_to_prune,
-and for one subnet get_subnet_emission_weights and both sim_swaps).
+`state_getKeysPaged` (the NetworksAdded keys, and the UnconvertedGammaEmission keys: one page of up to 999, a
+full page of 1,000 is an error), `state_queryStorageAt` (16 globals, 47 per-subnet maps with TotalAlphaStaked and
+SubnetEpochConsensus among them, and the values of those gamma keys, up to 2,048 keys a request), `state_call`
+(current_alpha_price_all, get_block_emission, get_subnet_to_prune, and for one subnet get_subnet_emission_weights
+and both sim_swaps). The number of HTTP requests depends on the run and the block: one `state_queryStorageAt` per
+2,048 keys, and a first run reads the subnets' keys in its third POST, a later run in its second; about 15-17 at
+today's subnet count. `meta.requests` and the run's summary line give the count each run measured.
 
-`dtaostats.json`: `time` (the write time), `block`, one `sn<netuid>` per row with today's 15 keys flat and
-the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
+Observed yields, in percent: `observed.yield_per_day` = 100 x 7200 x a / S0; `yield_per_week`, `yield_per_4week`
+and `yield_per_year` are 7, 28 and 365.25 times it, in full in the CSV columns `observed.yield_per_day` .. Today's
+columns `yield_per_day%` .. `yield_per_year%` carry, with 4 decimals, the yields `YIELD_BASE` picks: the site's by
+default (Modelling choices), these with `YIELD_BASE=stake`. a is the validator alpha (after root's share, the
+validator take included) that the next block's block-start hook adds to PendingValidatorEmission. S0 is the staked
+alpha base at the block: SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - the five pending amounts
+(owner cut, server, gamma, validator, root alpha) - the unconverted gamma the subnet still owes to other subnets.
+When S0 <= 0 the four yields are null and their cells empty, named in the WARN line. The observed yields use the
+validator share that the next block's start will add, computed exactly from this block's state. At the golden block
+it equals the chain's own recorded increase on all 128 subnets. A forecast that takes root's share from the value
+stored at this block is one block behind on that share, and its yields can be lower by up to about 0.02% (relative).
+
+`dtaostats.json`: `time` (the write time), `block`, one `sn<netuid>` per row with today's 15 keys flat, the new
+numbers in `observed` and `drain_note`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
 (+ `_rao`), `dereg_next`, `totals`, `next` (only when the emission terms use a refreshed gate bar:
 `{"EmissionGateBar": "<bits>"}`) and a closed `meta` (block, hash, block time, spec version, the run's
 calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result, the run's
@@ -141,15 +182,17 @@ calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the 
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
 denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
-all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line.
+all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line;
+a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cells empty.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
-`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95 unique
-header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128;
-`observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
+`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), and
+`drain_note` last: 104 unique header names. Today's columns keep two site rules: `registered_at` =
+max(NetworkRegisteredAt, 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in
+`alpha_protocol` and `tao_dereg_excess` is written `0`.
 
-The contract is SCHEMA r1e, `schema/dtaostats.schema.json` (sha12 bd23bae7d7b5; the frontend and the docs copy it):
-`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8202 mismatches=0`,
+The contract is `schema/dtaostats.schema.json` (sha12 620a53bdd879; the frontend and the docs copy it):
+`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
 

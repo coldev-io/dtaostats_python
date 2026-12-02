@@ -14,12 +14,12 @@ PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
 SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
 
 # The golden-2 run's files: main.run on FakeNode with FakeClock and the write time below.
-GOLDEN_JSON_SHA256 = "3b29325d09666c217b111a2aa8aa090dc8f3b918f7141161c59b096d2c01f502"
-GOLDEN_CSV_SHA256 = "3479f7b97452719189aa2d278f35bbd717193243d2885233fe2ec48f85d6874a"
+GOLDEN_JSON_SHA256 = "f82439ca9add629aa3863458826957fa6ed35be9dd3303daf54d40f55719fed3"
+GOLDEN_CSV_SHA256 = "34b70eecc73ddfcdf90d46b24d502411ff9107d59f708b570048c89e3099249d"
 WRITE_TIME = 1_796_186_923.25
 # The three JSON values that come from the run's clocks, as the golden run has them: FakeClock moves only in the
-# pacing waits (2 s after POST 1, 14 s after POST 2, at GOLDEN_SPACING) and spends no time inside a POST.
-GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 14.0}
+# pacing waits (2 s after POST 1, 16 s after POST 2, at GOLDEN_SPACING) and spends no time inside a POST.
+GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 16.0}
 GOLDEN_SPACING = 2.0  # the golden run's REQUEST_SPACING (0.5 requests/s); the setting's default is 0.0
 # The settings the golden run records in meta.settings: the stack smoke's backend (docker-compose.yml, NODE_URL and
 # REQUEST_SPACING set, every other setting its default), so the pinned JSON is the file the smoke serves. The golden
@@ -51,19 +51,21 @@ def _recorded(name, folder=GOLDEN):
 
 class FakeNode:
     """Answers any JSON-RPC batch by key from the answers recorded at one block, whatever the request order:
-    folder = a fixtures folder named <label>-<block> (golden-9631888 by default, or PAIR3).
+    folder = a fixtures folder named <label>-<block> (golden-9631888 by default, or PAIR3). Every recorded batch in
+    the folder (<name>.req.json with its <name>.resp.json) is served: storage values by their exact key, whichever
+    batch recorded them, and every other call by its method and parameters.
 
     Storage keys it has no answer for come back absent (None) and are counted in unknown_keys;
-    a state_call it has no answer for comes back as a JSON-RPC error.
+    a state_call or a key walk it has no answer for comes back as a JSON-RPC error.
     """
 
     def __init__(self, folder=GOLDEN):
         self.head = json.loads((folder / "head.json").read_text())["chain_getFinalizedHead"]
         self.calls = {}
         self.storage = {}
-        block = folder.name.rsplit("-", 1)[1]
-        self.block = int(block)
-        for request, result in _recorded(block, folder) + _recorded("selfcheck", folder):
+        self.block = int(folder.name.rsplit("-", 1)[1])
+        batches = sorted(path.name[:-len(".req.json")] for path in folder.glob("*.req.json"))
+        for request, result in (pair for name in batches for pair in _recorded(name, folder)):
             if request["method"] == "state_queryStorageAt":
                 self.storage.update(result[0]["changes"])
             else:
