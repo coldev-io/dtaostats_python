@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coldev.local/dtaostats.schema.json",
   "title": "dtaostats.json",
-  "description": "Schema r1d. Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys (SCHEMA r2 cfeeacf6947e). P2 adds optional keys under the P2 layout ruling with its Addenda A-C (9ae9d3801ef6): every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none (cm C0031). meta is optional here, so that today's site files (no meta) validate for the parity check; every P2 file must carry meta, and check_schema.py --p2 enforces it (Addendum C1). Every decimal string has no leading zeros (Addendum C2). The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
+  "description": "Schema r1e. Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys (SCHEMA r2 cfeeacf6947e). P2 adds optional keys under the P2 layout ruling with its Addenda A-C (9ae9d3801ef6): every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none (cm C0031). meta is optional here, so that today's site files (no meta) validate for the parity check; every P2 file must carry meta, and check_schema.py --p2 enforces it (Addendum C1). Every decimal string has no leading zeros (Addendum C2). The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
   "type": "object",
   "required": [
     "time",
@@ -666,7 +666,7 @@
     },
     "meta": {
       "type": "object",
-      "description": "Run metadata: exactly the 21 keys of ruling 4, all required when meta is present. meta itself is required in P2 files only (check_schema.py --p2; Addendum C1).",
+      "description": "Run metadata: the 21 keys of ruling 4, all required when meta is present, and the run's settings and choices (optional, so that files written before them still pass; the program always writes both). Nothing else. meta itself is required in P2 files only (check_schema.py --p2; Addendum C1).",
       "required": [
         "block",
         "hash",
@@ -789,6 +789,70 @@
         "selfcheck": {
           "$ref": "#/$defs/selfcheck",
           "description": "P2 addition: the runtime self-check of this run (r3 section 7.4). sell_scenario: none."
+        },
+        "settings": {
+          "type": "object",
+          "description": "The settings this run used, as the program read them at its start, so a reader can tell how the file was made. sell_scenario: none.",
+          "required": [
+            "node",
+            "request_spacing",
+            "retention_blocks",
+            "horizons",
+            "poll_seconds",
+            "out_dir",
+            "log_level",
+            "catch_up_blocks"
+          ],
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^https?://[^/@?#\\s]+$",
+              "description": "The node the run read, as scheme://host:port only (the port when the address names one). A user name, password, path or query in NODE_URL is never written: a node address may carry a key."
+            },
+            "request_spacing": {
+              "type": "number",
+              "description": "Seconds between requests to the node, as the run kept them: REQUEST_SPACING, or 2 when the node is one of the public endpoints and the setting is lower."
+            },
+            "retention_blocks": {
+              "type": "integer",
+              "description": "RETENTION_BLOCKS: how many of the newest per-block files the program keeps in blocks/ (0 keeps none)."
+            },
+            "horizons": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "HORIZONS: the forecast horizons in blocks, strictly increasing."
+            },
+            "poll_seconds": {
+              "type": "number",
+              "description": "POLL_SECONDS: the wait before the next look at the finalized head when it has not moved."
+            },
+            "out_dir": {
+              "type": "string",
+              "description": "OUT_DIR: the folder the program writes to."
+            },
+            "log_level": {
+              "type": "string",
+              "enum": [
+                "DEBUG",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL"
+              ],
+              "description": "LOG_LEVEL: the least important log lines shown."
+            },
+            "catch_up_blocks": {
+              "type": "integer",
+              "description": "CATCH_UP_BLOCKS: the furthest the newest written block may be behind the finalized head while the program still writes every block in between; further behind, it jumps to the head."
+            }
+          },
+          "additionalProperties": false
+        },
+        "choices": {
+          "type": "object",
+          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted). Empty for now; each choice is added here when it becomes a setting. sell_scenario: none."
         }
       },
       "additionalProperties": false

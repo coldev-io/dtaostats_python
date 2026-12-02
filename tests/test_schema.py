@@ -23,8 +23,8 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_the_schema_and_the_checker_are_the_r1d_files():
-    assert sha256(SCHEMA).startswith("0121efc1706b")
+def test_the_schema_and_the_checker_are_the_r1e_files():
+    assert sha256(SCHEMA).startswith("bd23bae7d7b5")
     assert sha256(CHECKER).startswith("80d858823058")
 
 
