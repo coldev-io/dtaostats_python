@@ -142,6 +142,30 @@ def subnet_terms(tao_emission, price, alpha_emission, root_prop):
     return tao_in, alpha_in, np.maximum(tao_emission - tao_in, 0.0)
 
 
+def next_block_emission(sn, block: int):
+    """The coinbase of ``block`` from the state at the end of ``block - 1`` (``sn``):
+    returns (tao_in, alpha_in, excess_tao, gate bar used), per subnet in TAO / alpha.
+
+    Mirrors run_coinbase.rs (get_shares -> get_subnet_block_emissions -> get_subnet_terms),
+    including the 360-block gate-bar refresh. The pool price is truncated to U96F32 as in
+    get_subnet_terms. tests/test_replay.py checks it against the values the chain
+    recorded at the next block.
+    """
+    mp = np.where(sn.emit, sn.moving_price, 0.0)
+    pre_gate = scale_by_miner_burn(price_shares(mp), np.where(sn.emit, sn.miner_burned, 1.0))
+    bar = sn.gate_bar
+    if block % EMISSION_BAR_UPDATE_INTERVAL == 0 or bar <= 0:
+        fresh = emission_gate_bar(pre_gate[sn.emit], sn.bar_rank, sn.bar_quantile)
+        bar = fresh if fresh > 0 else bar
+    shares = redistribute_disabled(apply_emission_gate(pre_gate, bar, sn.gate_exponent),
+                                   sn.emit & sn.emission_enabled)
+    tao = block_emission_for_issuance(sn.tao_issuance) * shares
+    price = np.floor(balancer_price(sn.x, sn.y, sn.w) * 2.0**32) / 2.0**32
+    tao_in, alpha_in, excess = subnet_terms(tao, price, block_emission_for_issuance(sn.issuance),
+                                            sn.root_prop)
+    return tao_in, alpha_in, excess, bar
+
+
 def update_moving_price(moving, spot, blocks_since_start, halving_blocks, moving_alpha, steps=1):
     """staking/stake_utils.rs::update_moving_price, applied `steps` blocks at once.
 
