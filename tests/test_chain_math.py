@@ -67,6 +67,17 @@ class EmissionTest(unittest.TestCase):
         # spot fed into the EMA is clamped at 1.0
         self.assertLessEqual(C.update_moving_price(0.9, 5.0, 1e9, 1, 1.0), 1.0)
 
+    def test_fast_price_half_life(self):
+        # the gap to spot halves in BASKET_FAST_EMA_HALF_LIFE_BLOCKS (to first order)
+        self.assertAlmostEqual(float(C.update_fast_price(2.0, 1.0, steps=C.FAST_EMA_HALF_LIFE)), 1.5, places=3)
+        one = C.update_fast_price(2.0, 1.0)
+        np.testing.assert_allclose(C.update_fast_price(one, 1.0), C.update_fast_price(2.0, 1.0, steps=2))
+
+    def test_basket_admits_inside_band(self):
+        fast = np.array([1.0, 1.0, 1.0, 1.0])
+        spot = np.array([1.0, 0.985, 0.97, 1.03])
+        np.testing.assert_array_equal(C.basket_admits(fast, spot), [True, True, False, False])
+
 
 class BalancerTest(unittest.TestCase):
     x, y = 1_000_000.0, 5_000.0

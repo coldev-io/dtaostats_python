@@ -20,6 +20,9 @@ DEFAULT_DELEGATE_TAKE = 11_796 / 65_535  # runtime: SubtensorInitialDefaultTake
 MIN_BALANCER_WEIGHT = 0.01               # swap/balancer.rs MIN_WEIGHT
 ONE_YEAR_BLOCKS = 7200 * 365 + 1800      # staking/lock.rs ONE_YEAR
 OWNER_TAKEOVER_SHARE = 0.18              # lock.rs change_subnet_owner_if_needed
+FAST_EMA_HALF_LIFE = 600                 # lib.rs BASKET_FAST_EMA_HALF_LIFE_BLOCKS
+BASKET_DIVIDEND_BAND = 0.02              # basket_flush.rs BASKET_DIVIDEND_REFERENCE_BAND_BPS,
+                                         # lib.rs BASKET_DIVIDEND_MINT_IMPACT_BPS (200 bps)
 
 
 # ---------------------------------------------------------------- emission ---
@@ -150,6 +153,24 @@ def update_moving_price(moving, spot, blocks_since_start, halving_blocks, moving
 
 # ------------------------------------------------------------- balancer AMM ---
 # swap/src/pallet/balancer.rs. x = alpha reserve, y = TAO reserve, w = quote (TAO) weight.
+
+def update_fast_price(fast, spot, steps=1):
+    """stake_utils.rs::update_fast_moving_price, `steps` blocks at constant spot."""
+    keep = (1.0 - np.log(2.0) / FAST_EMA_HALF_LIFE) ** steps
+    return spot + (fast - spot) * keep
+
+
+def basket_admits(fast, spot):
+    """Whether a root-dividend credit from a subnet passes the basket's mint check
+    (basket_flush.rs::basket_dividend_reference_value, ensure_basket_dividend_price_impact):
+    the credit is valued at spot and referenced at value * fast/spot, and the error may not
+    exceed 2 % of the reference. Applied per origin subnet; on chain the 2 % budget is shared
+    by one validator's whole batch, and holdings outside the band can also stall it (0.1 %
+    NAV budget), which this per-subnet test leaves out."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ref = np.where(spot > 0, fast / np.where(spot > 0, spot, 1.0), np.inf)
+    return np.abs(ref - 1.0) <= BASKET_DIVIDEND_BAND * ref
+
 
 def balancer_price(x, y, w):
     """Balancer::calculate_price: (w1/w2) * y/x."""
