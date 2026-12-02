@@ -1,21 +1,5 @@
-[build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
-
-[project]
-name = "dtaostats"
-description = "Bittensor subnet statistics from a public finney node, as dtaostats.json and dtaostats.csv"
-readme = "README.md"
-license = "MIT-0"
-requires-python = ">=3.12"
-dependencies = []
-dynamic = ["version"]
-
-[tool.setuptools]
-packages = ["dtaostats", "dtaostats.chain"]
-
-[tool.setuptools.dynamic]
-version = { attr = "dtaostats.__version__" }
+# Nothing installs this package: the image copies dtaostats/ and runs `python -m dtaostats`, and the
+# tests run from the source tree. So there is no build system; this file holds the pytest settings.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
