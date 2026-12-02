@@ -74,9 +74,13 @@ At block 9631888 (the site's capture 2026-12-02T04:49:10Z is of the same block):
   `state_queryStorageAt` requests of up to 2,048 keys); then the per-subnet self-check calls, which need
   the block number and subnet list. The storage keys come from the previous run's subnet list; a new
   subnet's keys go into the third POST. About 13 requests and 26 s of pacing per run.
-- **Self-checks.** The per-subnet checks rotate through the subnets, one every 10 blocks. The chain's
-  get_subnet_emission_weights must equal the stored SubnetEmissionWeights. A mismatch is a WARN line,
-  `selfcheck=fail` in the run's INFO line and `meta.selfcheck.ok` false.
+- **Self-checks.** Every run, the chain's current_alpha_price_all must equal the spot price this program
+  computes from the pools with the chain's fixed-point arithmetic (`dtaostats.chain`), floored, on every
+  subnet including root, and get_block_emission must equal the emission schedule of TotalIssuance. The
+  per-subnet check rotates through the subnets, one every 10 blocks: get_subnet_emission_weights must
+  equal the stored SubnetEmissionWeights. get_subnet_to_prune and the two sim_swaps are read and decoded
+  but not compared yet. A mismatch is a WARN line, `selfcheck=fail` in the run's INFO line and
+  `meta.selfcheck.ok` false.
 - **Zero runtime dependencies.** A small strict SCALE reader written for the v497 types replaces
   scalecodec and the 0.9 MB runtime metadata download. Each value must use exactly its bytes, so a runtime
   that changes a layout fails the run loudly instead of writing wrong numbers; a new spec version alone is

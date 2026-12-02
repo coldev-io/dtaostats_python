@@ -33,6 +33,7 @@ VALUES = {
     "Swap.BalancerTaoReservoir": 11,
     "Swap.BalancerAlphaReservoir": 12,
     "SubnetRootSellTao": 7 * RAO,
+    "SubnetMechanism": 1,
 }
 GLOBALS = {"TaoInRefundDeploymentBlock": 10, "EmissionGateBar": 1 << 62, "EmissionBarRank": 32,
            "Timestamp.Now": 1_796_183_253_104}
@@ -110,6 +111,8 @@ def test_subnet_record_uses_the_r3_formulas():
         "chain_buy_tao_rao": "1180591620717411303424",
         "tao_reservoir_rao": "11",
         "alpha_reservoir_rao": "12",
+        # U64F64: weight ratio 0.6 / 0.4 = 1.5 exactly, times the floored 0.3, floored
+        "trading_price_bits": str(((3 << 63) * ((300 << 64) // 1000)) >> 64),
         "root_prop_bits": str(1 << 31),
         "moving_price_bits": str(-(1 << 30)),
         "balancer_weight_bits": "400000000000000000",
@@ -177,7 +180,7 @@ def test_write(tmp_path):
         "sell_scenario": {"yield_4wpct": "root_miner", "new_default": "none"}, "oracle": "maintained",
         "version": __version__,
         "labels": {"observed": "OBSERVED-H", "next": "PROJECTED-H+1 pre-drain", "sim": "SIMULATED"},
-        "not_started": [2], "model_pending": ["yield_4wpct", "root_sell_tao_per_block"], "rejected_lots": 0,
+        "not_started": [2], "model_pending": ["yield_4wpct", "root_sell_tao_per_block"], "rejected_lots": {},
         "alpha_held_source": "alpha_out - AlphaAssets.AlphaBurned",
         "selfcheck": {"netuid": 5, "ok": True, "mismatches": 0},
     }

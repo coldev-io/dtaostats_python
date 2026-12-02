@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from . import __version__
+from .selfcheck import spot_bits
 
 RAO = 10**9
 PERQUINTILL = 10**18  # Swap.SwapBalancer quote weight parts
@@ -45,7 +46,7 @@ OBSERVED_KEYS = (
     "tao_in_rao", "alpha_in_rao", "alpha_out_rao", "alpha_held_rao", "alpha_burned_rao", "alpha_protocol_rao",
     "alpha_emission_rao", "alpha_injected_rao", "chain_buy_tao_rao",
     "tao_reservoir_rao", "alpha_reservoir_rao",
-    "root_prop_bits", "moving_price_bits", "balancer_weight_bits",
+    "trading_price_bits", "root_prop_bits", "moving_price_bits", "balancer_weight_bits",
 )
 COLUMNS = LEGACY_COLUMNS + ("trading_price",) + OBSERVED_KEYS
 
@@ -128,6 +129,7 @@ def subnet_record(values, refund_block):
         "chain_buy_tao_rao": str(values["SubnetExcessTao"]),
         "tao_reservoir_rao": str(values["Swap.BalancerTaoReservoir"]),
         "alpha_reservoir_rao": str(values["Swap.BalancerAlphaReservoir"]),
+        "trading_price_bits": str(spot_bits(values)),  # the chain's U64F64 spot (chain.amm.spot)
         "root_prop_bits": str(values["RootProp"]),
         "moving_price_bits": str(values["SubnetMovingPrice"]),
         "balancer_weight_bits": str(quote),
@@ -188,7 +190,7 @@ def render_json(snapshot, found, run, now):
         "labels": LABELS,
         "not_started": not_started(snapshot),
         "model_pending": list(MODEL_PENDING),
-        "rejected_lots": 0,  # no simulation, no claim slices
+        "rejected_lots": {},  # per scenario, the count of burned claim slices: no simulation, no scenario
         "alpha_held_source": ALPHA_HELD_SOURCE,
         "selfcheck": run["selfcheck"],
     }
