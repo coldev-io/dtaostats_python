@@ -107,6 +107,9 @@ SUBNET_MAPS = {i.name: i for i in [
     Item(SM, "SubnetLocked", S.u64, 0, (ID,)),
     Item(SM, "LastEpochBlock", S.u64, 0, (ID,)),
     Item(SM, "SubnetOwner", S.account, bytes(32), (ID,)),
+    Item(SM, "SubnetOwnerHotkey", S.account, bytes(32), (ID,)),
+    # keyed by NetUidStorageIndex; = netuid for the main mechanism
+    Item(SM, "Incentive", S.vec(S.u16), [], (ID,)),
     Item(SWAP, "SwapBalancer", _BALANCER, 500_000_000_000_000_000, (TX,)),
     Item(SWAP, "FeeRate", S.u16, 33, (TX,)),
     Item(SWAP, "BalancerTaoReservoir", S.u64, 0, (TX,)),
@@ -229,6 +232,7 @@ class ChainState:
     dividend_stake: dict = field(default_factory=dict)   # netuid -> alpha staked on dividend earners
     nominator_divs: dict = field(default_factory=dict)   # netuid -> nominator dividends, last epoch
     gross_divs: dict = field(default_factory=dict)       # netuid -> the same before validator take
+    earners: dict = field(default_factory=dict)          # netuid -> hotkeys with dividends, last epoch
     root_divs: dict = field(default_factory=dict)        # netuid -> root dividends queued, last epoch
     root_gross: dict = field(default_factory=dict)       # netuid -> the same before validator take
     basket_hotkeys: int = 0                              # hotkeys with queued basket credits
@@ -301,6 +305,7 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
     for (n, hk, divs), k in zip(dividend_pairs, tha_keys):
         st.dividend_stake[n] = st.dividend_stake.get(n, 0) + _decode(TOTAL_HOTKEY_ALPHA, tha[k])
         st.nominator_divs[n] = st.nominator_divs.get(n, 0) + divs
+        st.earners.setdefault(n, set()).add(hk)
         st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
     for n, hk, divs in root_pairs:
         st.root_divs[n] = st.root_divs.get(n, 0) + divs

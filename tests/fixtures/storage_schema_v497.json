@@ -82,6 +82,13 @@
    "hashers": [],
    "modifier": "Default"
   },
+  "SubtensorModule.Incentive": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
   "SubtensorModule.LastEpochBlock": {
    "default": "0x0000000000000000",
    "hashers": [
@@ -297,6 +304,13 @@
   },
   "SubtensorModule.SubnetOwnerCutAccrued": {
    "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetOwnerHotkey": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
    "hashers": [
     "Identity"
    ],
