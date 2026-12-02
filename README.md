@@ -28,6 +28,8 @@ New, per subnet in `observed` and at the top level:
 - the emission gate: the subnet's TAO award (`tao_emission`), its share after the gate and the enable
   switch (`emission_share`), its Hill factor (`gate`), the bar and its rank;
 - gamma: its part of the alpha split (the conversion is not built, see Known limits);
+- the observed yields: `yield_per_day`, `_week`, `_4week` and `_year` from the next block's validator alpha over
+  the staked alpha base (see Data), also in today's four CSV yield columns;
 - the Balancer pool: quote weight, fee rate, both reservoirs, the chain's U64F64 spot; the moving price
   and `dereg_next`; every amount also as a decimal string (`*_rao`), every fixed-point value as bits (`*_bits`).
 
@@ -55,7 +57,8 @@ in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows
 | root_prop | 128 | SN72 0.1450554416 | 0.1450556628 | +2.21205e-07 | definition (15): today = R w / (R w + alpha_in + alpha_out) on its own end-of-block numbers (128/128); ours = RootProp as the block-start hook stored it | test_why_our_numbers_differ |
 | burnpct | 60 | SN72 0.41 | 0.3300099999 | -0.07999 | eTAO (20, D15): the own miner slot (SN72 33.001%; the default slot is 0.41000229, not 0.41) x MinerBurned | test_d15... |
 | miner_burn (CSV) | 37 | SN43 0 | 78.9895 | +78.9895 | OPEN: today's value is not MinerBurned at the block on 37 rows (26) | test_d15... |
-| yield_4wpct, 9 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built (SA01b scenarios) | meta.model_pending |
+| yield_per_day% .. yield_per_year% (4 CSV columns) | 107, 127, 128, 128 (cells at 4 decimals) | SN72 0.1374 (a day) | 0.1611 | +0.0237 | ours = the next block's validator alpha over the staked alpha base S0 (Data); the base the site divides by is not known yet | test_the_four_yield_columns_against_the_site |
+| yield_4wpct, 5 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built | meta.model_pending |
 | X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | OPEN, no known formula (MATRIX D00, D06-D11) | test_open_fields... |
 
 ### The runtime-change ledger (CHAINMAP r2 part D, 37 rows)
@@ -110,9 +113,21 @@ Conditions: spec 497 at both ends, no migration in the pair (SA09), the funding 
 ## Data
 
 Input: JSON-RPC at one finalized hash: `chain_getFinalizedHead`, `chain_getHeader`, `state_getRuntimeVersion`,
-`state_getKeysPaged` (the NetworksAdded keys), `state_queryStorageAt` (16 globals and 45 per-subnet maps, up
-to 2,048 keys a request), `state_call` (current_alpha_price_all, get_block_emission, get_subnet_to_prune,
-and for one subnet get_subnet_emission_weights and both sim_swaps).
+`state_getKeysPaged` (the NetworksAdded keys, and the UnconvertedGammaEmission keys: one page of up to 999, a
+full page of 1,000 is an error), `state_queryStorageAt` (16 globals, 45 per-subnet maps and the values of those
+gamma keys, up to 2,048 keys a request), `state_call` (current_alpha_price_all, get_block_emission,
+get_subnet_to_prune, and for one subnet get_subnet_emission_weights and both sim_swaps). At golden block 2 a first
+run sends 15 HTTP requests (1, 8 and 6 by stage) and each later run 14 (1, 10 and 3).
+
+Observed yields, in percent: `observed.yield_per_day` = 100 x 7200 x a / S0; `yield_per_week`, `yield_per_4week`
+and `yield_per_year` are 7, 28 and 365.25 times it, and today's CSV columns `yield_per_day%` .. `yield_per_year%`
+carry the four with 4 decimals. a is the validator alpha (after root's share, the validator take included) that the
+next block's block-start hook adds to PendingValidatorEmission. S0 is the staked alpha base at the block:
+SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - the five pending amounts (owner cut, server,
+gamma, validator, root alpha) - the unconverted gamma the subnet still owes to other subnets. When S0 <= 0 the
+four yields are null and their cells empty, named in the WARN line. The observed yields use the next block's own
+recorded validator increment, so they match the chain exactly; a forecast built from the stored root share at the
+base block can differ by up to about 0.02% on the first day.
 
 `dtaostats.json`: `time` (the write time), `block`, one `sn<netuid>` per row with today's 15 keys flat and
 the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
@@ -122,15 +137,16 @@ calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the 
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
 denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
-all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line.
+all it feeds: 0.0 in legacy keys (null only for `yield_4wpct`, `meta.model_pending`), null in `observed`, one WARN line;
+a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cells empty.
 
 `dtaostats.csv`: today's 48 columns and `trading_price`, then each new column named by its JSON path:
-`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 95 unique
+`observed.<key>`, `observed.etao.<part>` (later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), 99 unique
 header names. Today's columns keep two site rules: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128;
 `observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
 
-The contract is SCHEMA r1d, `schema/dtaostats.schema.json` (sha12 0121efc1706b; P1 and P3 copy r1d at the worker3 post):
-`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8192 mismatches=0`,
+The contract is `schema/dtaostats.schema.json` (sha12 ed994bd52642):
+`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8704 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
 

@@ -16,7 +16,8 @@ from .test_writer import RAO, RUN, VALUES, snapshot
 SCHEMA = Path(__file__).resolve().parents[1] / "schema" / "dtaostats.schema.json"
 CHECKER = Path(__file__).with_name("check_schema.py")
 BITS, SIGNED = "#/$defs/bits", "#/$defs/signedBits"
-NULLABLE = ("eq_price", "low_ratio_pct", "liq_ratio_pct", "alpha_burned_pct")
+NULLABLE = ("eq_price", "low_ratio_pct", "liq_ratio_pct", "alpha_burned_pct", "yield_per_day", "yield_per_week",
+            "yield_per_4week", "yield_per_year")
 
 
 def sha256(path):
@@ -24,7 +25,7 @@ def sha256(path):
 
 
 def test_the_schema_and_the_checker_are_the_r1d_files():
-    assert sha256(SCHEMA).startswith("0121efc1706b")
+    assert sha256(SCHEMA).startswith("ed994bd52642")
     assert sha256(CHECKER).startswith("80d858823058")
 
 
@@ -33,7 +34,7 @@ def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8192 mismatches=0", "PASS"]
+    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8704 mismatches=0", "PASS"]
 
 
 def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):

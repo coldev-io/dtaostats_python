@@ -252,20 +252,32 @@
           "description": "P2 addition: percent. 100 x alpha_burned / alpha_out, full precision. csv: alpha_burned% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column alpha_burned% stays 0.0000. sell_scenario: none."
         },
         "yield_per_day": {
-          "type": "number",
-          "description": "P2 addition: percent. The per-block alpha yield rate scaled to one day (7200 blocks), full precision; [site] it ignores alpha depreciation by root selling. Not simulated (cm C0031). There is no separate rate key: the rate is yield_per_day / 7200 (Addendum A3). csv: yield_per_day% (4 dp). sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent, full precision. The validator alpha yield of one day: 100 x 7200 x a / S0. a = the alpha that the block-start hook of block H+1 adds to PendingValidatorEmission (the subnet's validator slot after root's share, the validator take included), the chain's own next-block increment. S0 = the staked alpha base at H: SubnetAlphaOut - SubnetProtocolAlpha - AlphaBurned - the five pending emissions (PendingOwnerCut, PendingServerEmission, PendingGammaEmission, PendingValidatorEmission, PendingRootAlphaDivs) - the unconverted gamma alpha the subnet owes its targets (UnconvertedGammaEmission). A simple rate: no compounding, no price change, no selling. The rate per block is yield_per_day / 7200. null when S0 <= 0, named in the run's one WARN line, and the csv cells are then empty. csv: yield_per_day% (4 decimals) and observed.yield_per_day. sell_scenario: none."
         },
         "yield_per_week": {
-          "type": "number",
-          "description": "P2 addition: percent. 7 x yield_per_day (cm C0031). csv: yield_per_week%. sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent, full precision. 7 days of yield_per_day: 100 x 7200 x 7 x a / S0, one exact ratio. null exactly when yield_per_day is. csv: yield_per_week% (4 decimals) and observed.yield_per_week. sell_scenario: none."
         },
         "yield_per_4week": {
-          "type": "number",
-          "description": "P2 addition: percent. 4 x yield_per_week: the site's FPY, never a simulated yield (cm C0031). csv: yield_per_4week%. sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent, full precision. 28 days of yield_per_day: 100 x 7200 x 28 x a / S0, one exact ratio; an observed rate, never a simulated yield. null exactly when yield_per_day is. csv: yield_per_4week% (4 decimals) and observed.yield_per_4week. sell_scenario: none."
         },
         "yield_per_year": {
-          "type": "number",
-          "description": "P2 addition: percent. 365.25 x yield_per_day (cm C0031). csv: yield_per_year%. sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent, full precision. 365.25 days of yield_per_day: 100 x 7200 x 1461 x a / (4 x S0), one exact ratio. null exactly when yield_per_day is. csv: yield_per_year% (4 decimals) and observed.yield_per_year. sell_scenario: none."
         },
         "tao_in_rao": {
           "$ref": "#/$defs/rao",

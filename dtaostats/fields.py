@@ -94,6 +94,32 @@ HELD = "alpha_held < 0"
 USES_HELD = ("alpha_held", "low_price", "tao_locked", "eq_price", "alpha_ratio", "tao_dereg_excess", "liq_price",
              "low_ratio_pct", "liq_ratio_pct")
 
+# The observed yields: the validator alpha a that the block-start hook of H+1 adds to PendingValidatorEmission (after
+# root's share, the validator take included; writer.emission_terms) over the staked alpha base S0 at H (yield_base).
+PENDING = ("pending_owner", "pending_server", "pending_gamma", "pending_validator", "pending_root_alpha")
+BASE = "yield base S0 <= 0"
+BLOCKS_PER_DAY = 7200
+YIELDS = (  # (key, days as numerator / denominator): a day, a week, 4 weeks, a year of 365.25 days
+    ("yield_per_day", 1, 1), ("yield_per_week", 7, 1), ("yield_per_4week", 28, 1), ("yield_per_year", 1461, 4))
+
+
+def yield_base(row, gamma_arrears):
+    """S0, alpha rao: SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - the five pending emissions
+    (PendingOwnerCut, PendingServerEmission, PendingGammaEmission, PendingValidatorEmission, PendingRootAlphaDivs) -
+    gamma_arrears (the subnet's UnconvertedGammaEmission summed over its targets), all at H. That is the alpha staked
+    at H: the outstanding alpha without the protocol's, the burned, and what the chain has minted but not yet paid
+    out. row = subnet_fields."""
+    return (row["alpha_out"] - row["alpha_protocol"] - row["alpha_burned"] - sum(row[key] for key in PENDING)
+            - gamma_arrears)
+
+
+def observed_yields(validator_alpha, base):
+    """({key: percent or None}, {key: cause}) of the four yields: 100 x 7200 x a / S0 a day, and 7, 28 and 365.25
+    times that, each one exact integer ratio rounded once to a float. S0 <= 0: all four undefined (None)."""
+    if base <= 0:
+        return dict.fromkeys(key for key, *_ in YIELDS), dict.fromkeys((key for key, *_ in YIELDS), BASE)
+    return {key: 100 * BLOCKS_PER_DAY * days * validator_alpha / (parts * base) for key, days, parts in YIELDS}, {}
+
 
 def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol, weight,
                  registered_at, refund_block, miner_burned, miner_slot, unit=1):

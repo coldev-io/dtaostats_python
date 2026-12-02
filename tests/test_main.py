@@ -45,10 +45,10 @@ def test_golden_replay(tmp_path, caplog):
         "block": BLOCK,
         "spec_version": 497,
         "calls": 3,
-        "requests": 1 + 7 + 6,
+        "requests": 1 + 8 + 6,
         "bytes_up": sum(len(body) for body in sent),
         "http_seconds": 0.0,
-        "wall_seconds": 2.0 + 14.0,  # the pacing waits after POST 1 (1 request) and POST 2 (7)
+        "wall_seconds": 2.0 + 16.0,  # the pacing waits after POST 1 (1 request) and POST 2 (8)
         "not_started": [57, 109, 131],
         "selfcheck": {"netuid": SELFCHECK_NETUID, "ok": True, "mismatches": 0},
     }
@@ -59,11 +59,11 @@ def test_golden_replay(tmp_path, caplog):
     assert len(lines) == 2 * 7  # per run: 6 stage lines and the summary, at most 10 (r3 section 8)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no undefined ratio at golden 2
     # the client's clock moves only in the pacing waits, all inside the read stage (POSTs 2 and 3)
-    assert lines[7:13] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
+    assert lines[7:13] == ["stage=head s=0.000", "stage=read s=18.000", "stage=decode s=0.000",
                            "stage=selfcheck s=0.000", "stage=terms s=0.000", "stage=write s=0.000"]
-    assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
+    assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=15 kb=")
     out = tmp_path / "b" / "dtaostats.json"
-    assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={out}")
+    assert lines[13].endswith(f" s=18.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={out}")
 
 
 def test_the_trading_price_is_the_chains_spot_bits_over_2_64(tmp_path):
@@ -121,10 +121,10 @@ def test_the_pacing_window_carries_from_one_run_to_the_next(node, client, clock,
     """One client per process: the next run's first POST waits out the last POST of the run before."""
     state = main.State()
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
-    assert clock.sleeps == [2.0, 14.0]  # POST 3 (6 requests) leaves a 12 s window
+    assert clock.sleeps == [2.0, 16.0]  # POST 3 (6 requests) leaves a 12 s window
     node.head = "0x" + "11" * 32
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
-    assert clock.sleeps == [2.0, 14.0, 12.0, 2.0, 18.0]
+    assert clock.sleeps == [2.0, 16.0, 12.0, 2.0, 20.0]
     assert client.counters()["calls"] == 6
 
 
@@ -143,7 +143,7 @@ def test_the_loop_keeps_every_post_inside_the_pacing(tmp_path):
 
     with pytest.raises(Stop):
         main.loop(Client(URL, post=post, clock=clock, sleep=clock.sleep), str(tmp_path), 10, SELFCHECK_NETUID)
-    assert [n for _, n in starts] == [1, 7, 6] + [1, 9, 3] * 3
+    assert [n for _, n in starts] == [1, 8, 6] + [1, 10, 3] * 3
     for (start, requests), (next_start, _) in zip(starts, starts[1:]):
         assert next_start - start >= 2.0 * requests
     assert [start for start, n in starts if n == 1] == [0.0, 120.0, 240.0, 360.0]

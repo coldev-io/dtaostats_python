@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from . import golden_node, stack_smoke, test_main
-from .fakes import GOLDEN_CLOCK, SELFCHECK_NETUID, WRITE_TIME
+from .fakes import GOLDEN_CLOCK, GOLDEN_JSON_SHA256, SELFCHECK_NETUID, WRITE_TIME
 from .test_network import ADDRESS, HOST
 
 REPO = Path(__file__).resolve().parents[1]
@@ -235,7 +235,7 @@ def test_the_smoke_checks_the_golden_test_pins_and_the_readme_has_its_commands()
 
 
 # The smoke's check, on the golden run's files as backend-smoke serves them.
-SERVED_CLOCK = {"time": 1_796_200_000.5, "http_seconds": 0.021, "wall_seconds": 16.043}  # a real run's
+SERVED_CLOCK = {"time": 1_796_200_000.5, "http_seconds": 0.021, "wall_seconds": 18.043}  # a real run's
 NOW = SERVED_CLOCK["time"] + 60.0  # the smoke's own clock, a minute after the write
 HEALTH = (200, None, b"ok\n")
 MISSING = object()
@@ -273,8 +273,8 @@ def test_the_smoke_check_passes_on_the_golden_files_with_a_real_runs_clock(golde
     assert json.dumps(json.loads(body), allow_nan=False).encode() == body  # the writer's serialization
     assert failed(golden, body) == []
     assert stack_smoke.golden_clock(body)[1] == SERVED_CLOCK
-    assert GOLDEN_CLOCK == {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 16.0}
-    assert stack_smoke.WALL_SECONDS == (16.0, 600.0)
+    assert GOLDEN_CLOCK == {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 18.0}
+    assert stack_smoke.WALL_SECONDS == (18.0, 600.0)
 
 
 def test_the_smoke_check_fails_on_any_other_difference(golden):
@@ -320,10 +320,10 @@ BAD_CLOCKS = [
     ("http_seconds", {"sn999": {"price": 1.0, "tao_in": 5}},
      "http_seconds {'sn999': {'price': 1.0, 'tao_in': 5}} is not a finite float"),
     ("time", PINNED, "time [{'time': 1796186923.25, 'block': 963188 is not a finite float"),  # cut at 40 characters
-    ("wall_seconds", 1e12, "wall_seconds 1000000000000.0 is not in [16.0, 600.0]"),
-    ("wall_seconds", 16, "wall_seconds 16 is not a finite float"),
+    ("wall_seconds", 1e12, "wall_seconds 1000000000000.0 is not in [18.0, 600.0]"),
+    ("wall_seconds", 18, "wall_seconds 18 is not a finite float"),
     ("wall_seconds", None, "wall_seconds None is not a finite float"),
-    ("wall_seconds", "16.5", "wall_seconds '16.5' is not a finite float"),
+    ("wall_seconds", "18.5", "wall_seconds '18.5' is not a finite float"),
     ("time", math.nan, NOT_READ),
     ("wall_seconds", math.inf, NOT_READ),
     ("http_seconds", MISSING, NOT_READ),
@@ -335,15 +335,16 @@ BAD_CLOCKS = [
 def test_a_clock_value_no_real_run_writes_is_a_fail_line_and_exit_1(golden, monkeypatch, capsys, key, value, why):
     code, out = run_main(golden, monkeypatch, capsys, served(golden, **{key: value}))
     assert (code, out[-1]) == (1, "SMOKE FAIL")
-    pin = "FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) pin c9288f12201f"
+    pin = ("FAIL dtaostats.json = pin with the golden clock: sha12 none (not the writer's JSON) "
+           f"pin {GOLDEN_JSON_SHA256[:12]}")
     assert [line for line in out if line.startswith("FAIL ")] == [pin] * (why == NOT_READ) + [
         f"FAIL the run's own clock: {why}"]
 
 
 @pytest.mark.parametrize("change, ok", [
-    ({"wall_seconds": 16.0}, True), ({"wall_seconds": 600.0}, True),
-    ({"wall_seconds": 15.999}, False), ({"wall_seconds": 600.001}, False), ({"wall_seconds": True}, False),
-    ({"http_seconds": 0.0}, True), ({"http_seconds": 16.043}, True), ({"http_seconds": 16.044}, False),
+    ({"wall_seconds": 18.0}, True), ({"wall_seconds": 600.0}, True),
+    ({"wall_seconds": 17.999}, False), ({"wall_seconds": 600.001}, False), ({"wall_seconds": True}, False),
+    ({"http_seconds": 0.0}, True), ({"http_seconds": 18.043}, True), ({"http_seconds": 18.044}, False),
     ({"time": WRITE_TIME}, False), ({"time": WRITE_TIME + 0.001}, True),
     ({"time": NOW}, True), ({"time": NOW + 0.001}, False),
 ])

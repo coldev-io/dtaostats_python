@@ -48,15 +48,20 @@ VALUES = {
     "LastMechansimStepBlock": 9_631_700,
     "SubnetTaoInEmission": 4 * RAO,
     **dict.fromkeys(("PendingServerEmission", "PendingValidatorEmission", "PendingRootAlphaDivs", "PendingOwnerCut",
-                     "PendingGammaEmission"), 0),
+                     "PendingGammaEmission", "SubnetOwnerCutAccrued", "AlphaAssets.TotalAlphaIssuance",
+                     "AlphaAssets.AlphaRecycled"), 0),
 }
+UNDEFINED = "undefined ratios (legacy 0.0 or an empty yield cell, observed null): "  # the one WARN line's prefix
 GLOBALS = {"TaoInRefundDeploymentBlock": 10, "EmissionGateBar": 1 << 62, "EmissionBarRank": 32,
            "Timestamp.Now": 1_796_183_253_104, "TotalIssuance": 0, "Balances.TotalIssuance": 0,
            "TaoWeight": U64_MAX, "EmissionBarQuantile": 3 << 62, "EmissionGateExponent": 3 << 64}
-# One subnet's emission_terms entry: share 1/4, gate 3/4, 5 TAO, the slots of VALUES at 1 alpha.
+# One subnet's emission_terms entry: share 1/4, gate 3/4, 5 TAO, the slots of VALUES at 1 alpha, and 0.2 alpha of
+# validator alpha after root's share.
 TERMS = {"emission_share": 1 << 62, "gate": 3 << 62, "tao_emission_rao": 5 * RAO,
          "etao": {"burn": 0, "recycle": 0, "owner": 249_999_999, "validator": 249_999_999,
-                  "miner": 500_000_000, "gamma": 0}}
+                  "miner": 500_000_000, "gamma": 0},
+         "validator_alpha_rao": 200_000_000}
+S0 = (600 - 5 - 100) * RAO  # VALUES: alpha_out - protocol - AlphaBurned, no pending emission, no gamma arrears
 RUN = {"calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_seconds": 0.5,
        "wall_seconds": 3.5, "selfcheck": {"netuid": 5, "ok": True, "mismatches": 0}}
 META_KEYS = [
@@ -126,6 +131,10 @@ def test_subnet_record_uses_the_r3_formulas():
         "low_ratio_pct": 100 * (300_000 / 1495**2) / 0.3,
         "liq_ratio_pct": 100 * 0.6 / 0.3,
         "alpha_burned_pct": 100 / 6,
+        "yield_per_day": 100 * 7200 * 200_000_000 / S0,  # a / S0 over 7200 blocks
+        "yield_per_week": 100 * 7200 * 7 * 200_000_000 / S0,
+        "yield_per_4week": 100 * 7200 * 28 * 200_000_000 / S0,
+        "yield_per_year": 100 * 7200 * 1461 * 200_000_000 / (4 * S0),
         "tao_in_rao": "300000000000",
         "alpha_in_rao": "1000000000000",
         "alpha_out_rao": "600000000000",
@@ -155,6 +164,37 @@ def test_outside_the_emit_set_the_emission_is_zero_and_there_is_no_gate():
     assert (observed["emission_share"], observed["emission_share_bits"]) == (0.0, "0")
     assert observed["etao"] == {**dict.fromkeys(writer.ETAO_PARTS, 0.0),
                                 **{f"{part}_rao": "0" for part in writer.ETAO_PARTS}}
+    assert [observed[key] for key, *_ in fields.YIELDS] == [0.0] * 4  # no validator alpha; S0 > 0
+
+
+def test_the_validator_alpha_is_the_validator_slot_less_roots_share():
+    """With no root stake, root's share is 0 and the hook adds the whole validator slot (etao validator); with root
+    stake, root takes its share of the slot first."""
+    subnets = {4: EMITTING, 5: EMITTING}
+    _, staked = writer.emission_terms(snapshot(subnets, EmissionGateBar=1 << 63))
+    unstaked = dataclasses.replace(snapshot(subnets, EmissionGateBar=1 << 63), root={"SubnetTAO": 0})
+    _, terms = writer.emission_terms(unstaked)
+    assert terms[4]["validator_alpha_rao"] == terms[4]["etao"]["validator"] == 249_999_999
+    assert 0 < staked[4]["validator_alpha_rao"] < 249_999_999
+
+
+def test_a_yield_base_at_or_below_zero_leaves_the_yields_null_the_cells_empty_and_one_warn_line(tmp_path, caplog):
+    """sn9's pending owner cut is its whole base (S0 = 495 - 495 = 0): its four observed yields are null, today's
+    four yield cells empty, and the run's one WARN line names them; sn4 keeps its numbers."""
+    subnets = {4: VALUES, 9: {**VALUES, "PendingOwnerCut": 495 * RAO}}
+    caplog.set_level(logging.DEBUG)
+    writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
+    keys = [key for key, *_ in fields.YIELDS]
+    assert [(r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == [
+        (logging.WARNING, f"{UNDEFINED}sn9 yield base S0 <= 0: " + ", ".join(keys))]
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    assert [doc["sn9"]["observed"][key] for key in keys] == [None] * 4
+    sn4 = [doc["sn4"]["observed"][key] for key in keys]
+    assert all(value > 0 for value in sn4)  # in the emit set: the hook adds validator alpha
+    with open(tmp_path / "dtaostats.csv", newline="") as f:
+        table = {row["sn"]: row for row in csv.DictReader(f)}
+    assert [table["9"][f"{key}%"] for key in keys] + [table["9"][f"observed.{key}"] for key in keys] == [""] * 8
+    assert [table["4"][f"{key}%"] for key in keys] == [f"{value:.4f}" for value in sn4]
 
 
 def test_a_zero_demand_share_under_a_positive_bar_has_no_gate_key():
@@ -187,6 +227,7 @@ def test_emission_terms_runs_the_chain_functions_on_the_state_at_h():
     assert [terms[n]["tao_emission_rao"] for n in (4, 5)] == [RAO // 2, RAO // 2]
     # alpha issuance 1600 alpha + 12 rao is far from a halving: alpha_out = 1 alpha
     assert terms[4]["etao"] == TERMS["etao"]
+    assert terms[4]["validator_alpha_rao"] == terms[5]["validator_alpha_rao"] < terms[4]["etao"]["validator"]
 
 
 def test_the_disabled_emission_switch_moves_the_share_to_the_enabled_subnets():
@@ -267,8 +308,9 @@ def test_inconsistent_holdings_keep_legacy_numbers_null_observed_ratios_and_one_
     caplog.set_level(logging.DEBUG)
     writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
     why = "alpha_in + alpha_held - alpha_protocol <= 0: low_price, tao_locked, low_ratio_pct"
+    base = "yield base S0 <= 0: " + ", ".join(key for key, *_ in fields.YIELDS)  # S0 = 70 - 121 (or 120) - 10 < 0
     assert [(r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == [
-        (logging.WARNING, f"undefined ratios (legacy 0.0, observed null): sn7 {why}; sn8 {why}")]
+        (logging.WARNING, f"{UNDEFINED}sn7 {why}; sn7 {base}; sn8 {why}; sn8 {base}")]
     doc = json.loads((tmp_path / "dtaostats.json").read_text())
     with open(tmp_path / "dtaostats.csv", newline="") as f:
         table = {row["sn"]: row for row in csv.DictReader(f)}
@@ -293,8 +335,9 @@ def test_a_negative_alpha_held_keeps_legacy_zeros_null_observed_and_one_warn_lin
     caplog.set_level(logging.DEBUG)
     writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
     assert [(r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == [
-        (logging.WARNING, f"undefined ratios (legacy 0.0, observed null): sn9 alpha_held < 0: "
-                          f"{', '.join(fields.USES_HELD)}")]
+        (logging.WARNING, f"{UNDEFINED}sn9 alpha_held < 0: "
+                          f"{', '.join(fields.USES_HELD)}; sn9 yield base S0 <= 0: "
+                          f"{', '.join(key for key, *_ in fields.YIELDS)}")]  # S0 = 100 - 5 - 150 < 0
     doc = json.loads((tmp_path / "dtaostats.json").read_text())
     legacy, observed = doc["sn9"], doc["sn9"]["observed"]
     keys = ("alpha_held", "low_price", "alpha_ratio", "tao_locked", "tao_dereg_excess", "liq_price")
@@ -367,7 +410,10 @@ def test_write(tmp_path):
     assert [row[c] for c in ("sn", "registered_at", "price", "alpha_protocol", "tao_dereg_excess", "w2",
                              "miner_burn", "alpha_in/alpha_held", "alpha_burned%", "liq_price/price%")] == [
         "4", "4920350", "0.3", "0", "0", "0.4", "100.0000", "0.9090909090909091", "8.3333", "90.9091"]
-    assert row["est_yield_per_4week%"] == row["yield_per_day%"] == row["stakef"] == row["gain140000"] == ""
+    assert row["est_yield_per_4week%"] == row["stakef"] == row["gain140000"] == ""
+    yields = [doc["sn4"]["observed"][key] for key, *_ in fields.YIELDS]  # alpha still splits: validator alpha > 0
+    assert all(value > 0 for value in yields)
+    assert [row[f"{key}%"] for key, *_ in fields.YIELDS] == [f"{value:.4f}" for value in yields]
     assert [row["TH"], row["TH0f"]] == ["3000", "10.0"]  # site-fitted: TH / tao_in
     assert [row["trading_price"], row["observed.emission_enabled"], row["observed.chain_buy_tao_rao"]] == [
         "0.45", "False", "1180591620717411303424"]
@@ -382,8 +428,8 @@ def test_write(tmp_path):
 
 
 def test_csv_header_names_are_unique_and_new_columns_carry_their_group():
-    """48 legacy + trading_price + 34 observed keys + 12 etao parts (the etao dict itself is no column)."""
-    assert len(set(writer.COLUMNS)) == len(writer.COLUMNS) == 95
+    """48 legacy + trading_price + 38 observed keys + 12 etao parts (the etao dict itself is no column)."""
+    assert len(set(writer.COLUMNS)) == len(writer.COLUMNS) == 99
     assert writer.COLUMNS[:49] == writer.LEGACY_COLUMNS + ("trading_price",)
     assert all(column.startswith("observed.") for column in writer.COLUMNS[49:])
 

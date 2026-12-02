@@ -12,12 +12,12 @@ PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
 SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
 
 # The golden-2 run's files: main.run on FakeNode with FakeClock and the write time below.
-GOLDEN_JSON_SHA256 = "c9288f12201fb3cf023938524404eb1b1dc080477f91c87abc7c524142d8441b"
-GOLDEN_CSV_SHA256 = "3479f7b97452719189aa2d278f35bbd717193243d2885233fe2ec48f85d6874a"
+GOLDEN_JSON_SHA256 = "0fa46e3d1be60ee72f1428c57f460e76b6ff1b8b9ffc57e38ae7c45a88116a9b"
+GOLDEN_CSV_SHA256 = "dd404a442e8a8c7331c5047c2f8619bdbd67c805ccc52453f0c6d8e8c1cc211f"
 WRITE_TIME = 1_796_186_923.25
 # The three JSON values that come from the run's clocks, as the golden run has them: FakeClock moves only in the
-# pacing waits (2 s after POST 1, 14 s after POST 2) and spends no time inside a POST.
-GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 14.0}
+# pacing waits (2 s after POST 1, 16 s after POST 2) and spends no time inside a POST.
+GOLDEN_CLOCK = {"time": WRITE_TIME, "http_seconds": 0.0, "wall_seconds": 2.0 + 16.0}
 
 
 class FakeClock:
@@ -42,18 +42,20 @@ def _recorded(name, folder=GOLDEN):
 
 class FakeNode:
     """Answers any JSON-RPC batch by key from the answers recorded at one block, whatever the request order:
-    folder = a fixtures folder named <label>-<block> (golden-9631888 by default, or PAIR3).
+    folder = a fixtures folder named <label>-<block> (golden-9631888 by default, or PAIR3). Every recorded batch in
+    the folder (<name>.req.json with its <name>.resp.json) is served: storage values by their exact key, whichever
+    batch recorded them, and every other call by its method and parameters.
 
     Storage keys it has no answer for come back absent (None) and are counted in unknown_keys;
-    a state_call it has no answer for comes back as a JSON-RPC error.
+    a state_call or a key walk it has no answer for comes back as a JSON-RPC error.
     """
 
     def __init__(self, folder=GOLDEN):
         self.head = json.loads((folder / "head.json").read_text())["chain_getFinalizedHead"]
         self.calls = {}
         self.storage = {}
-        block = folder.name.rsplit("-", 1)[1]
-        for request, result in _recorded(block, folder) + _recorded("selfcheck", folder):
+        batches = sorted(path.name[:-len(".req.json")] for path in folder.glob("*.req.json"))
+        for request, result in (pair for name in batches for pair in _recorded(name, folder)):
             if request["method"] == "state_queryStorageAt":
                 self.storage.update(result[0]["changes"])
             else:

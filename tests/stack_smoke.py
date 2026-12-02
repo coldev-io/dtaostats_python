@@ -12,7 +12,7 @@ answers, and asks web-smoke (P1's image, those files at /srv/data) for /healthz,
   in the swap;
 - the three served values are a real run's: each a finite float (the writer's type: not an int, a bool, null, a
   string or a container), the write time after the golden run's (fakes.WRITE_TIME) and not after the smoke's own
-  clock, 16 <= wall_seconds <= 600 (the golden run's pacing; the smoke's timeout) and 0 <= http_seconds <=
+  clock, 18 <= wall_seconds <= 600 (the golden run's pacing; the smoke's timeout) and 0 <= http_seconds <=
   wall_seconds.
 A malformed or missing value is a FAIL line, never a traceback.
 

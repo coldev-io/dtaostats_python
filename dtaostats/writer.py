@@ -21,10 +21,10 @@ import time
 from . import __version__
 from .chain.buys import injection_terms
 from .chain.emission import Subnet, issuance_emission
-from .chain.etao import canonical_weights
+from .chain.etao import accrue_split, canonical_weights
 from .chain.fixed import U64_MAX, udiv, umul, whole_rao
 from .chain.gate import gate_and_awards
-from .fields import not_started, site_metrics, subnet_fields
+from .fields import YIELDS, not_started, observed_yields, site_metrics, subnet_fields, yield_base
 from .selfcheck import spot_bits
 
 log = logging.getLogger("dtaostats")
@@ -54,6 +54,7 @@ OBSERVED_KEYS = (
     "moving_price", "registered_at", "alpha_protocol", "balancer_weight", "fee_rate", "emission_enabled",
     "alpha_emission", "alpha_injected", "chain_buy_tao", "tao_emission", "emission_share", "gate", "etao",
     "eq_price", "low_ratio_pct", "liq_ratio_pct", "alpha_burned_pct",
+    "yield_per_day", "yield_per_week", "yield_per_4week", "yield_per_year",
     "tao_in_rao", "alpha_in_rao", "alpha_out_rao", "alpha_held_rao", "alpha_burned_rao", "alpha_protocol_rao",
     "alpha_emission_rao", "alpha_injected_rao", "chain_buy_tao_rao", "tao_emission_rao",
     "tao_reservoir_rao", "alpha_reservoir_rao",
@@ -89,14 +90,15 @@ def etao_split(alpha_out_q32, weights, gamma_targets):
 
 
 def emission_terms(snapshot):
-    """(bar, {netuid: emission_share, gate, tao_emission_rao, etao}) for the subnets in the emit set.
+    """(bar, {netuid: emission_share, gate, tao_emission_rao, etao, validator_alpha_rao}) for the subnets in the
+    emit set.
 
     The chain's own functions (dtaostats.chain) on the state at H, which is the input of the block-start
     hook of H+1 (block_step.rs:21-31): emission.issuance_emission (the minted credit, from TotalIssuance
     capped by Balances.TotalIssuance, and each subnet's alpha schedule), gate.gate_and_awards (EMA shares,
     the MinerBurned discount, the Hill gate with EmissionGateBar / BarRank / BarQuantile / GateExponent,
-    the enable switch), buys.injection_terms (the participant alpha_out) and etao_split. A subnet outside
-    the emit set (subnet_emissions.rs:21-31) has no entry: the hook gives it nothing.
+    the enable switch), buys.injection_terms (the participant alpha_out), etao_split and validator_alpha.
+    A subnet outside the emit set (subnet_emissions.rs:21-31) has no entry: the hook gives it nothing.
     bar = the EmissionGateBar those terms use: H's stored bar, or the one the hook refreshes first
     (every 360 blocks, or while the stored bar is 0: subnet_emissions.rs:399,418-425).
     """
@@ -135,8 +137,38 @@ def emission_terms(snapshot):
             "tao_emission_rao": int(award["tao_emission_rao"]),
             "etao": etao_split(budget["alpha_out_q32"], values["SubnetEmissionWeights"],
                                values["SubnetGammaEmission"]),
+            "validator_alpha_rao": validator_alpha(snapshot, values, budget, step["root_allowed"]),
         }
     return step["emission_gate_bar"], terms
+
+
+ACCRUAL_STATE = {  # chain.etao.accrue_split's state names -> the snapshot fields
+    "SubnetAlphaOut": "SubnetAlphaOut", "PendingServerEmission": "PendingServerEmission",
+    "PendingValidatorEmission": "PendingValidatorEmission", "PendingRootAlphaDivs": "PendingRootAlphaDivs",
+    "PendingGammaEmission": "PendingGammaEmission", "PendingOwnerCut": "PendingOwnerCut",
+    "SubnetOwnerCutAccrued": "SubnetOwnerCutAccrued", "TotalAlphaIssuance": "AlphaAssets.TotalAlphaIssuance",
+    "AlphaBurned": "AlphaAssets.AlphaBurned", "AlphaRecycled": "AlphaAssets.AlphaRecycled",
+}
+
+
+def validator_alpha(snapshot, values, budget, root_allowed):
+    """The alpha rao that H+1's hook adds to PendingValidatorEmission: chain.etao.accrue_split's validator leg after
+    root's carve (the validator slot of the whole alpha_out, less root's share; the validator take is paid later, out
+    of this pending amount), run_coinbase.rs:313-406.
+
+    Root's share uses the subnet's alpha issuance after the pool step (alpha_in + reservoir + alpha_out), which takes
+    in the injected alpha (budget alpha_in_q32): it enters the reservoir and the pool releases part of it. A chain buy
+    moves alpha from the pool to alpha_out and leaves the sum; whether the buy and the TAO injection resolve does not
+    change it (chain.buys._pool_branch). So the leg is exact from H's state, on every funding branch.
+    """
+    split = accrue_split(
+        snapshot.block, alpha_out_q32=budget["alpha_out_q32"], weights=values["SubnetEmissionWeights"],
+        gamma_targets=values["SubnetGammaEmission"], root_allowed=root_allowed, root_tao=snapshot.root["SubnetTAO"],
+        tao_weight_parts=snapshot.globals["TaoWeight"], alpha_in=values["SubnetAlphaIn"],
+        alpha_reservoir=values["Swap.BalancerAlphaReservoir"] + whole_rao(budget["alpha_in_q32"]),
+        state={name: values[field] for name, field in ACCRUAL_STATE.items()},
+    )
+    return int(split["split_alpha_rao"]["validator_local"])
 
 
 def subnet_metrics(row, refund_block):
@@ -155,18 +187,26 @@ def subnet_metrics(row, refund_block):
     )
 
 
-def subnet_record(values, refund_block, terms=None):
+def subnet_record(values, refund_block, terms=None, gamma_arrears=0):
     """(today's 15 keys, the `observed` group, the site_metrics fields) of one subnet; see r3 section 4.
 
     terms = this subnet's emission_terms entry; None outside the emit set, where the TAO emission, the
-    share and every etao part are 0 and there is no gate factor (no `gate` / `gate_bits` keys).
+    share, every etao part and the validator alpha are 0 and there is no gate factor (no `gate` / `gate_bits`
+    keys). gamma_arrears = the subnet's UnconvertedGammaEmission summed over its targets, alpha rao.
     trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism: 1.0 when it is not 1), the
     same U64F64 bits as observed.trading_price_bits, / 2^64. A ratio site_metrics names undefined keeps its 0.0
     in the legacy keys (and today's CSV columns) and is null in `observed`; so does a negative alpha_held itself
-    (legacy alpha_held 0.0, observed alpha_held_rao null).
+    (legacy alpha_held 0.0, observed alpha_held_rao null). The four yields (fields.observed_yields) are null in
+    `observed` and an empty cell in today's CSV columns when their base S0 <= 0; site["undefined"] names them too.
     """
     row = subnet_fields(values)
     site = subnet_metrics(row, refund_block)
+    if terms is None:
+        terms = {"emission_share": 0, "gate": None, "tao_emission_rao": 0, "etao": dict.fromkeys(ETAO_PARTS, 0),
+                 "validator_alpha_rao": 0}
+    yields, undefined = observed_yields(terms["validator_alpha_rao"], yield_base(row, gamma_arrears))
+    site.update(yields)
+    site["undefined"].update(undefined)
     tao, alpha_in, alpha_out, burned = row["tao_in"], row["alpha_in"], row["alpha_out"], row["alpha_burned"]
     held = alpha_out - burned
     protocol, quote = row["alpha_protocol"], row["quote"]
@@ -192,8 +232,6 @@ def subnet_record(values, refund_block, terms=None):
         "yield_4wpct": None,  # model_pending
         "burnpct": site["burnpct"],
     }
-    if terms is None:
-        terms = {"emission_share": 0, "gate": None, "tao_emission_rao": 0, "etao": dict.fromkeys(ETAO_PARTS, 0)}
     tao_emission, share, gate = terms["tao_emission_rao"], terms["emission_share"], terms["gate"]
     etao = {part: amount / RAO for part, amount in terms["etao"].items()}
     etao.update((f"{part}_rao", str(amount)) for part, amount in terms["etao"].items())
@@ -215,6 +253,7 @@ def subnet_record(values, refund_block, terms=None):
         "low_ratio_pct": defined("low_ratio_pct"),
         "liq_ratio_pct": defined("liq_ratio_pct"),
         "alpha_burned_pct": defined("alpha_burned_pct"),
+        **yields,
         "tao_in_rao": str(tao),
         "alpha_in_rao": str(alpha_in),
         "alpha_out_rao": str(alpha_out),
@@ -246,7 +285,10 @@ def rows(snapshot, terms=None):
     refund_block = snapshot.globals["TaoInRefundDeploymentBlock"]
     if terms is None:
         _, terms = emission_terms(snapshot)
-    found = [(netuid, *subnet_record(values, refund_block, terms.get(netuid)), values)
+    arrears = {}
+    for (source, _), amount in snapshot.unconverted_gamma.items():
+        arrears[source] = arrears.get(source, 0) + amount
+    found = [(netuid, *subnet_record(values, refund_block, terms.get(netuid), arrears.get(netuid, 0)), values)
              for netuid, values in snapshot.subnets.items() if netuid not in skip]
     return sorted(found, key=lambda row: (row[1]["price"], row[0]))
 
@@ -320,6 +362,8 @@ def _csv_row(netuid, legacy, observed, site, values):
         "alpha_burned%": f"{site['alpha_burned_pct']:.4f}",
         "liq_price/price%": f"{site['liq_ratio_pct']:.4f}",
         "miner_burn": f"{site['miner_burn']:.4f}",
+        # today's 4-decimal text; an empty cell when the yield is undefined (S0 <= 0)
+        **{f"{key}%": None if site[key] is None else f"{site[key]:.4f}" for key, *_ in YIELDS},
         "est_yield_per_4week%": None,  # model_pending
         "w2": observed["balancer_weight"],
         **{f"observed.{key}": value for key, value in observed.items() if key != "etao"},
@@ -355,7 +399,7 @@ def write(out_dir, snapshot, run, now, terms=None):
     found = rows(snapshot, terms)
     undefined = undefined_ratios(found)
     if undefined:
-        log.warning("undefined ratios (legacy 0.0, observed null): %s", undefined)
+        log.warning("undefined ratios (legacy 0.0 or an empty yield cell, observed null): %s", undefined)
     texts = {
         "dtaostats.json": render_json(snapshot, found, run, now, bar),
         "dtaostats.csv": render_csv(found),

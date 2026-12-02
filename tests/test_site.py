@@ -213,3 +213,12 @@ def test_why_our_numbers_differ(golden):
     # alpha_held: the site's is higher on 105 rows; its alpha_burned = alpha_out - alpha_held on every row
     assert sum(SITE[n]["alpha_held"] > legacy[n]["alpha_held"] for n in CSV) == 105
     assert count((SITE[n]["alpha_burned"], SITE[n]["alpha_out"] - SITE[n]["alpha_held"]) for n in CSV) == 128
+
+
+def test_the_four_yield_columns_against_the_site(golden):
+    """The CSV columns yield_per_day% .. yield_per_year% at 4 decimals: ours are the observed yields (the next block's
+    validator alpha over the staked base S0); the site's base is not known yet. Equal cells: 21, 1, 0 and 0 of 128."""
+    _, ours = golden
+    same = [sum(f"{ours[n][2][key]:.4f}" == CSV[n][f"{key}%"] for n in CSV) for key, *_ in fields.YIELDS]
+    assert same == [21, 1, 0, 0]
+    assert (CSV[72]["yield_per_day%"], f"{ours[72][2]['yield_per_day']:.4f}") == ("0.1374", "0.1611")

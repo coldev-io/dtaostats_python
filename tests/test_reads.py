@@ -1,14 +1,16 @@
+import json
+
 import pytest
 
 from dtaostats import reads
 from dtaostats.decode import ScaleError, decode, identity, storage_key
-from dtaostats.rpc import RpcError
-from .fakes import BLOCK, SELFCHECK_NETUID
+from dtaostats.rpc import Client, RpcError
+from .fakes import BLOCK, GOLDEN, PAIR3, SELFCHECK_NETUID, FakeClock, FakeNode
 
 U64_MAX = (1 << 64) - 1
 NETUIDS = tuple(range(1, 132))  # NetworksAdded at 9631888: 0 .. 131
-POST2 = ["chain_getHeader", "state_getRuntimeVersion", "state_call", "state_getKeysPaged", "state_call",
-         "state_call"]
+POST2 = ["chain_getHeader", "state_getRuntimeVersion", "state_call", "state_getKeysPaged", "state_getKeysPaged",
+         "state_call", "state_call"]
 
 
 def item(field):
@@ -29,7 +31,7 @@ def test_the_read_plan_is_the_pair_plan():
 
 
 def test_identity_keys_match_the_node(node):
-    [request] = [call for call in node.calls if call[0] == "state_getKeysPaged"]
+    [request] = [call for call in node.calls if call[:2] == ("state_getKeysPaged", f'"{reads.NETWORKS_ADDED_PREFIX}"')]
     for key in node.calls[request]:
         netuid = bytes.fromhex(key[-4:])
         assert storage_key("SubtensorModule", "NetworksAdded", identity, netuid) == key
@@ -74,7 +76,7 @@ def test_known_netuids_go_into_post_2_and_give_the_same_snapshot(node, client):
     first = reads.snapshot(fetch(client, node))
     node.batches.clear()
     again = reads.snapshot(fetch(client, node, NETUIDS))
-    assert [len(batch) for batch in node.batches] == [6 + 3, 3]  # 5956 keys = 3 chunks
+    assert [len(batch) for batch in node.batches] == [7 + 3, 3]  # 5956 keys = 3 chunks
     assert {r["method"] for r in node.batches[1]} == {"state_call"}
     assert again == first
 
@@ -182,3 +184,81 @@ def test_storage_answers_must_cover_every_key_at_the_block(node, client, monkeyp
     monkeypatch.setattr(node, "answer", faulty)
     with pytest.raises(ValueError, match=message):
         fetch(client, node)
+
+
+GAMMA_WALK = ("state_getKeysPaged", f'"{reads.UNCONVERTED_GAMMA_PREFIX}"', "1000", "null")
+PAIR3_GAMMA_KEY = reads.UNCONVERTED_GAMMA_PREFIX + "5d00" + "1c00"  # source 93, target 28
+
+
+def pair3_client():
+    node, clock = FakeNode(PAIR3), FakeClock()
+    return node, Client("http://node.invalid", post=node, clock=clock, sleep=clock.sleep)
+
+
+def test_the_gamma_prefix_is_the_one_the_recorded_walks_used(node):
+    """storage_key gives the prefix of both recorded walks (golden block 2 and pair 3), as the recorded
+    request has it; at golden block 2 the walk found no key, at pair 3 one: source 93, target 28."""
+    for folder, name in ((GOLDEN, "unconverted-gamma"), (PAIR3, "unconverted-gamma-keys")):
+        [request] = json.loads((folder / f"{name}.req.json").read_text())
+        assert request["params"][0] == reads.UNCONVERTED_GAMMA_PREFIX
+    assert node.calls[GAMMA_WALK] == []
+    assert FakeNode(PAIR3).calls[GAMMA_WALK] == [PAIR3_GAMMA_KEY]
+
+
+def test_no_gamma_keys_means_no_arrears_and_no_extra_keys(node, client):
+    answers = fetch(client, node)
+    assert answers.gamma_keys == {}
+    assert reads.snapshot(answers).unconverted_gamma == {}
+    assert sum(len(r["params"][0]) for batch in node.batches for r in batch if r["method"] == "state_queryStorageAt") \
+        == 16 + 45 * 132
+
+
+def test_the_gamma_values_join_post_3s_keys_with_no_new_request():
+    """Pair 3: the walk in POST 2 finds one key; its value is read with the new netuids' keys in POST 3, in the
+    same 3 chunks (5,895 + 1 keys), so a first run stays 1 + 8 + 6 requests."""
+    node, client = pair3_client()
+    answers = reads.fetch(client, node.head, (), SELFCHECK_NETUID)
+    snap = reads.snapshot(answers)
+    assert answers.gamma_keys == {(93, 28): PAIR3_GAMMA_KEY}
+    assert snap.unconverted_gamma == {(93, 28): 539_999_846}
+    first, second = node.batches
+    assert [r["params"][0] for r in first if r["method"] == "state_getKeysPaged"] == [
+        reads.NETWORKS_ADDED_PREFIX, reads.UNCONVERTED_GAMMA_PREFIX]
+    queries = [r["params"][0] for r in second if r["method"] == "state_queryStorageAt"]
+    assert len(queries) == 3 and queries[-1][-1] == PAIR3_GAMMA_KEY
+    assert [len(batch) for batch in node.batches] == [8, 6]
+    assert node.unknown_keys == set()
+
+
+def test_with_known_netuids_the_gamma_values_are_post_3s_only_query():
+    node, client = pair3_client()
+    reads.fetch(client, node.head, NETUIDS, SELFCHECK_NETUID)
+    assert [len(batch) for batch in node.batches] == [7 + 3, 3 + 1]
+    assert node.batches[1][3]["params"][0] == [PAIR3_GAMMA_KEY]
+
+
+@pytest.mark.parametrize("count, fails", [(999, False), (1000, True)])
+def test_a_full_page_of_gamma_keys_is_an_error_not_a_silent_cut(node, client, count, fails):
+    keys = [reads.UNCONVERTED_GAMMA_PREFIX + f"{n % 65536:04x}"[2:] + f"{n % 65536:04x}"[:2] + "0100"
+            for n in range(count)]
+    node.calls[GAMMA_WALK] = keys
+    if fails:
+        with pytest.raises(ValueError, match="UnconvertedGammaEmission has 1000 keys, more than one page may hold"):
+            fetch(client, node)
+    else:
+        assert len(fetch(client, node).gamma_keys) == 999
+
+
+@pytest.mark.parametrize("key", [reads.NETWORKS_ADDED_PREFIX + "0100" + "0200", reads.UNCONVERTED_GAMMA_PREFIX + "0100",
+                                 reads.UNCONVERTED_GAMMA_PREFIX + "01000200ff"])
+def test_a_gamma_key_of_another_item_or_length_fails(node, client, key):
+    node.calls[GAMMA_WALK] = [key]
+    with pytest.raises(ValueError, match="not an UnconvertedGammaEmission key"):
+        fetch(client, node)
+
+
+def test_a_gamma_value_must_use_exactly_its_bytes():
+    node, client = pair3_client()
+    node.storage[PAIR3_GAMMA_KEY] += "00"
+    with pytest.raises(ScaleError, match=r"SubtensorModule\.UnconvertedGammaEmission\[93, 28\]"):
+        reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))

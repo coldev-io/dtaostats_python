@@ -1,6 +1,8 @@
 """Function 1 (fields.snapshot_fields) against the chain's own report at the same hash; function 14's rules."""
 
+import ast
 import dataclasses
+import pathlib
 
 from dtaostats import fields, reads, writer
 from dtaostats.chain.fixed import U64_MAX, udiv
@@ -176,3 +178,14 @@ def test_a_negative_alpha_held_is_undefined_in_every_output_that_uses_it():
         assert (metrics["price"], metrics["alpha_burned_pct"], metrics["TH0f"]) == (0.3, 100 / 6, 1000.0)
     assert fields.site_metrics(**{**SITE_ROW, "alpha_held": -20.0})["undefined"] == held  # dump -10 as well
     assert "alpha_held" not in fields.site_metrics(**{**SITE_ROW, "alpha_held": 0.0})["undefined"]
+
+
+def test_the_independent_yield_check_stays_in_the_suite():
+    """tests/test_yields.py keeps the test that reads yield-oracle.json and asserts S0, the daily rate and their count
+    of 128 rows: removing or emptying it fails here."""
+    source = (pathlib.Path(__file__).parent / "test_yields.py").read_text()
+    tests = {node.name: ast.get_source_segment(source, node) for node in ast.parse(source).body
+             if isinstance(node, ast.FunctionDef)}
+    body = tests.get("test_s0_and_the_daily_rate_against_the_independent_implementation", "")
+    assert 'ORACLE = GOLDEN / "yield-oracle.json"' in source
+    assert "ORACLE.read_text()" in body and body.count("== 128") == 3
