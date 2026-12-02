@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-from . import __version__, config, reads, selfcheck, writer
+from . import __version__, choices, config, reads, selfcheck, writer
 from .forecast import legacy, publish, runner
 from .rpc import PUBLIC_SPACING, Client, RateLimited, RpcError, public
 
@@ -67,14 +67,16 @@ def meta_settings(settings, client):
     }
 
 
-def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, prune=True, sim=None):
+def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, prune=True, sim=None,
+        chosen=None):
     """One run, at block number `block` (its hash from chain_getBlockHash), or at the finalized head when `block` is
     None. Writes the latest pair and, when settings keep block files, blocks/dtaostats-<block>.json; logs one INFO
-    line. settings (config.Config) go to meta.settings, with meta.choices; without them neither key is written and
-    no block file is kept. The client is the process's one client, so its pacing window carries over from the last
-    run; this run's counters are the difference of the client's totals. sim: the loop's forecast (runner.Forecast):
-    the files show what it publishes at this block, and a new forecast run may start from this block once it is
-    written; without it the files show no forecast."""
+    line. settings (config.Config) go to meta.settings; without them it is not written and no block file is kept.
+    chosen: the modelling choices (choices.Choices, read once at start) the files are written with, recorded in
+    meta.choices; None is the defaults, recorded when settings are given. The client is the process's one client, so
+    its pacing window carries over from the last run; this run's counters are the difference of the client's
+    totals. sim: the loop's forecast (runner.Forecast): the files show what it publishes at this block, and a new
+    forecast run may start from this block once it is written; without it the files show no forecast."""
     before = client.counters()
     started = client.clock()
     stages = Stages(client.clock)
@@ -106,7 +108,9 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     counters = {key: after[key] - before[key] for key in RUN_KEYS}
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
-    extra = {} if settings is None else {"settings": meta_settings(settings, client), "choices": {}}
+    extra = {} if settings is None else {"settings": meta_settings(settings, client)}
+    if settings is not None or chosen is not None:
+        extra["choices"] = (chosen or choices.DEFAULT).as_meta()
     horizons = publish.DEFAULT_HORIZONS if settings is None else settings.horizons
     view = publish.View(snap.block, tuple(horizons)) if sim is None else sim.view(snap.block)
     stages.done("forecast")
@@ -116,7 +120,7 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     stages.done("write")
     if sim is not None:
         sim.after_write(snap)
-    undefined = sum(1 for *_, site, _ in writer.rows(snap, terms[1]) if site["undefined"])
+    undefined = sum(1 for *_, site, _ in writer.rows(snap, terms[1], chosen or choices.DEFAULT) if site["undefined"])
     read = stages.seconds["head"] + stages.seconds["read"]
     log.info("block=%d calls=%d/%d mb_down=%.3f read_s=%.1f compute_s=%.1f total_s=%.1f forecast_age=%s "
              "rows=%d selfcheck=%s undefined=%d",
@@ -179,9 +183,10 @@ def backoff(failures):
     return min(cap, first * 2 ** (failures - 1))
 
 
-def loop(client, settings, netuid=None, stop=None, wait=None, now=None, sim=None):
+def loop(client, settings, netuid=None, stop=None, wait=None, now=None, sim=None, chosen=None):
     """Writes every finalized block in order until `stop` is set; returns then (the caller exits 0). sim: the
-    forecast (runner.Forecast), polled once a pass and handed to each run; the caller stops it.
+    forecast (runner.Forecast), polled once a pass and handed to each run; the caller stops it. chosen: the
+    modelling choices, handed to each run (run).
 
     A pass polls the finalized head (chain_getFinalizedHead; when its hash is new, chain_getHeader for its number;
     one attempt each). When the head is 1 to CATCH_UP_BLOCKS blocks past the newest block written, each missing block
@@ -213,7 +218,7 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None, sim=None
                 for block in to_run(state.block, number, settings.catch_up_blocks):
                     if stop.is_set():
                         break
-                    run(client, state, settings.out_dir, netuid, now, block, settings, sim=sim)
+                    run(client, state, settings.out_dir, netuid, now, block, settings, sim=sim, chosen=chosen)
                     ran = True
                 else:
                     seen = head
@@ -284,10 +289,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         settings = config.load()
-    except config.ConfigError as error:  # one line, exit 2, no client made
+        chosen = choices.parse(os.environ)  # the eight modelling choices, read once: every run writes with them
+    except (config.ConfigError, choices.ChoiceError) as error:  # one line, exit 2, no client made
         parser.exit(2, f"{parser.prog}: {error}\n")
-    selling = {name: os.environ[name] for name in ("ROOT_SELL", "MINER_SELL") if name in os.environ}
-    refused = legacy.refused(selling)
+    refused = legacy.refused(chosen.as_meta())
     if refused:  # the same: one line, exit 2, no client made
         parser.exit(2, f"{parser.prog}: {refused}\n")
     _setup_logging(settings.log_level)
@@ -300,7 +305,7 @@ def main(argv=None):
     if once:
         try:
             run(client, State(), settings.out_dir, args.selfcheck_netuid, block=args.block, settings=settings,
-                prune=args.block is None)
+                prune=args.block is None, chosen=chosen)
         except Exception:
             log.exception("run failed")
             return 1
@@ -310,7 +315,7 @@ def main(argv=None):
         signal.signal(signum, stop_handler(stop))
     sim = runner.Forecast(settings)
     try:
-        loop(client, settings, args.selfcheck_netuid, stop, sim=sim)
+        loop(client, settings, args.selfcheck_netuid, stop, sim=sim, chosen=chosen)
     finally:
         sim.stop()
     return 0

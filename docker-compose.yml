@@ -41,6 +41,15 @@ services:
       HORIZONS: "${HORIZONS-7200,50400,201600}"
       SIM_WORKERS: "${SIM_WORKERS-3}"
       LOG_LEVEL:
+      # the eight modelling choices (README, Modelling choices): each passes through when set; unset, the default
+      ALPHA_OUT:
+      ALPHA_HELD:
+      ALPHA_BURNED:
+      ROOT_PROP:
+      BURN_PCT:
+      YIELD_BASE:
+      ROOT_SELL:
+      MINER_SELL:
     volumes:
       - data:/data
     read_only: true  # the program writes only to the /data volume

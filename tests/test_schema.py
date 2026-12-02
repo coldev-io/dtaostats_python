@@ -26,7 +26,7 @@ def sha256(path):
 
 
 def test_the_schema_and_the_checker_are_the_pinned_files():
-    assert sha256(SCHEMA).startswith("620a53bdd879")
+    assert sha256(SCHEMA).startswith("55252afed0ce")
     assert sha256(CHECKER).startswith("80d858823058")
 
 

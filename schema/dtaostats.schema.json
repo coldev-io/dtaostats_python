@@ -992,7 +992,7 @@
         },
         "choices": {
           "type": "object",
-          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted). Empty for now; each choice is added here when it becomes a setting. sell_scenario: none."
+          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted): all eight settings, read at start, as {name: value} for ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE, ROOT_SELL and MINER_SELL; an unset one is recorded with its default. sell_scenario: none."
         }
       },
       "additionalProperties": false

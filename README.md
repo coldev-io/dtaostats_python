@@ -50,11 +50,11 @@ New, per subnet in `observed` and at the top level:
 
 ### Modelling choices
 
-Eight settings, read at start (`dtaostats/choices.py`); a bad value stops the start with one line naming the setting
-and its allowed values. Each run records all eight in `meta.choices`. A default is today's site meaning, except
-where the site is provably wrong against the chain at the live release (a named chain fix, or a type cut that loses
-data): there the default is the chain's value and the option gives the site's. `observed` carries the chain's
-numbers whatever the choices.
+Eight settings, read at start (`dtaostats/choices.py`; compose passes each one through when it is set on the host);
+a bad value stops the start with one line naming the setting and its allowed values. Each run writes with them and
+records all eight in `meta.choices`. A default is today's site meaning, except where the site is provably wrong
+against the chain at the live release (a named chain fix, or a type cut that loses data): there the default is the
+chain's value and the option gives the site's. `observed` carries the chain's numbers whatever the choices.
 
 | setting | default | other option | what it sets |
 |---|---|---|---|
@@ -64,8 +64,8 @@ numbers whatever the choices.
 | `ROOT_PROP` | `site`: R w / (R w + alpha_in + alpha_out), R = root's SubnetTAO, w = TaoWeight | `stored`: the RootProp the block-start hook stored | the legacy `root_prop` |
 | `BURN_PCT` | `site`: 0.41 x MinerBurned | `slot`: the subnet's own miner slot x MinerBurned (`observed.burn_share`) | the legacy `burnpct` |
 | `YIELD_BASE` | `site`: 100 x 7200 x the block's alpha-out emission x 0.41 x (1 - root_prop) / TotalAlphaStaked a day; x 7, 28, 365.25 | `stake`: the observed yields | today's four CSV yield columns. The site's base counts staked alpha only, at a flat 41% validator slot, while ours uses the subnet's real slot and the chain's root carve |
-| `ROOT_SELL` | `all` | `none` | recorded only: the sell scenario of the simulation, not built yet |
-| `MINER_SELL` | `all` | `none` | recorded only, as `ROOT_SELL` |
+| `ROOT_SELL` | `all` | `none` | the forecast's selling scenario of today's price-drop and net 4-week columns (`dtaostats/forecast/legacy.py`); `none` needs `MINER_SELL=none`: the pair none / all is refused at start |
+| `MINER_SELL` | `all` | `none` | with `ROOT_SELL`, the scenario of `est_yield_per_4week%` and `yield_4wpct` |
 
 `miner_burn` is no choice: it is 100 x MinerBurned, the chain's value at the block.
 
@@ -178,7 +178,7 @@ numbers in `observed` and `drain_note`; then `emission_gate_bar` (+ `_bits`), `e
 (+ `_rao`), `dereg_next`, `totals`, `next` (only when the emission terms use a refreshed gate bar:
 `{"EmissionGateBar": "<bits>"}`) and a closed `meta` (block, hash, block time, spec version, the run's
 calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result, the run's
-`settings` and the modelling `choices`, empty for now).
+`settings` and the eight modelling `choices` it used).
 Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
 fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. Undefined: a ratio with a zero
 denominator, `tao_locked` / `low_price` when alpha_in + alpha_held - alpha_protocol <= 0, a negative alpha_held and
@@ -191,7 +191,7 @@ a yield base S0 <= 0 leaves the four yields null in `observed` and their CSV cel
 max(NetworkRegisteredAt, 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in
 `alpha_protocol` and `tao_dereg_excess` is written `0`.
 
-The contract is `schema/dtaostats.schema.json` (sha12 620a53bdd879; the frontend and the docs copy it):
+The contract is `schema/dtaostats.schema.json` (sha12 55252afed0ce; the frontend and the docs copy it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9359 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
