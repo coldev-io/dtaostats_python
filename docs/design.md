@@ -245,8 +245,10 @@ Both samples, offline, from the repo root (one container, no network):
 
 The SCALE reader and the RPC client; the settings and the modelling choices (which observed keys each option changes:
 five, `tests/test_choices.py`); the loop (every block in order at its own hash, the catch-up and the jump, the
-restart from the resume point, the past-block folder, retention, backoff, the stop) and every loop setting read from
-the environment by main() (`tests/test_sim_runner.py`); the golden-2 run writes files with fixed sha256 (README,
+restart from the resume point, the catch-up bound at its edge on both sides of the head, the wait line from 2 blocks
+behind, the past-block folder, retention, backoff and its reset after a good pass, the stop) and every loop setting
+and a modelling choice read from the environment by main() (`tests/test_sim_runner.py`); the block line's count of
+undefined ratios with the run's own choices (`tests/test_main.py`); the golden-2 run writes files with fixed sha256 (README,
 Tests) whose rows lead with the site capture's 15 keys and whose CSV leads with its 48 columns
 (`tests/test_writer.py`); the schema, its `meta.choices` closed (`tests/test_schema.py`); function 1 equals the
 chain's DynamicInfo; the site parity on the site capture (README, Why our numbers differ); the gate-bar refresh on

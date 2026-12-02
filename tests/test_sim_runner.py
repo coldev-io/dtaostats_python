@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from dtaostats import choices, config, main, reads
+from dtaostats import choices, config, fields, main, reads
 from dtaostats.chain.forecast import SCENARIOS, forecast
 from dtaostats.forecast import adapter, runner
 from dtaostats.rpc import Client
@@ -305,9 +305,10 @@ def test_main_runs_the_loop_with_every_loop_setting_from_the_environment(tmp_pat
     LOG_LEVEL all set and none at its default, on a MovingNode with the stand-in forecast (fake_forecast.fast): the
     wait after a poll that finds nothing new is POLL_SECONDS; a head 5 blocks on, past the catch-up bound of 3, is
     one jump with its WARN line, and one 2 blocks on is caught up; the forecast is built from the settings
-    (HORIZONS, SIM_WORKERS); blocks/ keeps the newest RETENTION_BLOCKS files; and the log on stderr is main's own,
-    at LOG_LEVEL: at DEBUG the start line, the forecast's start line and a stage line per stage of each block; at
-    WARNING the jump's WARN line alone."""
+    (HORIZONS, SIM_WORKERS); blocks/ keeps the newest RETENTION_BLOCKS files; the loop writes with the modelling
+    choices read at start (ALPHA_OUT=site: meta.choices records it and sn7's alpha_out carries the site's patch);
+    and the log on stderr is main's own, at LOG_LEVEL: at DEBUG the start line, the forecast's start line and a stage
+    line per stage of each block; at WARNING the jump's WARN line alone."""
     waits, made, make = [], [], runner.Forecast
 
     def client(url, spacing, stop=None):
@@ -326,7 +327,7 @@ def test_main_runs_the_loop_with_every_loop_setting_from_the_environment(tmp_pat
     for name in (*config.DEFAULTS, *choices.OPTIONS):
         monkeypatch.delenv(name, raising=False)
     for name, value in {**SETTINGS, "NODE_URL": "http://node.invalid", "OUT_DIR": str(tmp_path),
-                        "LOG_LEVEL": level}.items():
+                        "LOG_LEVEL": level, "ALPHA_OUT": "site"}.items():
         monkeypatch.setenv(name, value)
     root = logging.getLogger()  # no handler, so main's own logging setup takes effect: its level, its stderr
     handlers, before = root.handlers[:], root.level
@@ -342,6 +343,10 @@ def test_main_runs_the_loop_with_every_loop_setting_from_the_environment(tmp_pat
     assert made == [((7200, 14400), 2)]
     assert [path for path in tree(tmp_path) if path.startswith("blocks/")] == block_files(BLOCK + 6, BLOCK + 7)
     assert json.loads((tmp_path / "state" / "loop.json").read_text()) == {"block": BLOCK + 7}
+    doc = json.loads((tmp_path / "dtaostats.json").read_text())
+    assert doc["meta"]["choices"] == {**choices.DEFAULT.as_meta(), "ALPHA_OUT": "site"}
+    patch = fields.SITE_ALPHA_OUT_PATCH[7]  # rao; alpha_out_rao is the chain's own
+    assert round(doc["sn7"]["alpha_out"] * 10**9) == int(doc["sn7"]["observed"]["alpha_out_rao"]) + patch
     jump = (f"WARNING jumped from block {BLOCK} to the finalized head {BLOCK + 5}: 4 blocks skipped "
             f"({BLOCK + 1}..{BLOCK + 4}), more than the catch-up bound of 3")
     if level == "WARNING":

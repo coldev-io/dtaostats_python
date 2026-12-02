@@ -249,7 +249,7 @@ def test_a_head_not_past_the_newest_block_writes_nothing(tmp_path, caplog):
     assert written(caplog) == [BLOCK + 1] and loud(caplog) == []
 
 
-@pytest.mark.parametrize("gap", [1, 5])
+@pytest.mark.parametrize("gap", [1, 2, 5])
 def test_a_resume_point_a_little_past_the_head_waits_for_the_head(tmp_path, caplog, gap):
     """At most CATCH_UP_BLOCKS past (a node a few blocks behind, or still syncing): no WARN and nothing written until
     the head passes it, then every block in order. A gap of 2 or more gives one INFO line for the whole wait, over
@@ -258,9 +258,21 @@ def test_a_resume_point_a_little_past_the_head_waits_for_the_head(tmp_path, capl
     run_loop(tmp_path, [BLOCK, BLOCK + 1, BLOCK + gap - 1, BLOCK + gap, BLOCK + gap + 2])
     assert written(caplog) == [BLOCK + gap + 1, BLOCK + gap + 2] and loud(caplog) == []
     waiting = [r.getMessage() for r in caplog.records if "waiting for it" in r.getMessage()]
-    assert waiting == [f"the node's head {BLOCK} is 5 blocks behind the last written block {BLOCK + 5}; waiting for "
-                       "it"] * (gap == 5)
+    assert waiting == [f"the node's head {BLOCK} is {gap} blocks behind the last written block {BLOCK + gap}; "
+                       "waiting for it"] * (gap >= 2)
     assert all(r.levelno == logging.INFO for r in caplog.records if "waiting for it" in r.getMessage())
+
+
+@pytest.mark.parametrize("past, runs", [(3, []), (4, [0, 1])])
+def test_the_catch_up_bound_also_holds_for_a_resume_point_past_the_head(tmp_path, caplog, past, runs):
+    """With CATCH_UP_BLOCKS=3, a resume point exactly 3 blocks past the head waits for the head: nothing written, no
+    WARN. One block further, one WARN and the loop follows the chain from the head."""
+    state_record(tmp_path, BLOCK + past)
+    run_loop(tmp_path, [BLOCK, BLOCK + 1], catch_up=3)
+    assert written(caplog) == [BLOCK + n for n in runs]
+    assert loud(caplog) == [f"the resume point, block {BLOCK + 4}, is 4 blocks past the finalized head {BLOCK}, more "
+                            "than the catch-up bound of 3: following the chain from the head"] * (past == 4)
+    assert resume_point(tmp_path) == {"block": BLOCK + 3 if past == 3 else BLOCK + 1}
 
 
 def test_a_resume_point_far_past_the_head_warns_once_and_the_loop_follows_from_the_head(tmp_path, caplog):
@@ -407,6 +419,27 @@ def test_a_dead_node_backs_off_with_one_error_line_a_step_no_traceback_and_no_fi
     assert f"node answers again after {sum(STEPS)} s" in [r.getMessage() for r in caplog.records]
     assert written(caplog) == [BLOCK]
     assert [main.backoff(n) for n in range(1, 10)] == [2, 4, 8, 16, 32, 60, 60, 60, 60]
+
+
+def test_a_good_pass_resets_the_backoff(tmp_path, caplog):
+    """The head poll fails twice, answers (nothing new: the poll wait), fails once more, then answers: the waits are
+    2, 4, POLL_SECONDS and 2 again, not 8; backoff(n) counts the failed passes in a row only."""
+    polls = ["up", "down", "down", "up", "down", "up"]  # each pass's head poll; then "up"
+
+    def wrap(node, stop):
+        def post(url, body):
+            poll = json.loads(body)[0]["method"] == "chain_getFinalizedHead"
+            if poll and (polls.pop(0) if polls else "up") == "down":
+                return 502, b"bad gateway"
+            return node(url, body)
+        return post
+
+    _, waits, _ = run_loop(tmp_path, [BLOCK, BLOCK, BLOCK + 1], wrap=wrap)
+    assert waits.seen == [0.0, 2, 4, 1.0, 2, 0.0]
+    assert loud(caplog) == [NODE_ERROR.format("HTTP 502; gave up after 1 attempt", step) for step in (2, 4, 2)]
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith("node answers again")] == [
+        "node answers again after 6 s", "node answers again after 2 s"]
+    assert written(caplog) == [BLOCK, BLOCK + 1]
 
 
 def limited(status, times):

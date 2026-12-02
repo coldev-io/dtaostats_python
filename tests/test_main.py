@@ -137,20 +137,27 @@ def test_the_schema_takes_the_settings_and_refuses_a_node_with_more_than_scheme_
 
 
 def test_the_run_line_counts_the_rows_with_an_undefined_ratio(client, node, tmp_path, caplog, monkeypatch):
-    """The INFO line's undefined= is the number of rows the run's undefined-ratio WARN line names."""
+    """The INFO line's undefined= is the number of rows the run's undefined-ratio WARN line names, both counted with
+    the run's own choices (ALPHA_HELD picks the held alpha, which decides some ratios): here rows() marks 3 rows
+    only when it is given the run's choices, and every call gets them."""
     caplog.set_level(logging.INFO)
-    real = main.writer.rows
+    real, chosen, given = main.writer.rows, choices.parse({"ALPHA_HELD": "unburned"}), []
 
-    def rows(*args):
-        found = real(*args)
-        for _, _, _, site, _ in found[:3]:
-            site["undefined"]["price"] = "alpha_in = 0"
+    def rows(snapshot, terms=None, picked=choices.DEFAULT):
+        given.append(picked)
+        found = real(snapshot, terms, picked)
+        if picked == chosen:
+            for _, _, _, site, _ in found[:3]:
+                site["undefined"]["price"] = "alpha_in = 0"
         return found
 
     monkeypatch.setattr(main.writer, "rows", rows)
-    main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID)
+    main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID, chosen=chosen)
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("block=")]
     assert line.endswith(" selfcheck=ok undefined=3")
+    [warn] = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warn.count(" alpha_in = 0: price") == 3
+    assert given == [chosen, chosen]  # the writer's rows and the INFO line's count
 
 
 def test_the_trading_price_is_the_chains_spot_bits_over_2_64(tmp_path):
