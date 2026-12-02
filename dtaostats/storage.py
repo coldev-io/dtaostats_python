@@ -124,6 +124,8 @@ DOUBLE_MAPS = {i.name: i for i in [
     Item(SM, "UnconvertedGammaEmission", S.u64, 0, (ID, ID)),
     # (netuid, hotkey) -> nominator alpha dividends paid at the last epoch
     Item(SM, "AlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
+    # (netuid, hotkey) -> root dividend queued for the basket at the last epoch (after take)
+    Item(SM, "RootAlphaDividendsPerSubnet", S.u64, 0, (ID, B2)),
 ]}
 TOTAL_HOTKEY_ALPHA = Item(SM, "TotalHotkeyAlpha", S.u64, 0, (B2, ID))
 DELEGATES = Item(SM, "Delegates", S.u16, 11_796, (B2,))   # hotkey take, u16::MAX parts
@@ -227,6 +229,9 @@ class ChainState:
     dividend_stake: dict = field(default_factory=dict)   # netuid -> alpha staked on dividend earners
     nominator_divs: dict = field(default_factory=dict)   # netuid -> nominator dividends, last epoch
     gross_divs: dict = field(default_factory=dict)       # netuid -> the same before validator take
+    root_divs: dict = field(default_factory=dict)        # netuid -> root dividends queued, last epoch
+    root_gross: dict = field(default_factory=dict)       # netuid -> the same before validator take
+    basket_hotkeys: int = 0                              # hotkeys with queued basket credits
 
 
 def _decode(item: Item, raw: bytes | None):
@@ -266,7 +271,7 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
     st.subnets = {n: v for n, v in st.subnets.items() if v["NetworksAdded"]}
     st.timestamp = st.globals["Now"] / 1000.0
 
-    dividend_pairs = []
+    dividend_pairs, root_pairs, basket_hotkeys = [], [], set()
     for name, ks in zip(dmap_names, dmap_keys):
         item = DOUBLE_MAPS[name]
         for k in ks:
@@ -274,16 +279,22 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
             v = _decode(item, dmap_values[k])
             if name == "PendingBasketDeposits":
                 st.pending_basket[b] = st.pending_basket.get(b, 0) + v
+                basket_hotkeys.add(a)
             elif name == "UnconvertedGammaEmission":
                 st.unconverted_gamma[a] = st.unconverted_gamma.get(a, 0) + v
+            elif name == "RootAlphaDividendsPerSubnet":
+                if v > 0:
+                    root_pairs.append((a, b, v))
             elif v > 0:
                 dividend_pairs.append((a, b, v))
+    st.basket_hotkeys = len(basket_hotkeys)
 
     # Alpha stake and take of every hotkey that earned alpha dividends at its subnet's
     # last epoch: the stake base nominator dividends are shared over, and the validator
     # take withheld from them (run_coinbase.rs::distribute_dividends_and_incentives).
+    # The same take is withheld from root dividends and staked to the validator.
     tha_keys = [TOTAL_HOTKEY_ALPHA.key(hk, n.to_bytes(2, "little")) for n, hk, _ in dividend_pairs]
-    hotkeys = sorted({hk for _, hk, _ in dividend_pairs})
+    hotkeys = sorted({hk for _, hk, _ in dividend_pairs + root_pairs})
     take_keys = [DELEGATES.key(hk) for hk in hotkeys]
     tha, takes = await asyncio.gather(source.query(tha_keys), source.query(take_keys))
     take = {hk: _decode(DELEGATES, takes[k]) / 65535 for hk, k in zip(hotkeys, take_keys)}
@@ -291,6 +302,10 @@ async def fetch_state(source, block: int, block_hash: str, spec_version: int) ->
         st.dividend_stake[n] = st.dividend_stake.get(n, 0) + _decode(TOTAL_HOTKEY_ALPHA, tha[k])
         st.nominator_divs[n] = st.nominator_divs.get(n, 0) + divs
         st.gross_divs[n] = st.gross_divs.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
-    log.info("state: %d subnets, %d basket credits, %d dividend earners",
-             len(st.subnets), len(dmap_keys[0]), len(dividend_pairs))
+    for n, hk, divs in root_pairs:
+        st.root_divs[n] = st.root_divs.get(n, 0) + divs
+        st.root_gross[n] = st.root_gross.get(n, 0) + divs / max(1.0 - take[hk], 1e-9)
+    log.info("state: %d subnets, %d basket credits (%d hotkeys), %d dividend earners, "
+             "%d root dividend earners", len(st.subnets), len(dmap_keys[0]), st.basket_hotkeys,
+             len(dividend_pairs), len(root_pairs))
     return st

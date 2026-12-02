@@ -170,6 +170,14 @@
    ],
    "modifier": "Default"
   },
+  "SubtensorModule.RootAlphaDividendsPerSubnet": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity",
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
   "SubtensorModule.RootProp": {
    "default": "0x00000000000000000000000000000000",
    "hashers": [
