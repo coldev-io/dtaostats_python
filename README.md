@@ -1,119 +1,215 @@
 # dtaostats (Python backend)
 
-Reads Bittensor subnet state from a finney node and writes the two files dtaostats.io serves:
-`dtaostats.json` and `dtaostats.csv`. Python 3.12, standard library only.
+Part 2 of the dtaostats rebuild. A Python 3.12 service, standard library only, reads Bittensor subnet state
+from a finney node at one finalized block and writes the two files dtaostats.io serves, `dtaostats.json` and
+`dtaostats.csv`: today's keys and columns in today's order, plus the v497 chain features as new keys.
 
-## Run
+## Quick start
 
-    docker compose up -d                      # project coldev-p2: a run every 10 finalized blocks, files in its data volume
-    docker compose run --rm backend --once    # one run; exit 0, or 1 on any failure
+    docker compose up
 
-Without Docker: `OUT_DIR=./data python -m dtaostats --once`.
+This builds the image and starts the project `coldev-p2`: one run every 10 finalized blocks (2 minutes),
+6 INFO lines a run, the two files in the `data` volume at `/data` (`docker compose cp
+backend:/data/dtaostats.json .` copies one out). It reaches one host, the public finney endpoint
+`https://entrypoint-finney.opentensor.ai:443`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL`
+to read your own node instead; `docker compose down` stops all reads.
 
-Settings (environment): `NODE_URL` (default: the public entrypoint
-`https://entrypoint-finney.opentensor.ai:443`; use your own node if you have one), `RUN_EVERY_BLOCKS`
-(10, the minimum), `OUT_DIR` (`/data`), `LOG_LEVEL` (`INFO`). Option `--selfcheck-netuid N` fixes the
-subnet of the per-subnet self-checks. The client connects to `NODE_URL` directly: it ignores
-`*_proxy` variables and refuses HTTP redirects.
+## What is the same, what is new
 
-Tests (offline, from recorded node answers at block 9631888):
+The same: the started non-root subnets in ascending price (128 rows at block 9,631,888, the site's rows
+in the site's order), today's 15 JSON keys and 48 CSV columns in today's order and types. At that block
+`price`, `trading_price`, `tao_in`, `alpha_in` and the CSV `registered_at`, `alpha_protocol`, `w2`, `TH`
+and `TH0f` equal today's on 128 of 128 rows (rel 1e-9).
+
+New, per subnet in `observed` and at the top level:
+- chain buys: the last block's chain-buy TAO (SubnetExcessTao) and the protocol alpha it holds;
+- eTAO: the block's alpha split by the subnet's own SubnetEmissionWeights into burn / recycle / owner /
+  validator / miner / gamma (`etao`), and `burnpct` from the subnet's own miner slot;
+- the emission gate: the subnet's TAO award (`tao_emission`), its share after the gate and the enable
+  switch (`emission_share`), its Hill factor (`gate`), the bar and its rank;
+- gamma: its part of the alpha split (the conversion is not built, see Known limits);
+- the Balancer pool: quote weight, fee rate, both reservoirs, the chain's U64F64 spot; the moving price
+  and `dereg_next`; every amount also as a decimal string (`*_rao`), every fixed-point value as bits (`*_bits`).
+
+### Why our numbers differ
+
+Golden block 2 (9,631,888): our files (the run under Logs) against the site's capture of the same block
+(2026-12-02T04:49:10Z, `tests/fixtures/dtaostats-io-044910Z/`). One row per changed column; "rows" =
+rows of 128 not equal at rel 1e-9; today / ours / delta on the example subnet. The counts are asserted
+in `tests/test_site.py` (`python -m pytest tests/test_site.py`); the ledger rows are CHAINMAP r2 part D.
+
+| column | rows | today | ours | delta | cause (ledger row) | proof |
+|---|---|---|---|---|---|---|
+| alpha_out | 65 | SN7 49454.36824 | 31981.36824 | -17473 | OPEN: today is higher by exactly 17,473 alpha on 63 rows (4,950 on SN65, 2,003 on SN66); ours = SubnetAlphaOut = DynamicInfo.alpha_out | test_why_our_numbers_differ |
+| alpha_held | 128 | SN72 1836952.909 | 1834616.322 | -2336.59 | definition (27): today = alpha_out - the sum of holdings; ours = alpha_out - AlphaAssets.AlphaBurned | same |
+| alpha_burned | 128 | SN72 715638.0591 | 717974.6456 | +2336.59 | definition (27), as alpha_held | same |
+| alpha_ratio | 128 | SN72 1.844087972 | 1.846436622 | +0.00234865 | follows alpha_held: the formula fits today's rows 128/128 | test_d01_d02_d03... |
+| tao_locked | 128 | SN72 3442.769767 | 3444.310201 | +1.54043 | follows alpha_held (D01 128/128) | test_d01_d02_d03... |
+| low_price | 128 | SN72 0.0006589719546 | 0.0006595617878 | +5.89833e-07 | follows alpha_held (D02 128/128) | test_d01_d02_d03... |
+| liq_price | 128 | SN72 0.002890489179 | 0.002894170536 | +3.68136e-06 | follows alpha_held (D04 104 + 24 of 128; 32) | test_d04... |
+| tao_dereg_excess | 47 | SN72 467.6907098 | 469.5212196 | +1.83051 | follows alpha_held (D05; the 81 zero rows stay 0; 32) | test_d05... |
+| eq_price (CSV) | 128 | SN72 0.002635887818 | 0.002638247151 | +2.35933e-06 | follows alpha_held (D03 128/128) | test_d01_d02_d03... |
+| low_price/price% (CSV) | 128 | SN72 42.0414 | 42.079 | +0.0376 | follows alpha_held (D16 128/128) | test_d16... |
+| liq_price/price% (CSV) | 128 | SN72 184.4088 | 184.6437 | +0.2349 | follows alpha_held (D16 128/128) | test_d16... |
+| alpha_burned% (CSV) | 128 | SN72 28.0358 | 28.1273 | +0.0915 | follows alpha_burned (D16 128/128) | test_d16... |
+| root_prop | 128 | SN72 0.1450554416 | 0.1450556628 | +2.21205e-07 | definition (15): today = R w / (R w + alpha_in + alpha_out) on its own end-of-block numbers (128/128); ours = RootProp as the block-start hook stored it | test_why_our_numbers_differ |
+| burnpct | 60 | SN72 0.41 | 0.3300099999 | -0.07999 | eTAO (20, D15): the own miner slot (SN72 33.001%; the default slot is 0.41000229, not 0.41) x MinerBurned | test_d15... |
+| miner_burn (CSV) | 37 | SN43 0 | 78.9895 | +78.9895 | OPEN: today's value is not MinerBurned at the block on 37 rows (26) | test_d15... |
+| yield_4wpct, 9 CSV yield / price-drop columns | 128 | numbers | null / empty | - | the simulation is not built (SA01b scenarios) | meta.model_pending |
+| X1 ... gain140000 (16 CSV columns) | 128 | numbers | empty | - | OPEN, no known formula (MATRIX D00, D06-D11) | test_open_fields... |
+
+### The runtime-change ledger (CHAINMAP r2 part D, 37 rows)
+
+| state | rows |
+|---|---|
+| in the files | 1, 3, 4 (emission, alpha schedule, full alpha_out); 6, 8, 9, 10, 11 (shares, miner-burn reweight, gate, switch, emit set); 14, 16, 17 (protocol alpha, Balancer price, reservoirs); 20, 25, 26, 27 (eTAO slots, owner slot, MinerBurned, AlphaBurned); 32, 33 (dissolve split, prune order); the stored values of 5, 13, 15 |
+| in `dtaostats.chain`, tested on golden block 1, not called by a run yet | 5 (price EMA), 12 (injection), 13 (chain-buy swap), 15 (root proportion), 19 (fees), 21, 22 (root's share, root-sell flag), 29 (epoch timing) |
+| LATER (with the simulation) | 2, 23, 24, 28 (gamma conversion), 30, 31, 34; System.Events folding (the stdlib reader cannot decode the event enum without the runtime metadata) |
+| NOT (dead code or off at v497) | 7, 18, 35, 36, 37 |
+
+## Design
+
+**Choices.**
+- Standard library only, with a strict SCALE reader for the v497 types. Not scalecodec / substrate-interface:
+  they need the 0.9 MB runtime metadata at every start; ours reads each value with exactly its bytes, so a
+  layout change fails the run instead of writing wrong numbers.
+- One finalized block hash per run, 3 POSTs: the head; one batch with the header, runtime version, 3 runtime
+  calls, the subnet list and about 6,000 storage values; the per-subnet self-checks. Not per-key latest
+  reads: every number describes one state and a re-read of the hash gives the same files.
+- The chain's own integer arithmetic (`dtaostats.chain`, ports of the v497 coinbase), so the self-checks can
+  demand equality: the spot price vs current_alpha_price_all and the emission vs get_block_emission.
+- The public endpoint, paced at 2 s per request, 1 hour of no reads after HTTP 403 / 429. Not a local node.
+- A site formula is used only where it is proven on today's rows (MATRIX section D); the rest is null.
+
+**Assumptions** (SIM-ASSUMPTIONS r1a).
+- SA00: each output names its phase. `observed` is at-H; its `tao_emission`, `emission_share`, `gate` and
+  `etao` are the terms of H+1's block-start hook computed from H's state.
+- SA01b: sell_scenario per field: the 4 legacy yields = none; price drops and net 4w = root; `yield_4wpct` =
+  root_miner; new fields = none (`meta.sell_scenario`). SA02: oracle maintained (`meta.oracle`). SA03: a
+  block author is present. SA04: no user extrinsics after H. SA07 / SA08: chain integers, production Config.
+  SA01-SA04 bind the simulation; no OBSERVED-H number depends on them.
+
+**Exact vs forecast.** Labels (`meta.labels`): OBSERVED-H, PROJECTED-H+1, SIMULATED. Exact = bit-equal:
+
+| check | block | equal | test |
+|---|---|---|---|
+| function 1 vs the chain's get_all_dynamic_info | 9,631,888 | 128 of 128 | test_fields |
+| spot price vs current_alpha_price_all, floored | 9,631,888 | 132 of 132 | test_selfcheck |
+| 12 per-subnet coinbase counters + EmissionGateBar, H -> H+1, when every buy and injection resolves | 9,632,036 -> 9,632,037 | 132 of 132 each | test_golden |
+
+Conditions: spec 497 at both ends, no migration in the pair (SA09), the funding conditions of test_golden.
+
+**Next steps.**
+- The one-block step in a run (`next`, PROJECTED-H+1): `chain.sim.advance_block` is tested, not yet called.
+- The 28-day simulation for `yield_4wpct` and the 9 CSV yield / drop columns, per SA01b.
+- Gamma conversion (functions 9-10) and System.Events folding.
+- The site's holdings-based alpha_held as an optional paged read (CHAINMAP E2).
+
+## Data
+
+Input: JSON-RPC at one finalized hash: `chain_getFinalizedHead`, `chain_getHeader`, `state_getRuntimeVersion`,
+`state_getKeysPaged` (the NetworksAdded keys), `state_queryStorageAt` (16 globals and 45 per-subnet maps, up
+to 2,048 keys a request), `state_call` (current_alpha_price_all, get_block_emission, get_subnet_to_prune,
+and for one subnet get_subnet_emission_weights and both sim_swaps).
+
+`dtaostats.json`: `time` (the write time), `block`, one `sn<netuid>` per row with today's 15 keys flat and
+the new numbers in `observed`; then `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission`
+(+ `_rao`), `dereg_next`, `totals` and a closed `meta` (block, hash, block time, spec version, the run's
+calls, requests, bytes and seconds, labels, `not_started`, `model_pending`, the self-check result).
+Legacy amounts are TAO / alpha floats as today; every rao amount is also a decimal string (`*_rao`) and every
+fixed-point value its raw bits (`*_bits`), so no integer above 2^53 is a JSON number. A ratio with a zero
+denominator is 0.0, so legacy keys stay numbers; only `yield_4wpct` is null, listed in `meta.model_pending`.
+
+`dtaostats.csv`: today's 48 columns, then `trading_price` and the `observed` keys (`etao` as `etao.<part>`).
+Two site rules are copied: `registered_at` = max(NetworkRegisteredAt, 4,920,350) (128 of 128) and an exact
+zero in `alpha_protocol` and `tao_dereg_excess` is written `0`.
+
+The contract is SCHEMA r1c (sha12 18f9fa36cb9f): `check_schema.py --p2` on the golden-2 JSON gives
+`block=9631888 subnets=128 keys=8192 mismatches=0`. Both files are written to a temp file and renamed into
+place: a reader never sees a partial file; a failed run keeps the last good files.
+
+## Configuration
+
+| setting | default | meaning |
+|---|---|---|
+| `NODE_URL` | `https://entrypoint-finney.opentensor.ai:443` | the JSON-RPC endpoint; direct (`*_proxy` ignored), no redirects |
+| `RUN_EVERY_BLOCKS` | `10` | a run every N finalized blocks; below 10 is refused |
+| `OUT_DIR` | `/data` | where the two files go |
+| `LOG_LEVEL` | `INFO` | Python logging level |
+| `--once` | off | one run, exit 0 or 1 |
+| `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
+
+## Running with the other parts
+
+Part 1 (the page) reads `dtaostats.json` and `dtaostats.csv` from its `DATA_URL`; serve this service's `/data`
+there. The one-stack compose file (P1 + this writer, one `docker compose up`) is placed at G1. Part 3 writes
+the same schema and can take this service's place.
+
+Deploy: `restart: unless-stopped`; a healthcheck that fails when `dtaostats.json` is older than 5 runs; a
+read-only root filesystem, the files in the `data` volume; 2 CPUs, 1 GB; a non-root user.
+
+## Logs
+
+A real run of the program against the recorded golden-2 answers on loopback (no network; from the repo
+root, with an `out` directory):
+
+    python -m tests.golden_node 8765 &
+    NODE_URL=http://127.0.0.1:8765 OUT_DIR=out python -m dtaostats --once --selfcheck-netuid 72
+
+    2026-12-02T07:25:39Z INFO stage=head s=0.007
+    2026-12-02T07:25:55Z INFO stage=read s=16.005
+    2026-12-02T07:25:55Z INFO stage=decode s=0.019
+    2026-12-02T07:25:55Z INFO stage=selfcheck s=0.000
+    2026-12-02T07:25:55Z INFO stage=write s=0.062
+    2026-12-02T07:25:55Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
+
+Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs from the pin only in `time` and the
+run's seconds.
+
+`read` is mostly pacing (2 s a request). WARN lines: a retried POST, a skipped run (head not moved), a spec
+change, a self-check mismatch. DEBUG adds no lines of this program's own.
+
+## Tests
 
     pip install --require-hashes -r requirements-dev.txt
     python -m pytest
 
-## Output
+`201 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 982194bc5515...); function 1 equals the chain's
+DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
+golden-1 coinbase replay.
 
-`dtaostats.json`:
-- Today's shape: `time` (when the file was written), `block`, and one `sn<netuid>` object per started
-  non-root subnet, in ascending price, with today's 15 keys in today's order and types.
-  - `low_price`, `tao_locked`, `tao_dereg_excess` and `liq_price` use the site's formulas (design note r3
-    section 4), with alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned. `burnpct` = 0.41 x the
-    MinerBurned fraction.
-  - `yield_4wpct` is `null` until the simulation exists; `meta.model_pending` lists it.
-  - A ratio whose denominator is zero (an empty pool, no held alpha) is written as 0.0, so the legacy keys
-    stay numbers.
-  - A subnet with no FirstEmissionBlockNumber and SubtokenEnabled false has not started: it gets no row
-    (as on the site) and is listed in `meta.not_started`.
-- Every new number is in `observed` (OBSERVED-H: chain values at the block and pure functions of them):
-  moving price, registration block, protocol alpha, balancer weight, fee rate (raw u16), emission flag,
-  last-block alpha emission, injected alpha and chain-buy TAO, eq_price, the low / liq ratio and
-  alpha-burned percentages, and raw twins as decimal strings (`*_rao` amounts, `*_bits` fixed point).
-  - `alpha_emission`, `alpha_injected` and `chain_buy_tao` are the chain's counters at the block
-    (SubnetAlphaOutEmission, SubnetAlphaInEmission, SubnetExcessTao). The coinbase writes them only for
-    the subnets in its emit set (started, SubtokenEnabled, registration allowed), so for a started subnet
-    outside that set they are the stored values from the last block it emitted, shown as stored
-    (OBSERVED-H).
-  - `tao_emission`, `emission_share`, `gate` and `etao` come from the chain's own functions
-    (`dtaostats.chain`: emission, gate, buys, etao) run on the state at the block, which is the input of the
-    next block's coinbase: the subnet's TAO award, its share after the gate and the enable switch, its
-    Hill gate factor, and its block alpha split by SubnetEmissionWeights and SubnetGammaEmission into
-    burn / recycle / owner / validator / miner / gamma (`validator` is the whole slot; root's part comes
-    out of it later in the block, from the issuance after the pool step).
-  - A subnet with no demand share under a positive gate bar has no gate factor: no `gate` key. A started
-    subnet outside the emit set gets 0 TAO, share 0 and a zero split.
-- Top level: `emission_gate_bar` (+ `_bits`), `emission_bar_rank`, `block_emission` (+ `_rao`),
-  `dereg_next` (the chain's get_subnet_to_prune), `totals`, and a closed `meta` (block, hash, block time,
-  spec version, the run's calls, requests, bytes and seconds, labels, self-check result).
-- Not written yet: `next` (PROJECTED-H+1) and `sim` (SIMULATED), `gamma_sell_alpha` (the gamma
-  conversion is not built), and `totals.root_sell_tao_per_block` (`null`, in `meta.model_pending`).
-  The chain functions for the next block's step (swap fill, chain buy and injection, epoch scheduling and
-  settlement, the one-block step) are in `dtaostats.chain` and tested against golden block 1
-  (9632036 -> 9632037), but a run does not call them yet.
+## Dependencies
 
-`dtaostats.csv`: today's 48 columns in today's order, then `trading_price` and the `observed` keys
-(`etao` as `etao.<part>` columns).
-Cells this version does not compute (yields, price drops, TH ... gain140000) are empty. Two site rules
-are copied, not derived from the chain: `registered_at` = max(NetworkRegisteredAt, 4,920,350), fitted on
-128 of 128 rows (`SITE_REGISTERED_AT_FLOOR`; the raw block is in `observed`), and an exact zero in
-`alpha_protocol` and `tao_dereg_excess` is written as `0`.
+At run time 0 direct and 0 transitive. Tests: `requirements-dev.txt` pins pytest 9.2.0 (MIT; the test runner)
+and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0, pygments 2.21.0), each with
+`==` and `--hash`. The image is the Docker Official Image `python:3.12-slim`, pinned by digest.
 
-Both files go to a temp file in the same directory and are then renamed into place, so a reader never
-sees a partial file and a failed run leaves the last good files.
+## Layout
 
-### Against the site, same block
+    dtaostats/__main__.py     python -m dtaostats
+    dtaostats/main.py         settings, the run and its stages, the loop
+    dtaostats/rpc.py          the one paced JSON-RPC client
+    dtaostats/reads.py        what a run reads at one hash, and its decode into a Snapshot
+    dtaostats/decode.py       the strict SCALE reader and storage-key hashing
+    dtaostats/selfcheck.py    the per-run comparisons with the chain's runtime calls
+    dtaostats/fields.py       function 1 (the direct fields) and function 14 (the site's derived fields)
+    dtaostats/writer.py       the A2 emission terms, the rows, both files, the atomic write
+    dtaostats/chain/          gpt-1's ports of the v497 coinbase (emission, gate, buys, eTAO, swap, epoch, step)
+    tests/                    pytest; fakes.py (recorded node), golden_node.py (the same on loopback)
+    tests/fixtures/           recorded chain answers and site captures; its README lists each file
+    Dockerfile, docker-compose.yml, .dockerignore   the image and the service
+    requirements-dev.txt, pyproject.toml            the pinned test runner and its settings
+    LICENSE, coldev.json, submit_work.py            upstream files, unchanged
 
-At block 9631888 (the site's capture 2026-12-02T04:49:10Z is of the same block):
-- the same 128 subnets in the same order;
-- `price` and `trading_price`: 128 of 128 within 5e-16 relative; `tao_in`, `alpha_in` and the CSV
-  `registered_at` and `alpha_protocol` texts: 128 of 128 equal; the text `0` cells: 30 and 81, as the site;
-- `alpha_held`: 126 of 128 within 1% (worst 3.8%); `alpha_burned`: 42 of 128 within 1%. This version's
-  alpha_burned is the chain counter AlphaAssets.AlphaBurned; the site's is SubnetAlphaOut minus the sum of
-  the holdings, a different quantity. The derived keys (`alpha_ratio`, `low_price`, `tao_locked`,
-  `liq_price`, `tao_dereg_excess`) follow this gap;
-- `alpha_out`: 63 of 128 equal, 118 within 1% (worst SN7, 35%); `root_prop`: 121 of 128 within 1%;
-  `burnpct`: 88 of 128 equal. These are open differences of definition, not rounding.
+## Known limits
 
-## Design decisions
-
-- **One block hash per run.** Every read of a run is made at the same finalized hash, so all numbers
-  describe one chain state, and a re-read of that hash gives the same files.
-- **Three POSTs.** The finalized head; then one JSON-RPC batch with the header, runtime version, three
-  runtime calls (current_alpha_price_all, get_block_emission, get_subnet_to_prune), the subnet list and all
-  storage values (16 globals and 45 per-subnet maps for root and every subnet, about 6,000 keys, in
-  `state_queryStorageAt` requests of up to 2,048 keys); then the per-subnet self-check calls, which need
-  the block number and subnet list. The storage keys come from the previous run's subnet list; a new
-  subnet's keys go into the third POST. About 13 requests and 26 s of pacing per run.
-- **Self-checks.** Every run, the chain's current_alpha_price_all must equal the spot price this program
-  computes from the pools with the chain's fixed-point arithmetic (`dtaostats.chain`), floored, on every
-  subnet including root, and get_block_emission must equal the emission schedule of TotalIssuance. The
-  per-subnet check rotates through the subnets, one every 10 blocks: get_subnet_emission_weights must
-  equal the stored SubnetEmissionWeights. get_subnet_to_prune and the two sim_swaps are read and decoded
-  but not compared yet. A mismatch is a WARN line, `selfcheck=fail` in the run's summary line and
-  `meta.selfcheck.ok` false.
-- **Zero runtime dependencies.** A small strict SCALE reader written for the v497 types replaces
-  scalecodec and the 0.9 MB runtime metadata download. Each value must use exactly its bytes, so a runtime
-  that changes a layout fails the run loudly instead of writing wrong numbers; a new spec version alone is
-  logged as a warning.
-  - Dependency counts: at run time 0 direct and 0 transitive (standard library only). For the tests,
-    `requirements-dev.txt` pins 1 direct dependency, pytest 9.2.0, and its 4 transitive ones (iniconfig
-    2.3.1, packaging 26.4, pluggy 1.7.0, pygments 2.21.0), each with `==` and a `--hash`. pytest's other
-    requirements apply only on Windows (colorama) or below Python 3.11 (exceptiongroup, tomli).
-- **Cadence and pacing.** One run every `RUN_EVERY_BLOCKS` finalized blocks (2 minutes at the default 10;
-  lower values are refused). A run is skipped when the finalized head has not moved, and runs never
-  overlap. One client serves the whole process: it spaces POSTs by 2 s per request they carried, also
-  across runs, retries a failed POST after 4 s and 8 s, and on HTTP 403 or 429 stops reading for an hour.
-  Its User-Agent is `dtaostats-python/<version>`.
-- **Logs.** One INFO line per stage of a run with its seconds (`stage=head`, `read` for POSTs 2 and 3,
-  `decode`, `selfcheck`, `write`), then one summary line (`block= spec= posts= reqs= kb= s= sim_s= step=
-  subnets= selfcheck= out=`): 6 INFO lines a run, at most 10 once the step and the simulation are added.
-  WARN lines for a retried POST, a skipped run, a spec change and a self-check mismatch.
+- No `next` and no `sim` yet: `yield_4wpct`, the 9 CSV yield / drop columns and
+  `totals.root_sell_tao_per_block` are null or empty (`meta.model_pending`).
+- 16 CSV-only columns (X1, X2, stakef, phi, adebt, abought, underwater, F, gain, gain100 ... gain140000) are
+  empty: their formulas are unknown. TH0f = stakef + phi and adebt = alpha_in x phi hold on today's rows,
+  but phi is not a constant (0.05 on 122 of 128).
+- alpha_held is the chain-counter form, not today's sum of holdings; the alpha_out and miner_burn gaps with
+  today's site are open.
+- Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
+- The SCHEMA r1c copy (G10) is not in this repo yet.
