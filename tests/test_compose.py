@@ -133,7 +133,7 @@ def test_a_plain_up_starts_the_writer_and_the_page_and_nothing_of_the_smoke():
 def test_web_is_p1s_image_from_p1s_repo_at_a_full_sha_with_the_sibling_clone_override():
     assert [line for line in LINES if "P1_CONTEXT" in line] == [line for line in LINES if CONTEXT.fullmatch(line)]
     assert len([line for line in LINES if CONTEXT.fullmatch(line)]) == 1
-    assert "coldev-io" not in "\n".join(LINES)  # not upstream: it holds P1's sha only after a merge
+    assert "coldev-io" not in TEXT  # anywhere, comments included: upstream holds P1's sha only after a merge
     assert "PROVISIONAL" in TEXT.split("    context:")[0].rsplit("x-web:", 1)[1]  # the freeze note, just above
     assert block("build:", 2) == [line for line in LINES if CONTEXT.fullmatch(line)][0] + "\n"
 
@@ -175,6 +175,10 @@ def test_web_and_web_smoke_have_p1s_runtime_hardening_and_nothing_overrides_it()
 
 def test_the_smoke_network_has_no_way_out_and_every_smoke_service_is_on_it_alone():
     assert block("networks:", 0) == "  smoke:\n    internal: true\n"
+    # REVIEW-r6bc SHOULD 1: the named volumes exactly. `data` has no options and smoke-data lives in memory; neither
+    # can become a bind of a host path through driver_opts.
+    assert block("volumes:", 0) == (
+        "  data:\n  smoke-data:\n    driver_opts:\n      type: tmpfs\n      device: tmpfs\n      o: size=16m\n")
     for name in SMOKE:
         lines = service(name)
         assert entry(lines, "networks", 4) == "    networks:\n      - smoke\n", name

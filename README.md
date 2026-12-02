@@ -155,9 +155,9 @@ missing, empty or non-http(s) `NODE_URL` exits 2 before any client is made: no t
 `docker compose up` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, Part 1's
 image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. Part 3 can replace the writer.
 
-`web` builds Part 1's repo by git URL at a full sha, PROVISIONAL (Part 1's HEAD today): Part 1 freezes first,
-and cm then sets its frozen sha on the `context:` line and re-runs the smoke on exactly that sha. To build a
-sibling clone instead: `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
+`web` builds the USER's fork of Part 1's repo by git URL at a full sha, PROVISIONAL (Part 1's HEAD today): Part 1
+freezes first, and cm then sets its frozen sha on the `context:` line and re-runs the smoke on exactly that sha. To
+build a sibling clone instead: `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 The stack smoke (profile `smoke`: an internal network with no way out, no port) runs a node stand-in with the
 golden-2 answers, the writer once, the page, and a stdlib check that both served files come from the folder and equal
@@ -210,7 +210,7 @@ session (R-NET), and `tests/test_network.py` holds the repo to one node address 
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the gate-bar refresh on the real pair 3; the self-checks;
 gpt-1's chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke check.
-The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock`, `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.
+The smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values (`time`, `meta.http_seconds`, `meta.wall_seconds`) are set to the golden run's, and those 3 must be finite floats inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tests/fakes.py`), `16 <= wall_seconds <= 600` and `0 <= http_seconds <= wall_seconds`; the served CSV must be byte-equal to its pin.
 
 ## Dependencies
 
