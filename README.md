@@ -30,12 +30,19 @@ Tests (offline, from recorded node answers at block 9631888):
     section 4), with alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned. `burnpct` = 0.41 x the
     MinerBurned fraction.
   - `yield_4wpct` is `null` until the simulation exists; `meta.model_pending` lists it.
+  - A ratio whose denominator is zero (an empty pool, no held alpha) is written as 0.0, so the legacy keys
+    stay numbers.
   - A subnet with no FirstEmissionBlockNumber and SubtokenEnabled false has not started: it gets no row
     (as on the site) and is listed in `meta.not_started`.
 - Every new number is in `observed` (OBSERVED-H: chain values at the block and pure functions of them):
   moving price, registration block, protocol alpha, balancer weight, fee rate (raw u16), emission flag,
   last-block alpha emission, injected alpha and chain-buy TAO, eq_price, the low / liq ratio and
   alpha-burned percentages, and raw twins as decimal strings (`*_rao` amounts, `*_bits` fixed point).
+  - `alpha_emission`, `alpha_injected` and `chain_buy_tao` are the chain's counters at the block
+    (SubnetAlphaOutEmission, SubnetAlphaInEmission, SubnetExcessTao). The coinbase writes them only for
+    the subnets in its emit set (started, SubtokenEnabled, registration allowed), so for a started subnet
+    outside that set they are the stored values from the last block it emitted, shown as stored
+    (OBSERVED-H).
   - `tao_emission`, `emission_share`, `gate` and `etao` come from the chain's own functions
     (`dtaostats.chain`: emission, gate, buys, etao) run on the state at the block, which is the input of the
     next block's coinbase: the subnet's TAO award, its share after the gate and the enable switch, its
@@ -49,6 +56,9 @@ Tests (offline, from recorded node answers at block 9631888):
   spec version, the run's calls, requests, bytes and seconds, labels, self-check result).
 - Not written yet: `next` (PROJECTED-H+1) and `sim` (SIMULATED), `gamma_sell_alpha` (the gamma
   conversion is not built), and `totals.root_sell_tao_per_block` (`null`, in `meta.model_pending`).
+  The chain functions for the next block's step (swap fill, chain buy and injection, epoch scheduling and
+  settlement, the one-block step) are in `dtaostats.chain` and tested against golden block 1
+  (9632036 -> 9632037), but a run does not call them yet.
 
 `dtaostats.csv`: today's 48 columns in today's order, then `trading_price` and the `observed` keys
 (`etao` as `etao.<part>` columns).
@@ -94,6 +104,10 @@ At block 9631888 (the site's capture 2026-12-02T04:49:10Z is of the same block):
   scalecodec and the 0.9 MB runtime metadata download. Each value must use exactly its bytes, so a runtime
   that changes a layout fails the run loudly instead of writing wrong numbers; a new spec version alone is
   logged as a warning.
+  - Dependency counts: at run time 0 direct and 0 transitive (standard library only). For the tests,
+    `requirements-dev.txt` pins 1 direct dependency, pytest 9.2.0, and its 4 transitive ones (iniconfig
+    2.3.1, packaging 26.4, pluggy 1.7.0, pygments 2.21.0), each with `==` and a `--hash`. pytest's other
+    requirements apply only on Windows (colorama) or below Python 3.11 (exceptiongroup, tomli).
 - **Cadence and pacing.** One run every `RUN_EVERY_BLOCKS` finalized blocks (2 minutes at the default 10;
   lower values are refused). A run is skipped when the finalized head has not moved, and runs never
   overlap. One client serves the whole process: it spaces POSTs by 2 s per request they carried, also
