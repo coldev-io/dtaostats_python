@@ -12,7 +12,7 @@ from tests.test_closure import load_pair
 
 
 def two_epochs():
-    """C0049/C0053. Tempo two, no root stake, all post-H emission to validators."""
+    """Tempo two, no root stake, all post-H emission to validators."""
     p, _, _, _ = load_pair("golden2")
     root = sim._unpack(p["subnets"]["0"]) | {"SubnetTAO": 0}
     r = sim._unpack(p["subnets"]["93"])
@@ -26,7 +26,7 @@ def two_epochs():
 
 class RulingTests(unittest.TestCase):
     def test_two_epoch_drained_alpha_and_one_base(self):
-        """C0049/C0053, run_coinbase.rs:364-375,505-530. Drains at +2 and +4, final pending at +5."""
+        """run_coinbase.rs:364-375,505-530. Drains at +2 and +4, final pending at +5."""
         p = two_epochs()
         r = forecast.run_scenario(p, "none", (1, 2, 4, 5), gamma_arrears={(93,28):539_999_846, (0,93):19})
         self.assertEqual(r["yield_base"][93], dict(s0_rao=str(10**10), gamma_arrear_rao="539999846",
@@ -47,7 +47,7 @@ class RulingTests(unittest.TestCase):
             forecast.run_scenario(p,"none",(1,),gamma_arrears={(93,28):539_999_846})
 
     def test_root_proceeds_reduce_next_validator_drain(self):
-        """C0053 item 1, block_step.rs:89-97, run_coinbase.rs:364-375. The first sale follows its drain."""
+        """block_step.rs:89-97, run_coinbase.rs:364-375. The first sale follows its drain."""
         p = two_epochs()
         p["subnets"][0]["SubnetTAO"] = 10**14
         p["subnets"][93].update(SubnetMovingPrice=2*Q32,PendingRootAlphaDivs=10**9)
@@ -66,7 +66,7 @@ class RulingTests(unittest.TestCase):
         self.assertTrue(all(v["evidence"]=="gamma arrear captured" for v in rows.values()))
 
     def test_accounting_faults(self):
-        """Worker3 x01-x05. Each injection reproduces an economic error that passes the inventory identity."""
+        """Five injected faults. Each injection reproduces an economic error that passes the inventory identity."""
         p = two_epochs()
         row = p["subnets"][93]
         row.update(SubnetEmissionWeights=[0,0,0,0,U64_MAX], MinerBurned=1<<31, PendingRootAlphaDivs=10**9)
@@ -113,7 +113,7 @@ class RulingTests(unittest.TestCase):
                     forecast.run_scenario(p,"root_miner",(2,))
 
     def test_distinct_hash_seeds(self):
-        """C0053 determinism. The audit hook is installed before local fixture and forecast imports."""
+        """Determinism. The audit hook is installed before local fixture and forecast imports."""
         script = """import tests, json
 from tests.test_closure import load_pair
 from dtaostats.chain.capture import captured_inputs

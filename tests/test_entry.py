@@ -14,7 +14,7 @@ from tools.time_forecast import golden2
 
 class ForecastEntryTests(unittest.TestCase):
     def test_bad_arguments(self):
-        """C0060 r2 §§2-3. Reject malformed requests before reading the snapshot."""
+        """Reject malformed requests before reading the snapshot."""
         for value in (None, (), [], [36,72], 36, "36", (True,), (1.0,), (0,), (-1,), (2,2), (36,2)):
             with self.subTest(horizons=value), self.assertRaisesRegex(ValueError, "horizons"):
                 model.forecast({}, "none", value)
@@ -22,7 +22,7 @@ class ForecastEntryTests(unittest.TestCase):
             model.forecast({}, "miner", (1,))
 
     def test_single_pass_nested_checkpoints(self):
-        """block_step.rs:13-38, C0060 §3. Count transitions and compare every first-checkpoint row."""
+        """block_step.rs:13-38. Count transitions and compare every first-checkpoint row."""
         snapshot = golden2()
         original = json.dumps(snapshot)
         for s in model.SCENARIOS:
@@ -105,7 +105,7 @@ class ForecastEntryTests(unittest.TestCase):
         self.assertEqual(json.dumps(result),json.dumps(model.forecast(snap,"root",(1,))))
 
     def test_capture_link_and_undefined_rows(self):
-        """gamma.rs:242-262, C0049:7-22, C0055 spot. A missing denominator only invalidates dependent metrics."""
+        """gamma.rs:242-262. A missing denominator only invalidates dependent metrics."""
         snap = golden2()
         for edits in ({"hash":"wrong"}, {"block":0}, {"fake":True}, {"error":"truncated"}, {"count":1},
                       {"alpha_rao_total":1}, {"alpha_rao_by_source":{"93":1}}):
@@ -128,7 +128,7 @@ class ForecastEntryTests(unittest.TestCase):
         self.assertEqual(r["labels"][93]["evidence"],"gamma arrear captured")
 
     def test_terminal_fields_at_configured_horizon(self):
-        """C0031:2-6, C0060 §§3-4. Exercise the public 201600 and 7200 wiring on a reduced network."""
+        """Exercise the public 201600 and 7200 wiring on a reduced network."""
         snap = golden2()
         # A registered, non-emitting, tempo-zero row leaves price constant. Its observed validator rate is nonzero.
         n = 17

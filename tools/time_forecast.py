@@ -13,7 +13,7 @@ from dtaostats.chain.forecast import SCENARIOS, forecast
 
 
 def golden2():
-    """p2-golden2-README.md:4-13, UGE summary:2-13. Select only the parent evidence."""
+    """Select only the parent evidence."""
     fixtures = ROOT / "tests" / "fixtures"
     def read(name):
         return json.loads((fixtures / name).read_bytes())
@@ -26,7 +26,7 @@ def golden2():
 
 
 def main():
-    """C0060 §3-4. Exclude fixture I/O and JSON reporting from the forecast wall time."""
+    """Exclude fixture I/O and JSON reporting from the forecast wall time."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=SCENARIOS)
     selected = parser.parse_args().scenario

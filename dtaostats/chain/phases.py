@@ -8,7 +8,7 @@ END = "end-of-block"
 
 
 def missing(reason):
-    """Unproved value at a receipt boundary (golden-fields-p2.md:8-14,38-49)."""
+    """Unproved value at a receipt boundary."""
     return {"missing": reason}
 
 

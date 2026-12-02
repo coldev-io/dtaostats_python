@@ -36,7 +36,7 @@ class GoldenBlockTests(unittest.TestCase):
         cls.conditional = advance_block(cls.parent, funding=cls.funding, flush_recycled={}, no_late_writes=True)
 
     def test_pair_identity_generation_and_quiet_schedule(self):
-        """ps/coinbase/run_coinbase.rs:417-432,458-548; ps/coinbase/subnet_emissions.rs:427-455; golden-fields-p2 group 1."""
+        """ps/coinbase/run_coinbase.rs:417-432,458-548; ps/coinbase/subnet_emissions.rs:427-455."""
         self.assertEqual(self.spec, 497)
         self.assertEqual(self.child["parentHash"], self.parent["hash"])
         self.assertEqual(self.child["number"], self.parent["number"] + 1)
@@ -57,7 +57,7 @@ class GoldenBlockTests(unittest.TestCase):
         self.assertEqual(observed["globals"]["EmissionGateBar"], self.strict[PRE]["globals"]["EmissionGateBar"])
 
     def test_all_thirteen_counters(self):
-        """ps/coinbase/run_coinbase.rs:101-222,313-405; block_step.rs:21-31; golden-fields-p2 group 3."""
+        """ps/coinbase/run_coinbase.rs:101-222,313-405; block_step.rs:21-31."""
         self.assertEqual(set(GOLDEN_ROWS), set(STRICT_MATCHES))
         for name in GOLDEN_ROWS:
             phase = STEP if name in ("SubnetMovingPrice", "RootProp") else PRE

@@ -1,4 +1,4 @@
-"""Adapt worker3's same-hash, decoded add-on to economic hook inputs."""
+"""Adapt the decoded add-on, read at the same block hash, to the economic hook's inputs."""
 
 from .amm import Pool, swap_fill
 from .emission import SUPPLY, schedule

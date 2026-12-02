@@ -173,7 +173,7 @@ def schedule_and_settle(block, rows, max_epochs, *, keys=None, consistency_witne
 
 
 def _unpack(items):
-    """Decode the golden integer/bit wrappers, p2-golden1-README.md:23-30. Keep both TAO ledgers."""
+    """Decode the golden files' exact integers and {"bits": N} fixed-point wrappers. Keep both TAO ledgers."""
     fields = {}
     for key, value in items.items():
         name = key if key in ("Balances.TotalIssuance", "Timestamp.Now") else key.split(".")[-1]
@@ -233,7 +233,7 @@ def _distribute_with_gamma(block, schedule, outcomes, globals_, context):
 
 
 def _receipt(height, phase, rows, globals_):
-    """Whole monetary storage values are decimal strings; fixed-point fields retain bits (golden-fields §1-3)."""
+    """Whole monetary storage values are decimal strings; fixed-point fields retain bits."""
     money = {*POOL_COUNTERS, *PENDINGS, "PendingGammaEmission", "SubnetTAO", "SubnetAlphaIn",
              "SubnetAlphaOut", "TotalAlphaIssuance", "AlphaBurned", "AlphaRecycled", "SubnetOwnerCutAccrued",
              "BalancerTaoReservoir", "BalancerAlphaReservoir", "TotalIssuance", "Balances.TotalIssuance",
@@ -252,7 +252,7 @@ def advance_block(parent, *, funding=None, keys=None, consistency_witness=None, 
                   legacy_gamma=False, light=False, compact=False):
     """block_step.rs:7-38,55-97; run_coinbase.rs:30-76,289-325,458-578.
 
-    parent is one decoded block (worker3 format) or a closed prior next_state. Inputs with
+    parent is one decoded block (the reader's format) or a closed prior next_state. Inputs with
     unknown Currency/initialization outcomes are branched. flush_recycled is an explicit
     complete map of active-subnet recycle amounts from the queued batch, {} for none.
     refund_dust_rao is the total actual currency dust from undoing failed buys (ps/lib.rs:268-280).
@@ -437,7 +437,7 @@ def advance_block(parent, *, funding=None, keys=None, consistency_witness=None, 
 
 
 def simulate_yield(parent, *, pot_free=None, epoch_outcomes=None, gamma_arrears=None):
-    """cm-C0031-sa01b-ruling.md:2-6, schema r1c:475-627. All nine post-step horizon objects per listed subnet."""
+    """All nine post-step horizon objects per listed subnet: three scenarios, three horizons (the schema's sim)."""
     from .forecast import HORIZONS, SCENARIOS, run_scenario
     trajectories = {s: run_scenario(parent, s, HORIZONS, pot_free=pot_free, epoch_outcomes=epoch_outcomes,
                                     gamma_arrears=gamma_arrears)

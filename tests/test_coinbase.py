@@ -146,7 +146,7 @@ class AccrualTests(unittest.TestCase):
         self.assertEqual(split(weights=(0, 0, pct(10)))["split_alpha_rao"]["miner"], "0")
 
     def test_owner_set_slots_and_root(self):
-        """tests/emission_weights.rs:1017-1040. Manager's rounded 20/47/33 case as second vector."""
+        """tests/emission_weights.rs:1017-1040. A rounded 20/47/33 case as a second vector."""
         for owner, validator, expected in [(10, 40, 50), (20, 47, 33)]:
             parts = (0, 0, pct(owner), pct(validator), U64_MAX - pct(owner) - pct(validator))
             result = split(weights=parts)

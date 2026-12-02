@@ -28,7 +28,7 @@ def _day_twice(scenario):
 
 
 def validate(value, definition, defs):
-    """The object, local $ref and finite-number vocabulary of schema r1c $defs/sim and its children."""
+    """The object, local $ref and finite-number vocabulary of tests/fixtures/forecast-cells.schema.json."""
     if "$ref" in definition:
         prefix = "#/$defs/"
         assert definition["$ref"].startswith(prefix)
@@ -138,7 +138,8 @@ class ForecastTests(unittest.TestCase):
                 sys.audit(name)
 
     def test_public_contract_at_full_horizons(self):
-        """r1c $defs/sim; C0031 and layout ruling C4. Run all 604,800 steps on a two-row network."""
+        """Every scenario at every default horizon, in the forecast cells' schema, and yield_4wpct is root_miner's
+        4-week estimate. Run all 604,800 steps on a two-row network."""
         p, _, addon, _ = load_pair("golden2")
         parent = captured_inputs(p, addon)["parent"]
         row = parent["subnets"]["1"] | {PALLET+"SubnetEmissionEnabled":False, PALLET+"SubnetMovingPrice":2*Q32}
@@ -147,7 +148,7 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(set(result["rows"]), {"sn1"})
         row = result["rows"]["sn1"]
         self.assertEqual(result["yield_base"][1]["evidence"],"captured: empty map")
-        defs = json.loads((FIX/"p2-schema-r1c-dtaostats.schema.json").read_bytes())["$defs"]
+        defs = json.loads((FIX/"forecast-cells.schema.json").read_bytes())["$defs"]
         validate(row["sim"], defs["sim"], defs)
         for k, v in row["observed"].items():
             validate(v, defs["observed"]["properties"][k], defs)
@@ -166,7 +167,7 @@ class ForecastTests(unittest.TestCase):
             validate({}, defs["sim"], defs)
 
     def test_percentages_preserve_sign_and_legacy_basis(self):
-        """C0031. Initial held and initial weighted price are the two denominators."""
+        """Initial held and initial weighted price are the two denominators."""
         fpy = Fraction(14, 1)
         a = _metrics(1,10,3,2,fpy,"root",HORIZONS[-1])
         self.assertEqual(a, dict(alpha_yield_pct=10,price_drop_pct=-50,net_yield_pct=71))

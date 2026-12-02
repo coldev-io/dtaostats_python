@@ -127,7 +127,7 @@ def _sale(block, state, n, amount, root, *, journal=None):
 
 
 def _metrics(alpha, held, price, opening_price, fpy, scenario, horizon):
-    """C0031:2-6, C0049/C0053:3-45, schema r2 §3. Convert rational percentages at the checkpoint."""
+    """Convert rational percentages at the checkpoint: the yield and the price drop of the schema's sim cells."""
     ratio = Fraction(price, opening_price) if opening_price > 0 else None
     values = dict(alpha_yield_pct=100 * Fraction(alpha, held) if held > 0 else None,
                   price_drop_pct=100*(1 - ratio) if ratio is not None else None)
@@ -138,7 +138,7 @@ def _metrics(alpha, held, price, opening_price, fpy, scenario, horizon):
 
 
 def _linear_rates(row, held):
-    """run_coinbase.rs:344-375, C0031. Opening snapshot's local-validator rate per initial held alpha."""
+    """run_coinbase.rs:344-375. Opening snapshot's local-validator rate per initial held alpha."""
     weights = row["SubnetEmissionWeights"]
     parts = canonical_weights()[3] if weights is None else (list(weights) + [0] * 5)[3]
     fraction = udiv(parts, U64_MAX, 32)
@@ -150,7 +150,7 @@ def _linear_rates(row, held):
 
 
 def _yield_base(row, captured):
-    """C0049/C0053. lock.rs:1115-1117, run_coinbase.rs:322-401, gamma.rs:242-262,311-313."""
+    """The staked alpha base. lock.rs:1115-1117, run_coinbase.rs:322-401, gamma.rs:242-262,311-313."""
     pending = sum(row[k] for k in (*PENDINGS, "PendingGammaEmission"))
     arrear = sum(row["UnconvertedGammaEmission"].values())
     base = row["SubnetAlphaOut"] - row["SubnetProtocolAlpha"] - row["AlphaBurned"] - pending - arrear
@@ -254,7 +254,7 @@ def _audit_block(step, journal):
 
 def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=None, gamma_arrears=None,
                  label_undefined=False, opening_escrow=None, checkpoint=None):
-    """T1 §11-13; coinbase/block_step.rs:13-38. Checkpoints share one trajectory, starting at H+1.
+    """coinbase/block_step.rs:13-38. Checkpoints share one trajectory, starting at H+1.
 
     checkpoint: called at each horizon as checkpoint(horizon, {netuid: that horizon's cells}, root's mean sale
     or None), as soon as the pass reaches it. It only reads: the result is the same with it or without it."""
@@ -343,7 +343,7 @@ def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=No
 
 
 def forecast(snapshot, scenario, horizons, checkpoint=None):
-    """One trajectory from the decoded H header and storage. C0060 §2-4, block_step.rs:13-38, claim_root.rs:909-911.
+    """One trajectory from the decoded H header and storage. block_step.rs:13-38, claim_root.rs:909-911.
 
     checkpoint: run_scenario's, handed on."""
     if scenario not in SCENARIOS:

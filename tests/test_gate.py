@@ -68,7 +68,7 @@ class GateTests(unittest.TestCase):
         self.assertLess(abs(result["subnets"][2]["emission_share"] - 14 * Q64 // 95), Q64 // 10**6)
 
     def test_sn72_zero_tao_positive_alpha(self):
-        """Manager SN72 at B=9631835; tests/subnet_emissions.rs:227-242, coinbase.rs:214-259."""
+        """SN72 at block 9,631,835; tests/subnet_emissions.rs:227-242, coinbase.rs:214-259."""
         rows = {72: replace(LIVE, miner_burned=Q32), 1: LIVE}
         result = allocate(rows, 9_631_835)
         self.assertEqual((result["observed"]["label"], result["observed"]["block"]), ("OBSERVED", 9_631_835))

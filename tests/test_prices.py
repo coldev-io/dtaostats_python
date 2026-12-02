@@ -120,7 +120,7 @@ def large_compact(value):
     return bytes([((width - 4) << 2) | 3]) + value.to_bytes(width, "little")
 
 
-class SpikeTests(unittest.TestCase):
+class RecordedPriceTests(unittest.TestCase):
     def test_price_vectors_at_both_hashes(self):
         """Both *runtime_apis-networksadded request/response pairs. 132 (u16,u64) each."""
         for height in HEIGHTS:

@@ -73,10 +73,10 @@ formulas, the modelling choices and the "why our numbers differ" counts on them.
 index.html stays whole: it is the byte-exact capture the site parity rests on. The tests read only its
 `<i id="snN">` cells (tests/test_site.py: the moving price and its "now" mark, the "+" and skull markers).
 
-## spike/ (558,574 B): the first spike's answers at blocks 9631790 and 9631806
+## spike/ (558,574 B): the node's answers at blocks 9631790 and 9631806, the first recordings
 
-For tests/test_prices.py: only the files it reads, copied from the spike fixture dirs
-(`spike/fixtures/<block>/`, recorded by the spike's node runs).
+For tests/test_prices.py: only the files it reads, copied from the first recorded node runs, one a block (their
+`fixtures/<block>/` folders).
 
 | file | size | sha12 |
 |---|---|---|
@@ -106,3 +106,10 @@ subnet at four blocks, for test_prices.py, under the names it uses.
 Golden block 1: the recorded B / B+1 pair 9632036 / 9632037 (one locked node run), decoded offline by
 decode_pair.py (`pairat/out/pair-9632036-decoded.json`, the golden-1 decoded pair). Exact JSON integers; fixed-point values as {"bits": N}; absent keys carry the metadata default
 and are listed. For tests/test_golden.py (parent -> child coinbase replay) and test_prices.py.
+
+## forecast-cells.schema.json (2,960 B, sha12 21bf97b22103)
+
+Written for the tests, not copied: a small schema of one subnet's forecast as the chain forecast's `simulate_yield`
+gives it at the default horizons (every scenario at every horizon, and the four observed yields), in the forms the
+validator of tests/test_forecast.py reads (object, required, properties, $ref, number). The files' contract is
+schema/dtaostats.schema.json.
