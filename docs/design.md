@@ -140,11 +140,12 @@ input is byte-equal to the forecast on the recorded block, in each scenario (`te
    scenario has reached, the others null;
 3. else none: no row has a `sim` group, `meta.sim_block` is null.
 
-`meta.model_pending` lists `sim` until every horizon is shown, `yield_4wpct` while the 4-week cells are not, and
-`root_sell_tao_per_block` while the 1-day cells are not. A row's cells are shown only when its netuid has the same
-`NetworkRegisteredAt` as at the run's base block: a netuid registered again is another subnet, and its cells are
-null. A cell whose base is not positive (S0 <= 0, or a zero opening price) is null and named in
-`meta.sim_labels.undefined`. `--once` and `--block N` write one block and show no forecast.
+`meta.model_pending` lists `sim` until every horizon is shown, `yield_4wpct` while any row's `yield_4wpct` is null
+(until the 4-week cells are shown; for the whole run when a netuid was registered after its base block; as long as a
+row's base is not positive, below), and `root_sell_tao_per_block` while the 1-day cells are not. A row's cells are
+shown only when its netuid has the same `NetworkRegisteredAt` as at the run's base block: a netuid registered again
+is another subnet, and its cells are null. A cell whose base is not positive (S0 <= 0, or a zero opening price) is
+null and named in `meta.sim_labels.undefined`. `--once` and `--block N` write one block and show no forecast.
 
 ## Today's forecast columns
 

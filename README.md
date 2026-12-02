@@ -134,7 +134,7 @@ drops and `net_yield_per_4week%` from root, `est_yield_per_4week%` and `yield_4w
 has each pair). `yield_4wpct` equals the forecast cell its selling choices pick, as `tests/check_schema.py` checks.
 
 A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
-at most 21,600 blocks old. After a fresh start the 1-day cells come after 3 to 4 minutes, the 1-week cells after
+at most 21,600 blocks old. After a fresh start the 1-day cells come after 3 to 5 minutes, the 1-week cells after
 about 23 and the 4-week cells, with `yield_4wpct` and the net columns, after about 91 (estimated; Resources); until
 then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast.
 
@@ -289,7 +289,7 @@ capture on 128 of 128 rows in every column computed the same way; docs/design.md
 ## Next steps
 
 - The forecast's inner loops can run about twice as fast (1.9x to 2.0x measured on 7,200 blocks) with byte-equal outputs and the full test suite passing; this change is ready but not merged for this release. Reaching 3x would need a deeper rework of the per-block bookkeeping and of the high-precision logarithm series, which now take most of the remaining time.
-- Type hints: 24 of 241 functions carry them (every def, methods and nested ones included; most in `dtaostats/chain`).
+- Type hints: 24 of 242 functions carry them (every def, methods and nested ones included; most in `dtaostats/chain`).
 - Gamma conversion (the chain's functions 9 and 10), System.Events folding and a paged gamma-arrears read.
 - The site's holdings-based alpha_held as an optional paged read.
 
