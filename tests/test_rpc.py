@@ -1,6 +1,7 @@
+import http.server
 import json
 import logging
-import urllib.request
+import threading
 
 import pytest
 
@@ -42,10 +43,11 @@ def test_a_batch_is_one_post_and_keeps_call_order(clock):
         {"jsonrpc": "2.0", "id": 1, "method": "second", "params": [7]},
     ]]
     assert client.counters() == {
-        "posts": 1,
+        "calls": 1,
         "requests": 2,
         "bytes_up": len(json.dumps(script.bodies[0]).encode()),
         "bytes_down": len(json.dumps(answers).encode()),
+        "http_seconds": 0.0,
     }
 
 
@@ -100,29 +102,75 @@ def test_posts_are_spaced_two_seconds_per_request(clock):
     assert clock.sleeps == [6.0, 2.0]
 
 
-def test_http_post_sends_json_with_the_fixed_agent(monkeypatch):
-    seen = {}
+def test_http_seconds_count_only_the_time_inside_the_post(clock):
+    def post(url, body):
+        clock.now += 0.25
+        return ok("0xhead")[0], json.dumps(ok("0xhead")[1]).encode()
 
-    class Response:
-        status = 200
+    client = Client("http://node.invalid", post=post, clock=clock, sleep=clock.sleep)
+    client.call("chain_getFinalizedHead")
+    client.call("chain_getFinalizedHead")
+    assert clock.sleeps == [1.75]
+    assert client.counters()["http_seconds"] == 0.5
 
-        def read(self):
-            return b"[]"
 
-        def __enter__(self):
-            return self
+class Loopback:
+    """A one-thread HTTP server on 127.0.0.1 that answers every POST with one fixed reply."""
 
-        def __exit__(self, *exc):
-            return False
+    def __init__(self, status, body=b"[]", headers=()):
+        seen = self.seen = []
 
-    def urlopen(request, timeout):
-        seen.update(method=request.get_method(), headers=dict(request.header_items()), body=request.data)
-        return Response()
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, dict(self.headers), self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert http_post("http://node.invalid", b"[]") == (200, b"[]")
-    assert seen == {
-        "method": "POST",
-        "headers": {"Content-type": "application/json", "User-agent": f"dtaostats-python/{__version__}"},
-        "body": b"[]",
-    }
+            do_GET = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/rpc"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def loopback():
+    servers = []
+
+    def start(*args, **kwargs):
+        servers.append(Loopback(*args, **kwargs))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.close()
+
+
+def test_http_post_sends_json_with_the_fixed_agent(loopback):
+    server = loopback(200, b"[]")
+    assert http_post(server.url, b"[]") == (200, b"[]")
+    [(path, headers, body)] = server.seen
+    assert (path, body) == ("/rpc", b"[]")
+    assert headers["Content-Type"] == "application/json"
+    assert headers["User-Agent"] == f"dtaostats-python/{__version__}"
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_refused_and_not_followed(loopback, clock, status):
+    target = loopback(200, json.dumps(ok("0xhead")[1]).encode())
+    server = loopback(status, b"", headers=[("Location", target.url)])
+    client = Client(server.url, clock=clock, sleep=clock.sleep)
+    with pytest.raises(RpcError, match=f"HTTP {status} .*redirects are not followed"):
+        client.call("chain_getFinalizedHead")
+    assert (len(server.seen), len(target.seen), client.posts) == (1, 0, 1)
