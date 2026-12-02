@@ -142,7 +142,7 @@
             "number",
             "null"
           ],
-          "description": "percent. As on the site: the combined 4-week yield and price drop, including miner sell pressure. csv: est_yield_per_4week%. The same value as sim.root_miner.201600.est_yield_pct; check_schema.py checks the two are equal when both exist and are non-null. null only while meta.model_pending lists yield_4wpct (check_schema.py enforces it). sell_scenario: root_miner."
+          "description": "percent. As on the site with the default choices: the combined 4-week yield and price drop, including miner sell pressure. csv: est_yield_per_4week%. The 4-week net yield of the scenario that ROOT_SELL and MINER_SELL pick (meta.choices): sim.root_miner.201600.est_yield_pct by default (both all), sim.root.201600.net_yield_pct with MINER_SELL=none, and with both none the none scenario's site net form ((1 + y/100) x (1 - drop/100) - 1) x 100, with y the 4-week yield the forecast observes at the base block and drop that scenario's 4-week price drop. check_schema.py checks it equals the picked cell in the first two cases, when both exist and are non-null. null only while meta.model_pending lists yield_4wpct (check_schema.py enforces it). sell_scenario: root_miner (by default; else the scenario the selling choices pick)."
         },
         "burnpct": {
           "type": "number",

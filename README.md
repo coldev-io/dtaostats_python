@@ -184,7 +184,7 @@ abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is 
 tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
 `F` and the gains have no known formula yet: empty cells.
 
-The contract is `schema/dtaostats.schema.json` (sha12 2d1e256e8c77; the frontend and the docs copy it):
+The contract is `schema/dtaostats.schema.json` (sha12 412e0f472962; the frontend and the docs copy it):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9367 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
