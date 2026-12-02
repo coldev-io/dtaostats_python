@@ -1,0 +1,2 @@
+# The chain client uses only the standard library; numpy runs the simulation.
+numpy==2.5.5
