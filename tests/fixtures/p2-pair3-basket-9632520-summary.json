@@ -190,7 +190,7 @@
  "gone_in_child": [],
  "hash": "0xd84d145c9eb6336e156b3805b3069359a881428a543ecc1bd7d1ae19988c947c",
  "new_in_child": [],
- "note": "worker3 read_basket.py (cm C0046 item 2); no key bytes in this file",
+ "note": "The staking basket's rows at pair 3 (parent 9632519, child 9632520), read from the node; no key bytes in this file",
  "parent_alpha_rao_total": 50344964246,
  "parent_block": 9632519,
  "parent_netuids": [

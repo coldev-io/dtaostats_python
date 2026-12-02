@@ -9,6 +9,6 @@
  "fake": false,
  "hash": "0x8c6b76d909f26b1ef838c491a1761d4b05ed058432ce986a0660ad2ff82c6c7e",
  "item": "SubtensorModule.UnconvertedGammaEmission (Identity netuid, Identity target) -> AlphaBalance u64",
- "note": "worker3 read_uge.py (cm C0054): SubtensorModule.UnconvertedGammaEmission prefix walk at golden block 2; entries = [source netuid, target netuid, alpha rao]; no key or account bytes",
+ "note": "SubtensorModule.UnconvertedGammaEmission prefix walk at golden block 2, read from the node at the block's hash; entries = [source netuid, target netuid, alpha rao]; no key or account bytes",
  "prefix_equals_pair3": true
 }

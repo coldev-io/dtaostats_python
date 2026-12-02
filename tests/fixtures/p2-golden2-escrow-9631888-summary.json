@@ -149,7 +149,7 @@
   "98": 2273930751215,
   "99": 1901340658412
  },
- "note": "worker3 read_escrow.py (cm C0046 item 3); parent-state share pools of the golden-2 flush hotkey's escrow holdings; no key bytes in this file",
+ "note": "The escrow holdings at golden block 2, read from the node at the block's hash: parent-state share pools of the golden-2 flush hotkey's escrow holdings; no key bytes in this file",
  "per_origin": {
   "1": {
    "alpha_in_min": 3913456398808621,

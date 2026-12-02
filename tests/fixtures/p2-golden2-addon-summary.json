@@ -2639,5 +2639,5 @@
    }
   }
  },
- "note": "worker3 decode_g2b.py; no account ids or hotkey bytes in this file"
+ "note": "The add-on reads at golden block 2 and its child (9631888, 9631889), decoded offline: the pots' balances, Swap.PalSwapInitialized, the dissolve cleanup queue, the flush for the next block and the block's events; no account ids or hotkey bytes in this file"
 }

@@ -20918,7 +20918,7 @@
   130,
   131
  ],
- "note": "decoded by worker3 decode_pair.py; ints are exact JSON integers (u64 rao, u128 fixed-point bits); fixed-point values are {\"bits\": N} as stored; absent keys carry the metadata default and are listed",
+ "note": "Golden block 1: the recorded B / B+1 pair 9632036 / 9632037, decoded offline; ints are exact JSON integers (u64 rao, u128 fixed-point bits); fixed-point values are {\"bits\": N} as stored; absent keys carry the metadata default and are listed",
  "source_sha12": {
   "9632036.req.json": "c5a7cdf1d8f2",
   "9632036.resp.json": "239ac42d4f9c",

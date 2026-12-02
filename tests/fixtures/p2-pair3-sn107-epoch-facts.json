@@ -410,7 +410,7 @@
    "Timestamp.Now": 1796194296001
   }
  },
- "note": "worker3 mk_sn107.py (cm C0046 item 4 C): SN107 epoch facts at pair 3 from worker3's own decode; no key or account bytes. For gpt-1 T5: the light branch's explicit outcomes are built from these.",
+ "note": "SN107's epoch facts at pair 3, from the pair's own decode (sources); no key or account bytes. The forecast's light branch builds its explicit outcomes from these.",
  "parent": {
   "block": 9632519,
   "hash": "0xc82f7bfcf9b325cb7ae4418c8692a9e16bd1173dbfc3aee7e26d20c2b9d26700"

@@ -101,7 +101,7 @@ subnet at four blocks, for test_prices.py, under the names it uses.
 | p2-price-inputs-9632036.json | a260ffd5cd4a | the golden block 1 pair decode (`pairat/out/`) |
 | p2-price-inputs-9632037.json | 36c47afb4ffa | the same, at the child block |
 
-## p2-golden1-pair-9632036-decoded.json (707,568 B, sha12 4f5e1ed53432)
+## p2-golden1-pair-9632036-decoded.json (707,611 B, sha12 5e4a082afedf)
 
 Golden block 1: the recorded B / B+1 pair 9632036 / 9632037 (one locked node run), decoded offline by
 decode_pair.py (`pairat/out/pair-9632036-decoded.json`, the golden-1 decoded pair). Exact JSON integers; fixed-point values as {"bits": N}; absent keys carry the metadata default
@@ -113,3 +113,12 @@ Written for the tests, not copied: a small schema of one subnet's forecast as th
 gives it at the default horizons (every scenario at every horizon, and the four observed yields), in the forms the
 validator of tests/test_forecast.py reads (object, required, properties, $ref, number). The files' contract is
 schema/dtaostats.schema.json.
+
+## The note fields of nine recorded files
+
+The `note` field of p2-golden1-pair-9632036-decoded.json, p2-golden2-pair-9631888-decoded.json,
+p2-pair3-9632519-decoded.json, p2-golden2-addon-summary.json, p2-pair3-addon-summary.json,
+p2-golden2-escrow-9631888-summary.json, p2-golden2-uge-9631888-summary.json, p2-pair3-basket-9632520-summary.json and
+p2-pair3-sn107-epoch-facts.json says in plain words what the file holds; every other value is as recorded (each file
+loaded without `note` equals its source loaded without `note`). The sha12s that name a source, in the golden-9631888
+table and inside the files (`source_sha12`, `sources`), are the sources' own.
