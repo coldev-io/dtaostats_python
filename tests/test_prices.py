@@ -71,13 +71,13 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(inactive["next"]["moving_price"], -7)
 
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "spike"
+FIXTURES = Path(__file__).resolve().with_name("fixtures")
 HEIGHTS = (9_631_790, 9_631_806)
 
 
 def runtime_result(block, method):
     """SPIKE-r1.md:49-53. Match RPC id and finalized hash before decoding."""
-    folder = FIXTURES / str(block)
+    folder = FIXTURES / "spike" / str(block)
     stats = json.loads((folder / "run_stats.json").read_bytes())
     req = next(folder.glob("*runtime_apis-networksadded.req.json"))
     calls = json.loads(req.read_bytes())
@@ -107,7 +107,7 @@ def read_price_vector(block):
 
 def storage_changes(block):
     """SPIKE-r1.md:92-99; same-hash state_queryStorageAt changes."""
-    folder = FIXTURES / str(block)
+    folder = FIXTURES / "spike" / str(block)
     receipt, = json.loads(next(folder.glob("*qsa-0.resp.json")).read_bytes())["result"]
     if receipt["block"] != json.loads((folder / "run_stats.json").read_bytes())["H"]:
         raise ValueError("storage hash mismatch")
@@ -185,15 +185,17 @@ class SpikeTests(unittest.TestCase):
 
     def test_all_subnet_reserves_floor_to_api(self):
         """Join worker3's decoded pool rows to the recorded API by netuid. runtime/src/lib.rs:2892-2907."""
-        for height in HEIGHTS:
-            path = Path(__file__).with_name(f"price-inputs-{height}.json")
-            if not path.exists():
-                self.skipTest("TODO worker3 decoder: SubtensorModule.SubnetTAO[n], SubnetAlphaIn[n], "
-                              "SubnetMechanism[n], Swap.SwapBalancer[n].quote at each hash")
-            inputs = json.loads(path.read_bytes())
-            stats = json.loads((FIXTURES / str(height) / "run_stats.json").read_bytes())
-            self.assertEqual(inputs["hash"], stats["H"])
-            oracle = read_price_vector(height)
+        pair = json.loads((FIXTURES / "p2-golden1-pair-9632036-decoded.json").read_bytes())["blocks"]
+        for height in (*HEIGHTS, 9_632_036, 9_632_037):
+            inputs = json.loads((FIXTURES / f"p2-price-inputs-{height}.json").read_bytes())
+            if height in HEIGHTS:
+                block_hash = json.loads((FIXTURES / "spike" / str(height) / "run_stats.json").read_bytes())["H"]
+                oracle = read_price_vector(height)
+            else:
+                block = pair[str(height)]
+                block_hash = block["hash"]
+                oracle = {row["netuid"]: row["price"] for row in block["current_alpha_price_all"]}
+            self.assertEqual(inputs["hash"], block_hash)
             self.assertEqual({int(n) for n in inputs["subnets"]}, set(oracle))
             for n, (mechanism, tao, alpha, quote_parts) in inputs["subnets"].items():
                 p = spot(mechanism, Pool(tao, alpha, quote_parts))

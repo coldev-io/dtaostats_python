@@ -42,8 +42,21 @@ For gpt-1's tests/test_prices.py: only the files it reads, copied from the spike
 | 9631806/03-runtime_apis-networksadded.resp.json | 125,909 | ba97f940493c |
 | 9631806/04-qsa-0.resp.json | 152,450 | 68ad0392c4b3 |
 
-## ../price-inputs-<block>.json (2 x 10,914 B)
+## p2-price-inputs-<block>.json (4 x 10,914 B)
 
 The decoded pool inputs (SubnetMechanism, SubnetTAO, SubnetAlphaIn, Swap.SwapBalancer quote) of every
-subnet at the two spike blocks, where test_prices.py expects them (next to it): price-inputs-9631790.json
-672cf9496f83 and price-inputs-9631806.json 9e66fbc055b4, copied from the team's `mech/` reader output.
+subnet at four blocks, for test_prices.py, under the names gpt-1's turn 3 uses.
+
+| file | sha12 | source |
+|---|---|---|
+| p2-price-inputs-9631790.json | 672cf9496f83 | the team's `mech/` reader output (moved here from tests/price-inputs-9631790.json) |
+| p2-price-inputs-9631806.json | 9e66fbc055b4 | the same (moved here from tests/price-inputs-9631806.json) |
+| p2-price-inputs-9632036.json | a260ffd5cd4a | the golden block 1 pair decode (`pairat/out/`) |
+| p2-price-inputs-9632037.json | 36c47afb4ffa | the same, at the child block |
+
+## p2-golden1-pair-9632036-decoded.json (707,568 B, sha12 4f5e1ed53432)
+
+Golden block 1: the recorded B / B+1 pair 9632036 / 9632037 (one locked node run), decoded offline by the
+team's decode_pair.py (`pairat/out/pair-9632036-decoded.json`, the file the team posted as the golden-1
+decoded pair). Exact JSON integers; fixed-point values as {"bits": N}; absent keys carry the metadata default
+and are listed. For gpt-1's tests/test_golden.py (parent -> child coinbase replay) and test_prices.py.

@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 
-from .fixed import Q64, U128_MAX, q64_from_f32, udiv, umul
+from .bigmath import pow_ratio_scaled
+from .fixed import Q64, U64_MAX, U128_MAX, q64_from_f32, udiv, umul
+from .phases import PRE
 
 PERQUINTILL = 10**18
 # The runtime casts the binary64 LN_2 constant to U64F64 before dividing.
@@ -71,3 +73,96 @@ def prices_and_anchors(block: int, netuid: int, mechanism: int, pool: Pool, *,
                           trading_price=next_spot, moving_price=moving_price,
                           fast_moving_price=fast_price, gamma_price=gamma_price)
     return result
+
+
+def _swap_output(reserve_in, reserve_out, amount, weight_in):
+    """sw/pallet/balancer.rs:139-212; swap_step.rs:183-195,227-238."""
+    scaled = pow_ratio_scaled(reserve_in, min(U64_MAX, reserve_in + amount),
+                              weight_in, PERQUINTILL - weight_in, 256, PERQUINTILL)
+    ratio = udiv(scaled, PERQUINTILL, 64) if scaled is not None and 0 <= scaled <= U64_MAX else 0
+    return reserve_out * (Q64 - min(Q64, ratio)) >> 64
+
+
+def liquidity_trial(pool, tao, alpha):
+    """sw/pallet/balancer.rs:102-108,230-248,259-295. Perquintill::from_rational rounds down."""
+    base_product = min(U128_MAX, pool.tao * (pool.alpha + alpha))
+    quote_product = min(U128_MAX, pool.alpha * (pool.tao + tao))
+    base = (base_product * (PERQUINTILL - pool.quote_parts) + PERQUINTILL // 2) // PERQUINTILL
+    quote = (quote_product * pool.quote_parts + PERQUINTILL // 2) // PERQUINTILL
+    total = min(U128_MAX, base + quote)
+    weight = quote * PERQUINTILL // total if total else PERQUINTILL // 2
+    if PERQUINTILL // 100 <= weight <= PERQUINTILL - PERQUINTILL // 100:
+        return weight
+    return None
+
+
+def release_liquidity(pool, tao, alpha):
+    """sw/pallet/impls.rs:104-172. Inputs include old reservoirs plus materialized deltas."""
+    for dt, da in ((tao, alpha), (0, alpha), (tao, 0)):
+        weight = liquidity_trial(pool, dt, da)
+        if weight is not None:
+            return dt, da, weight
+    return 0, 0, pool.quote_parts
+
+
+def _limit_input(numerator, denominator, reserve_in, weight_out):
+    """sw/pallet/balancer.rs:303-339,348-384. Inverse limit power uses 1024 bits."""
+    value = pow_ratio_scaled(numerator, denominator, weight_out, PERQUINTILL, 1024, PERQUINTILL)
+    if value is None:
+        return 0
+    ratio = udiv(min(U64_MAX, max(0, value)), PERQUINTILL, 64)
+    return min(U64_MAX, reserve_in * max(0, ratio - Q64) >> 64)
+
+
+def swap_fill(block, pool, direction, gross_in, limit_rao_per_alpha, *,
+              mechanism, fee_rate, initialized, drop_fees, simulate=False, exists=True):
+    """One swap at the child hook. sw/pallet/impls.rs:245-297,302-385,460-477,496-524;
+    swap_step.rs:49-77,88-150; staking/stake_utils.rs:995-1038,1052-1092.
+
+    The result carries the persisted initialization state. Reserve movement and fee settlement
+    belong to the caller. A simulated first swap prices with half weights and rolls back.
+    """
+    if direction not in ("buy", "sell"):
+        raise ValueError("direction must be buy (TAO in) or sell (alpha in)")
+    buy = direction == "buy"
+    record = dict(block=block + 1, phase=PRE, fee_asset="TAO" if buy else "alpha",
+                  input_asset="TAO" if buy else "alpha", output_asset="alpha" if buy else "TAO",
+                  initialized=initialized, quote_parts=pool.quote_parts, error=None,
+                  paid_in_rao="0", paid_out_rao="0", fee_paid_rao="0", fee_to_author_rao="0")
+    if mechanism != 1:
+        amount = 0 if simulate and not exists else gross_in
+        return record | dict(paid_in_rao=str(amount), paid_out_rao=str(amount))
+    rate = 0 if drop_fees else fee_rate
+    fee = gross_in * udiv(rate, 65535, 64) >> 64
+    requested = gross_in - fee
+    reserve_in, reserve_out = (pool.tao, pool.alpha) if buy else (pool.alpha, pool.tao)
+    if requested > min(U64_MAX, reserve_in * 1000):
+        return record | {"error": "SwapInputTooLarge"}
+    if reserve_out < 1_000_000:  # runtime/src/lib.rs:1174
+        return record | {"error": "ReservesTooLow"}
+    working = pool if initialized else Pool(pool.tao, pool.alpha)
+    current = spot(mechanism, working)
+    limit = udiv(limit_rao_per_alpha, 10**9, 64)
+    if (buy and current >= limit) or (not buy and current <= limit):
+        return record | {"error": "PriceLimitExceeded"}
+    weight_in = working.quote_parts if buy else PERQUINTILL - working.quote_parts
+    paid = requested
+    out = _swap_output(reserve_in, reserve_out, requested, weight_in)
+    new_in = min(U64_MAX, reserve_in + requested)
+    new_out = max(0, reserve_out - out)
+    target_pool = Pool(new_in, new_out, working.quote_parts) if buy else Pool(new_out, new_in, working.quote_parts)
+    target = spot(mechanism, target_pool)
+    if (buy and target > limit) or (not buy and target < limit):
+        num, den = (limit, current) if buy else (current, limit)
+        paid = _limit_input(num, den, reserve_in, PERQUINTILL - weight_in)
+        fee = min(U64_MAX, paid * udiv(rate, 65535 - rate, 64) >> 64)
+        if paid != requested:
+            out = _swap_output(reserve_in, reserve_out, paid, weight_in)
+    if paid and not out:
+        return record | {"error": "ReservesTooLow"}
+    if not simulate:
+        record.update(initialized=True, quote_parts=working.quote_parts)
+        if out > reserve_out:
+            return record | {"error": "InsufficientLiquidity"}
+    return record | dict(paid_in_rao=str(paid), paid_out_rao=str(out), fee_paid_rao=str(fee),
+                         fee_to_author_rao=str(fee if paid else 0))

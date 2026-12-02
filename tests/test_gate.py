@@ -48,6 +48,7 @@ class FixedPointTests(unittest.TestCase):
         share = Q64 >> 20
         for bar, factor in [(share >> 33, Q64), (share, Q64 // 2),
                             (2 * share, 2_049_638_181_152_610_400),
+                            (1056 * share, 15_890_161_123), (1057 * share, 1 << 33),
                             (1291 * share, 1 << 33), (10**6 * share, 1 << 33)]:
             with self.subTest(bar=bar):
                 factors, _, _ = apply_gate({1: share}, bar, 3 * Q64)
