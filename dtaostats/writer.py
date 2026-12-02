@@ -20,6 +20,7 @@ from .chain.emission import Subnet, issuance_emission
 from .chain.etao import canonical_weights
 from .chain.fixed import U64_MAX, udiv, umul, whole_rao
 from .chain.gate import gate_and_awards
+from .fields import not_started
 from .selfcheck import spot_bits
 
 RAO = 10**9
@@ -70,12 +71,6 @@ SELL_SCENARIO = {"yield_4wpct": "root_miner", "new_default": "none"}
 def _div(numerator, denominator):
     """A ratio as a float; 0.0 when it is undefined (an empty pool), so legacy keys stay numbers."""
     return numerator / denominator if denominator else 0.0
-
-
-def not_started(snapshot):
-    """Netuids with FirstEmissionBlockNumber None AND SubtokenEnabled false: no row, as on the site."""
-    return sorted(netuid for netuid, values in snapshot.subnets.items()
-                  if values["FirstEmissionBlockNumber"] is None and not values["SubtokenEnabled"])
 
 
 def etao_split(alpha_out_q32, weights, gamma_targets):
