@@ -72,7 +72,7 @@ class Choices:
     root_sell: float = 1.0               # fraction of root dividends claimed and sold
     alpha_held: str = "with-pending"     # or "staked-only": TotalAlphaStaked + protocol
     alpha_burned: str = "conservation"   # or "counter": AlphaAssets.AlphaBurned
-    yield_base: str = "dividend-stake"   # or "held": all alpha held, no validator take
+    yield_base: str = "dividend-stake"   # or "all-staked": the original's base (all stake, no take)
     takeover_tao: float = 3000.0         # TH of the takeover columns
     miner_sell: str = "own-hotkey"       # or "all": also incentive autostaked elsewhere
 
@@ -81,7 +81,7 @@ class Choices:
             raise ValueError("root_sell must be within [0, 1]")
         for name, allowed in (("alpha_held", ("with-pending", "staked-only")),
                               ("alpha_burned", ("conservation", "counter")),
-                              ("yield_base", ("dividend-stake", "held")),
+                              ("yield_base", ("dividend-stake", "all-staked")),
                               ("miner_sell", ("own-hotkey", "all"))):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name} must be one of {allowed}")
@@ -94,9 +94,10 @@ def _apply_choices(sn: Subnets, choices: Choices) -> Subnets:
                                  basket_queue=np.zeros_like(sn.basket_queue))
     if choices.miner_sell == "all":
         sn = dataclasses.replace(sn, miner_own=np.ones(sn.n))
-    if choices.yield_base == "held":
-        sn = dataclasses.replace(sn, dividend_stake=sn.staked + sn.protocol + sn.pending,
-                                 validator_take=np.zeros(sn.n))
+    if choices.yield_base == "all-staked":
+        # dtaostats.io: the validator slot net of root over all staked alpha, no take
+        # (matches its yield_per_day to 1e-4 on the median subnet at block 9630140)
+        sn = dataclasses.replace(sn, dividend_stake=sn.staked, validator_take=np.zeros(sn.n))
     return sn
 
 

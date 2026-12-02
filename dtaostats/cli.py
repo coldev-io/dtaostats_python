@@ -62,10 +62,11 @@ def parse_args(argv=None):
     c.add_argument("--alpha-burned", choices=("conservation", "counter"),
                    default=env("DTAOSTATS_ALPHA_BURNED", "conservation"),
                    help="alpha_burned = alpha_out - held (default) or the AlphaBurned counter")
-    c.add_argument("--yield-base", choices=("dividend-stake", "held"),
+    c.add_argument("--yield-base", choices=("dividend-stake", "all-staked"),
                    default=env("DTAOSTATS_YIELD_BASE", "dividend-stake"),
                    help="yield denominator: stake of dividend-earning hotkeys, net of take "
-                        "(default), or all alpha held without take (dtaostats.io)")
+                        "(default, what nominators receive), or all staked alpha without take "
+                        "(dtaostats.io's definition)")
     c.add_argument("--miner-sell", choices=("own-hotkey", "all"),
                    default=env("DTAOSTATS_MINER_SELL", "own-hotkey"),
                    help="in the miners-sell columns, miners sell the incentive staked on their own "

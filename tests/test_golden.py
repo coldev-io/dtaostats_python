@@ -112,6 +112,28 @@ class GoldenTest(unittest.TestCase):
             self.assertAlmostEqual(m["price_drop_four_weeks"],
                                    m["price_drop_four_weeks_no_root_sell"], places=9)
 
+    def test_yield_bases(self):
+        import csv
+        import statistics
+        with open(REFERENCE_CSV) as f:
+            ref = {int(r["sn"]): float(r["yield_per_day%"]) for r in csv.DictReader(f)}
+        st, sn = self.st, self.sn
+        realised, original = [], []
+        old, _, _ = metrics.compute(sn, step=360, horizons=metrics.parse_horizons("1d"),
+                                    choices=metrics.Choices(yield_base="all-staked"))
+        for i, n in enumerate(int(n) for n in sn.netuid):
+            ours = self.out[n]["yield_per_day"]
+            if not st.dividend_stake.get(n) or not ours or not ref.get(n):
+                continue
+            # what the chain paid nominators at the last epoch, per day, over the earners' stake
+            chain = 100 * st.nominator_divs[n] / st.dividend_stake[n] * 7200 / (sn.tempo[i] + 1)
+            realised.append(ours / chain)
+            original.append(old[n]["yield_per_day"] / ref[n])
+        # the default follows the chain (compounding over the day adds ~0.1-0.3 %) ...
+        self.assertAlmostEqual(statistics.median(realised), 1.0, delta=0.005)
+        # ... and --yield-base all-staked reproduces dtaostats.io's definition
+        self.assertAlmostEqual(statistics.median(original), 1.0, delta=0.002)
+
     def test_root_take_from_recorded_dividends(self):
         # root dividends are recorded after take; the take is the delegates' take
         self.assertTrue(np.all((self.sn.root_take > 0.0) & (self.sn.root_take < 0.2)))
