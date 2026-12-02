@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coldev.local/dtaostats.schema.json",
   "title": "dtaostats.json",
-  "description": "Schema r1c. Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys (SCHEMA r2 cfeeacf6947e). P2 adds optional keys under the P2 layout ruling with its Addenda A-C (9ae9d3801ef6): every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none (cm C0031). meta is optional here, so that today's site files (no meta) validate for the parity check; every P2 file must carry meta, and check_schema.py --p2 enforces it (Addendum C1). Every decimal string has no leading zeros (Addendum C2). The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
+  "description": "Schema r1d. Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys (SCHEMA r2 cfeeacf6947e). P2 adds optional keys under the P2 layout ruling with its Addenda A-C (9ae9d3801ef6): every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none (cm C0031). meta is optional here, so that today's site files (no meta) validate for the parity check; every P2 file must carry meta, and check_schema.py --p2 enforces it (Addendum C1). Every decimal string has no leading zeros (Addendum C2). The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. Repos copy the bytes and compare sha12.",
   "type": "object",
   "required": [
     "time",
@@ -91,7 +91,7 @@
         },
         "trading_price": {
           "type": "number",
-          "description": "TAO per alpha. [site] 'current price: alpha_sqrt' = price x (1 - w2) / w2 with csv w2; never below price. No csv column."
+          "description": "TAO per alpha. The chain's spot price, observed.trading_price_bits / 2^64 (U64F64; v497 swap pallet/impls.rs:22-35 current_price, pallet/balancer.rs:110-117,220-228 calculate_price): on a mechanism-1 subnet (w1 / w2) x tao_in / alpha_in, with w2 = the quote weight (csv w2) and w1 = 1 - w2, and 0 while its alpha reserve is 0; on a mechanism-0 subnet 1. The site's D09 formula, price x (1 - w2) / w2, is that ratio in floats: on mechanism 1 it equals the chain's spot up to the last digits (rel 2.2e-16 at most on golden 2), on a mechanism-0 subnet it gives the ratio, not 1. It is kept only as a test in tests/test_site.py. csv: trading_price (the column after today's 48)."
         },
         "low_price": {
           "type": "number",
@@ -224,20 +224,32 @@
           "description": "P2 addition: alpha. Alpha sold by gamma. sell_scenario: none."
         },
         "eq_price": {
-          "type": "number",
-          "description": "P2 addition: TAO per alpha. [site] Price at equilibrium = 4 x tao_in x alpha_in / (alpha_in + alpha_held)^2. csv: eq_price. sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: TAO per alpha. [site] Price at equilibrium = 4 x tao_in x alpha_in / (alpha_in + alpha_held)^2. csv: eq_price. null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column eq_price stays 0.0. sell_scenario: none."
         },
         "low_ratio_pct": {
-          "type": "number",
-          "description": "P2 addition: percent. 100 x low_price / price, full precision. csv: low_price/price% (4 dp). sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent. 100 x low_price / price, full precision. csv: low_price/price% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column low_price/price% stays 0.0000. sell_scenario: none."
         },
         "liq_ratio_pct": {
-          "type": "number",
-          "description": "P2 addition: percent. 100 x liq_price / price, full precision. csv: liq_price/price% (4 dp). sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent. 100 x liq_price / price, full precision. csv: liq_price/price% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column liq_price/price% stays 0.0000. sell_scenario: none."
         },
         "alpha_burned_pct": {
-          "type": "number",
-          "description": "P2 addition: percent. 100 x alpha_burned / alpha_out, full precision. csv: alpha_burned% (4 dp). sell_scenario: none."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "P2 addition: percent. 100 x alpha_burned / alpha_out, full precision. csv: alpha_burned% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column alpha_burned% stays 0.0000. sell_scenario: none."
         },
         "yield_per_day": {
           "type": "number",
@@ -284,7 +296,7 @@
           "description": "P2 addition: raw twin of root_prop (RootProp). sell_scenario: none."
         },
         "moving_price_bits": {
-          "$ref": "#/$defs/bits",
+          "$ref": "#/$defs/signedBits",
           "description": "P2 addition: raw twin of moving_price (SubnetMovingPrice). sell_scenario: none."
         },
         "balancer_weight_bits": {
@@ -448,7 +460,7 @@
           "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
         },
         "SubnetMovingPrice": {
-          "$ref": "#/$defs/bits",
+          "$ref": "#/$defs/signedBits",
           "description": "P2 addition: conditional post-hook counter, fixed-point bits. sell_scenario: none."
         },
         "RootProp": {
@@ -855,6 +867,11 @@
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)$",
       "description": "Raw fixed-point value as a decimal string: the stored integer of the chain's fixed-point number (for example U64F64 = the value x 2^64). No leading zeros, so string joins are exact (Addendum C2)."
+    },
+    "signedBits": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Raw signed fixed-point value as a decimal string: the stored integer of the chain's signed fixed-point number (I96F32 = the value x 2^32: SubnetMovingPrice), with a leading minus when negative. No leading zeros and no -0, so string joins are exact (Addendum C2)."
     },
     "oracle": {
       "type": "string",
