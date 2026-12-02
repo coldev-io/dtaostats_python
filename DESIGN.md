@@ -26,23 +26,23 @@ Per-subnet maps are read by building each netuid's key, so their cost does
 not grow with the number of accounts. Account-keyed maps are enumerated only
 where needed. At most 4 requests are in flight.
 
-| read | cold (one-shot, first daemon run) | daemon refresh |
+| read | cold (one-shot, first daemon block) | each later block (`--loop`) |
 | --- | --- | --- |
 | head, header, runtime version | 3 calls | 3 calls |
 | 14 globals and 45 per-subnet items (`state_queryStorageAt`, 1000 keys/call) | 7 calls | 7 calls, registration data cached |
 | basket queue, unconverted gamma (enumerated) | every run | every run |
 | last epoch's dividends, earners' stake (`TotalHotkeyAlpha`) | whole maps | only subnets whose `LastEpochBlock` moved |
 | takes, baskets (escrow `AlphaV2`), miners' `Keys` / `Owner` / `AutoStakeDestination` | every run | every hour |
-| **total at block 9631100** | **160 calls, 18.8 MB** | **23-27 calls, 2.1 MB** |
+| **total, public archive endpoint** | **160 calls, 18.8 MB, ~10 s** | **21-25 calls, 2.8 MB, 2.0-2.7 s** |
 
-The daemon keeps the cache (`storage.StateCache`). A cached refresh 10
-blocks after a cold read matched a fresh cold read at that block (median
-difference 0). Each run logs:
-* the endpoint, block and spec it reads;
-* its RPC count, bytes and timings (`-v` adds the count per method).
-
-Compute takes about 7 s. `--loop` warns once when pointed at the public
-endpoint. The storage layout is declared in `storage.py` and checked against
+The daemon keeps the cache (`storage.StateCache`). A cached read 10 blocks
+after a cold read matched a fresh cold read at that block (median
+difference 0). The daemon processes every finalized block in order
+(`--every 1`). The block metrics take 0.01 s. The ~7 s forecast runs in a
+worker process (`cli.Forecaster`), and each block uses the latest finished
+forecast, which is one block old in practice (`meta.forecast_block`). Each
+run logs the endpoint, block and spec, then its RPC count, bytes and
+timings. The storage layout is declared in `storage.py` and checked against
 the spec-497 metadata (`tests/test_storage_schema.py`), so no metadata is
 downloaded. `rpc.py` reconnects once per dropped connection, and its
 back-off sleeps run outside the in-flight semaphore (`tests/test_rpc.py`).
@@ -132,7 +132,7 @@ moving price first, with ties going to the earliest registration.
 
 ## Simulation
 
-`simulate.py` steps 28 days forward in steps of 20 blocks, all subnets and
+`simulate.py` steps to the longest `--horizons` entry (28 days by default) in 20-block steps, all subnets and
 scenarios as one numpy array, per step doing what
 `coinbase/run_coinbase.rs::run_coinbase` does per block:
 
