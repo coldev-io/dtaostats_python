@@ -182,12 +182,20 @@ scenarios give it directly. The CSV writes these columns with 4 decimals, as tod
 Measured on golden block 2 with the defaults (`HORIZONS=7200,50400,201600`, `SIM_WORKERS=3`): the three scenarios
 in parallel, 4 cores allowed on a shared 12-core host.
 
-- Every scenario reached 7,200 blocks after 172.1 s and 50,400 blocks after 1,364.5 s. The 201,600-block cells were
-  not timed whole; at the 1-week pace they come after about 5,458 s (91 min, four times the 1-week time).
-- Peak resident memory (VmHWM): each child about 34.6 to 34.8 MB, the writer process 37.9 MB, the resource tracker
-  17 MB.
+- An earlier timing run of the three scenarios in parallel, on a quieter host: every scenario reached 7,200 blocks
+  after 172.1 s and 50,400 blocks after 1,364.5 s. The 201,600-block cells were not timed whole; at the 1-week pace
+  they come after about 5,458 s (91 min, four times the 1-week time). Peak resident memory (VmHWM) in that run: each
+  child 34.6 to 34.8 MB, the parent 37.9 MB, the resource tracker 17 MB.
+- The program itself in its loop, in a container with compose's limits (4 CPUs, 1 GB), on a stand-in node that grows
+  a block every 12 s with the golden-2 answers, under a host load of about 10: the forecast started from the first
+  block written, and the first file with every row's 7,200-block cells in all three scenarios came 276 s after the
+  start (`meta.sim_s` 253.6, the run's own time to 7,200). docker stats every 20 s: 300.4% to 313.9% CPU (median
+  301.9%), 83.5 to 84.5 MiB; the container's peak (cgroup memory.peak) 94.3 MiB, 9.2% of the 1 GB limit, with all
+  five processes running (the writer, three scenarios, the resource tracker). VmHWM: the writer 39.0 MB, each
+  scenario 24.5 to 24.7 MB, the tracker 17.1 MB. That file passes `check_schema.py --p2`; its JSON is 334,188 B and
+  its CSV 152,223 B. The image is 178 MB (`docker image ls`).
 - A block on the recorded answers over loopback: 3 POSTs, 16 requests, 0.628 MB, 0.1 s computing (README, Logs). Its
-  JSON is 281,832 B and its CSV 137,462 B without the forecast's cells.
+  JSON is 281,832 B and its CSV 151,407 B without the forecast's cells.
 
 The forecast's inner loops can run about twice as fast (1.9x to 2.0x measured on 7,200 blocks) with byte-equal
 outputs and the full test suite passing; this change is ready but not merged for this release. Reaching 3x would need
@@ -235,12 +243,15 @@ Both samples, offline, from the repo root (one container, no network):
 
 ## What the tests prove
 
-The SCALE reader and the RPC client; the settings and the modelling choices; the loop (every block in order at its
-own hash, the catch-up and the jump, the restart from the resume point, the past-block folder, retention, backoff, the
-stop); the golden-2 run writes files with fixed sha256 (README, Tests); function 1 equals the chain's DynamicInfo; the
-site parity on the site capture (README, Why our numbers differ); the gate-bar refresh on the real pair 3; the
-self-checks; the chain functions, including the golden-1 coinbase replay; the stack's compose file and the smoke
-check. The forecast:
+The SCALE reader and the RPC client; the settings and the modelling choices (which observed keys each option changes:
+five, `tests/test_choices.py`); the loop (every block in order at its own hash, the catch-up and the jump, the
+restart from the resume point, the past-block folder, retention, backoff, the stop) and every loop setting read from
+the environment by main() (`tests/test_sim_runner.py`); the golden-2 run writes files with fixed sha256 (README,
+Tests) whose rows lead with the site capture's 15 keys and whose CSV leads with its 48 columns
+(`tests/test_writer.py`); the schema, its `meta.choices` closed (`tests/test_schema.py`); function 1 equals the
+chain's DynamicInfo; the site parity on the site capture (README, Why our numbers differ); the gate-bar refresh on
+the real pair 3; the self-checks; the chain functions, including the golden-1 coinbase replay; the stack's compose
+file and the smoke check. The forecast:
 
 | what | test |
 |---|---|

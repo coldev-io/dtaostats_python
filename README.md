@@ -134,7 +134,7 @@ drops and `net_yield_per_4week%` from root, `est_yield_per_4week%` and `yield_4w
 has each pair). `yield_4wpct` equals the forecast cell its selling choices pick, as `tests/check_schema.py` checks.
 
 A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
-at most 21,600 blocks old. After a fresh start the 1-day cells come after about 3 minutes, the 1-week cells after
+at most 21,600 blocks old. After a fresh start the 1-day cells come after 3 to 4 minutes, the 1-week cells after
 about 23 and the 4-week cells, with `yield_4wpct` and the net columns, after about 91 (estimated; Resources); until
 then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast.
 
@@ -235,14 +235,15 @@ the frontend and both base images present. The last `smoke` matters: without it 
 
 ## Resources
 
-Measured on golden block 2 with the defaults, on a shared build host (12 cores, 62 GB):
+Measured on golden block 2 with the defaults on a shared build host (12 cores, 62 GB); the image is 178 MB (`docker
+image ls`); the loop and the forecast in their container (4 CPUs, 1 GB) on a stand-in node growing a block every 12 s.
 
 | what | measured |
 |---|---|
 | a block | 3 POSTs, 16 HTTP requests, 0.628 MB received, 0.1 s computing (the INFO line below; recorded answers on loopback) |
-| disk | a block's JSON is 281,832 B without the forecast's cells: the 7,200 in `blocks/` take 2,029,190,400 B (2.03 GB); the latest pair adds 281,832 + 137,462 B |
-| the forecast's time | its three scenarios on 4 cores: the 1-day cells after 172 s, the 1-week cells after 1,365 s, the 4-week cells after about 91 minutes (estimated: four times the 1-week time) |
-| the forecast's memory | peak resident (VmHWM): about 35 MB each child process, 38 MB the writer, 17 MB the resource tracker |
+| disk | a block's JSON is 281,832 B without the forecast's cells and 334,188 B with the 1-day cells: the 7,200 in `blocks/` take 2.03 to 2.41 GB; the latest pair adds the JSON and a CSV of about 152,000 B |
+| CPU and memory | while the forecast runs, 3.0 to 3.1 cores (docker stats every 20 s: 300.4% min, 301.9% median, 313.9% max of the 400% allowed), one for each scenario; the container's peak 94.3 MiB, 9.2% of its 1 GB limit, with the loop and all three scenarios running (cgroup memory.peak); peak resident (VmHWM): the writer 39 MB, each scenario 24.5 to 24.7 MB at 1 day (about 35 MB at 1 week in a timing run), the resource tracker 17 MB |
+| the forecast's time | its three scenarios on 4 cores: the 1-day cells after 172 s on a quiet host and 254 s under a load of about 10; the 1-week cells after 1,365 s; the 4-week cells after about 91 minutes (estimated from the measured 1-week time) |
 
 ## Logs
 
@@ -288,8 +289,7 @@ capture on 128 of 128 rows in every column computed the same way; docs/design.md
 ## Next steps
 
 - The forecast's inner loops can run about twice as fast (1.9x to 2.0x measured on 7,200 blocks) with byte-equal outputs and the full test suite passing; this change is ready but not merged for this release. Reaching 3x would need a deeper rework of the per-block bookkeeping and of the high-precision logarithm series, which now take most of the remaining time.
-- Type hints: about a tenth of the functions carry them (24 of 241, counting every def, methods and nested
-  ones included; almost all in `dtaostats/chain`); the rest are a next step.
+- Type hints: 24 of 241 functions carry them (every def, methods and nested ones included; most in `dtaostats/chain`).
 - Gamma conversion (the chain's functions 9 and 10), System.Events folding and a paged gamma-arrears read.
 - The site's holdings-based alpha_held as an optional paged read.
 
