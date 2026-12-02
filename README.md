@@ -83,7 +83,9 @@ Eight settings, read at start (`dtaostats/choices.py`; compose passes each one t
 a bad value stops the start with one line naming the setting and its allowed values. Each run writes with them and
 records all eight in `meta.choices`. A default is today's site meaning, except where the site is provably wrong
 against the chain at the live release (a named chain fix, or a type cut that loses data): there the default is the
-chain's value and the option gives the site's. `observed` carries the chain's numbers whatever the choices.
+chain's value and the option gives the site's. `observed` carries the chain's numbers whatever the choices, but for
+five keys made from the chosen inputs: `alpha_burned_pct` follows `ALPHA_OUT` and `ALPHA_BURNED`; `alpha_held_rao`,
+`eq_price`, `low_ratio_pct` and `liq_ratio_pct` follow `ALPHA_HELD`.
 
 | setting | default | other option | what it sets |
 |---|---|---|---|
@@ -253,9 +255,8 @@ The loop on the recorded golden-2 answers (`tests/golden_node.py`), with a resum
     2026-12-02T15:42:17Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
     2026-12-02T15:42:34Z INFO stopped: the last files stay
 
-The start line names every setting in effect; each block's INFO line its POSTs / requests (the head poll not counted),
-MB received, seconds reading, computing and in all, the forecast's age, rows, the self-check and undefined ratios.
-WARN and ERROR lines name a jump, a node error, a self-check mismatch or a failed forecast run (docs/design.md).
+A block's INFO line: POSTs / requests (not the head poll), MB received, seconds reading / computing / in all, the
+forecast's age, rows, self-check, undefined ratios; WARN/ERROR: jump, node error, self-check mismatch, failed forecast.
 
 ## Tests
 
@@ -269,11 +270,11 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
 
-`609 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. The golden-2 run (`tests/test_main.py`) writes files
-with fixed sha256: the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it (separators ", " and
-": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer` with "\n" line ends.
-`tests/test_site.py` alone is the site parity: on block 9,631,888 our files equal the site's own capture on 128 of
-128 rows in every column computed the same way (Why our numbers differ). docs/design.md lists what each test proves.
+`617 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
+golden-2 run (`tests/test_main.py`): the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it
+(separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer`
+with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own
+capture on 128 of 128 rows in every column computed the same way; docs/design.md lists what each test proves.
 
 ## Known limits
 

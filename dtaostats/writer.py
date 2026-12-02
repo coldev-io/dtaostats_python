@@ -206,10 +206,10 @@ def subnet_record(values, refund_block, terms=None, gamma_arrears=0, netuid=0, c
     (fields.root_weight).
 
     The legacy keys alpha_out, alpha_held, alpha_burned, root_prop and burnpct, every legacy key and column made
-    from them, the observed ratios eq_price, low_ratio_pct, liq_ratio_pct and alpha_burned_pct, and today's four
-    yield columns follow the choices (fields.legacy_inputs, fields.site_yields); `observed` carries the chain's own
-    numbers (alpha_out_rao, alpha_out_unburned, alpha_burned_counter, root_prop_stored, burn_share and the observed
-    yields) whatever the choices. trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism:
+    from them, the observed alpha_held_rao and ratios eq_price, low_ratio_pct, liq_ratio_pct and alpha_burned_pct,
+    and today's four yield columns follow the choices (fields.legacy_inputs, fields.site_yields); `observed` carries
+    the chain's own numbers (alpha_out_rao, alpha_out_unburned, alpha_burned_counter, root_prop_stored, burn_share
+    and the observed yields) whatever the choices. trading_price is the chain's spot (chain.amm.spot, with the subnet's mechanism:
     1.0 when it is not 1), the same U64F64 bits as observed.trading_price_bits, / 2^64. A ratio site_metrics names
     undefined keeps its 0.0 in the legacy keys (and today's CSV columns) and is null in `observed`; so does a
     negative alpha_held itself (legacy alpha_held 0.0, observed alpha_held_rao null). The observed yields are null

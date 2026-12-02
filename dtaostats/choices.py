@@ -1,6 +1,7 @@
 """The modelling choices: where the site counts a legacy key one way and the chain keeps its own number, a setting
-picks which one the legacy key (and today's CSV column) follows. `observed` always carries the chain's own number,
-whatever the choice.
+picks which one the legacy key (and today's CSV column) follows. `observed` carries the chain's own numbers whatever
+the choice, but for five keys made from the chosen inputs: alpha_burned_pct follows ALPHA_OUT and ALPHA_BURNED;
+alpha_held_rao, eq_price, low_ratio_pct and liq_ratio_pct follow ALPHA_HELD.
 
 Pure: parse() reads only the mapping it is handed (the program hands it the environment once, at start); nothing here
 reads the environment, at import or later. as_meta() is what meta.choices records, and parse(as_meta()) gives the

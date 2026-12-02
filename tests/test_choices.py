@@ -87,6 +87,30 @@ def test_each_option_makes_the_legacy_key_its_observed_twin(snap, default, name,
     assert all(ours[n][1][key] == default[n][1][key] for n in ours for key in CHAIN_KEYS)
 
 
+# The keys of `observed` each other option changes: the five made from the chosen inputs, and no other
+FOLLOW = {
+    ("ALPHA_OUT", "site"): {"alpha_burned_pct"},
+    ("ALPHA_HELD", "unburned"): {"alpha_held_rao", "eq_price", "low_ratio_pct", "liq_ratio_pct"},
+    ("ALPHA_BURNED", "counter"): {"alpha_burned_pct"},
+    ("ROOT_PROP", "stored"): set(),
+    ("BURN_PCT", "slot"): set(),
+    ("YIELD_BASE", "stake"): set(),
+    ("ROOT_SELL", "none"): set(),
+    ("MINER_SELL", "none"): set(),
+}
+
+
+@pytest.mark.parametrize("name, value", list(FOLLOW))
+def test_observed_is_the_chains_but_for_five_keys_made_from_the_chosen_inputs(snap, default, name, value):
+    """Against the defaults on the 128 golden rows, each option changes exactly these observed keys (README, Modelling
+    choices): alpha_burned_pct follows ALPHA_OUT and ALPHA_BURNED; alpha_held_rao, eq_price, low_ratio_pct and
+    liq_ratio_pct follow ALPHA_HELD. ROOT_SELL=none runs with MINER_SELL=none, as the start requires."""
+    env = {name: value, **({"MINER_SELL": "none"} if name == "ROOT_SELL" else {})}
+    ours = rows(snap, **env)
+    assert {key for n in ours for key in ours[n][1] if ours[n][1][key] != default[n][1][key]} == FOLLOW[name, value]
+    assert set(choices.OPTIONS) == {setting for setting, _ in FOLLOW}
+
+
 def test_alpha_out_chain_is_subnetalphaout_and_site_adds_the_sites_patch(snap, default):
     site = rows(snap, ALPHA_OUT="site")
     assert all(default[n][0]["alpha_out"] == int(default[n][1]["alpha_out_rao"]) / 10**9 for n in default)
