@@ -1,0 +1,120 @@
+"""R-NET (cm C0042 + C0043): no code falls back to a live node, and no test can reach one.
+
+The live node is named in one place, the NODE_URL line of docker-compose.yml; the package names no server;
+every Client the tests build has a fake transport or the loopback server; and the session guard in conftest.py
+stops any other connection on its first attempt. The suite also runs in a container with --network none.
+"""
+
+import ast
+import os
+import socket
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from dtaostats.rpc import Client, http_post
+from .conftest import NetworkBlocked
+from .test_rpc import Loopback
+
+REPO = Path(__file__).resolve().parents[1]
+TESTS = REPO / "tests"
+HOST = ".".join(("entrypoint-finney", "opentensor", "ai"))  # joined from parts: this file is no second place
+ADDRESS = f"https://{HOST}:443"
+GUARD_TEST = "test_a_client_with_the_real_post_stops_at_the_guard_on_its_first_post"
+
+
+def files(top):
+    """Every file under top; hidden directories (.git, .deps, .pytest_cache, .tmp) and __pycache__ skipped."""
+    for root, dirs, names in os.walk(top):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+        yield from (Path(root) / name for name in sorted(names))
+
+
+def test_the_live_node_is_named_once_on_the_compose_node_url_line_and_nowhere_else():
+    lines = (REPO / "docker-compose.yml").read_text().splitlines()
+    assert [line for line in lines if HOST in line] == ['      NODE_URL: "${NODE_URL-' + ADDRESS + '}"']
+    found = [path.relative_to(REPO).as_posix() for path in files(REPO) if HOST.encode() in path.read_bytes()]
+    assert found == ["docker-compose.yml"]
+
+
+def test_the_package_names_no_server():
+    sources = list(files(REPO / "dtaostats"))
+    assert len([path for path in sources if path.suffix == ".py"]) >= 10
+    for path in sources:
+        text = path.read_text()
+        assert "http://" not in text and "https://" not in text, path
+
+
+def _calls(path):
+    """(top-level definition name, Call node) for every call in one test module."""
+    for top in ast.parse(path.read_text(), str(path)).body:
+        for node in ast.walk(top):
+            if isinstance(node, ast.Call):
+                yield getattr(top, "name", "<module>"), node
+
+
+def _named(call, name):
+    func = call.func
+    return (isinstance(func, ast.Name) and func.id == name) or (isinstance(func, ast.Attribute) and func.attr == name)
+
+
+def test_every_client_in_the_tests_has_a_fake_post_or_the_loopback_server():
+    """An AST walk of tests/*.py. Each Client(...) passes post= (a fake transport), or is test_rpc.py's
+    Client(server.url) on its Loopback (127.0.0.1), or is the guard test of this file. Each test that calls
+    main.main first replaces main.Client with monkeypatch.setattr(main, "Client", ...)."""
+    kinds = []
+    for path in sorted(TESTS.glob("*.py")):
+        calls = list(_calls(path))
+        for owner, call in calls:
+            if not _named(call, "Client"):
+                continue
+            if any(keyword.arg == "post" for keyword in call.keywords):
+                kinds.append("fake post")
+            elif path.name == "test_rpc.py" and ast.unparse(call.args[0]) == "server.url":
+                kinds.append("loopback")
+            else:
+                assert (path.name, owner) == ("test_network.py", GUARD_TEST), f"{path.name}: {ast.unparse(call)}"
+                kinds.append("guard test")
+        for owner in {owner for owner, call in calls if ast.unparse(call.func) == "main.main"}:
+            assert any(ast.unparse(call).startswith("monkeypatch.setattr(main, 'Client', ")
+                       for name, call in calls if name == owner), f"{path.name}: {owner}"
+    assert sorted(kinds) == ["fake post"] * 7 + ["guard test", "loopback"]
+    server = Loopback(200)
+    try:
+        assert urlsplit(server.url).hostname == "127.0.0.1"
+    finally:
+        server.close()
+
+
+def test_the_guard_refuses_every_host_but_loopback():
+    assert not issubclass(NetworkBlocked, OSError)
+    with pytest.raises(NetworkBlocked):
+        socket.create_connection(("192.0.2.1", 443))
+    with pytest.raises(NetworkBlocked):
+        socket.getaddrinfo("node.invalid", 443)
+    with socket.socket() as sock:
+        with pytest.raises(NetworkBlocked):
+            sock.connect(("192.0.2.1", 443))
+        with pytest.raises(NetworkBlocked):
+            sock.connect_ex(("192.0.2.1", 443))
+
+
+def test_a_client_with_the_real_post_stops_at_the_guard_on_its_first_post(clock):
+    client = Client("https://node.invalid", clock=clock, sleep=clock.sleep)
+    with pytest.raises(NetworkBlocked):
+        client.call("chain_getFinalizedHead")
+    assert (client.posts, clock.sleeps) == (1, [])  # no retry, no sleep
+
+
+def test_the_loopback_server_still_answers_under_the_guard():
+    server = Loopback(200, b"[]")
+    try:
+        assert http_post(server.url, b"[]") == (200, b"[]")
+    finally:
+        server.close()
+    assert len(server.seen) == 1
+
+
+def test_no_test_runs_with_node_url_set():
+    assert "NODE_URL" not in os.environ

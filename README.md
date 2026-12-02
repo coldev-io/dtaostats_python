@@ -183,10 +183,18 @@ this program's own.
 
 ## Tests
 
-    pip install --require-hashes -r requirements-dev.txt
-    python -m pytest
+The suite, with the network cut (`.deps` once, the one step that needs the network):
 
-`211 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+    IMAGE=python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    docker run --rm -v "$PWD":/w -w /w $IMAGE pip install --require-hashes -r requirements-dev.txt --target .deps
+    docker run --rm --network none -v "$PWD":/w:ro -w /w -e PYTHONPATH=/w/.deps -e PYTHONDONTWRITEBYTECODE=1 \
+      $IMAGE python -m pytest -q -p no:cacheprovider
+
+Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. Either way
+`tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
+session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
+
+`218 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.
@@ -208,7 +216,7 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
     dtaostats/fields.py       function 1 (the direct fields) and function 14 (the site's derived fields)
     dtaostats/writer.py       the A2 emission terms, the rows, both files, the atomic write
     dtaostats/chain/          gpt-1's ports of the v497 coinbase (emission, gate, buys, eTAO, swap, epoch, step)
-    tests/                    pytest; fakes.py (recorded node), golden_node.py (the same on loopback)
+    tests/                    pytest; conftest.py (the network guard), fakes.py (recorded node), golden_node.py
     tests/fixtures/           recorded chain answers and site captures; its README lists each file
     Dockerfile, docker-compose.yml, .dockerignore   the image and the service
     requirements-dev.txt, pyproject.toml            the pinned test runner and its settings
