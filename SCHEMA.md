@@ -26,6 +26,14 @@ Rules:
 * **Missing values.** A value that cannot be computed is `null` in the JSON
   and an empty cell in the CSV.
 * **Simulated values.** They are rounded to 7 significant digits in the JSON.
+  In `--loop` they may come from a slightly earlier block: `meta.forecast_block`.
+* **Horizons.** The forecast keys below are for the default `--horizons
+  1d,7d,28d`. The keys for another horizon are named after its label:
+  `yield_per_<h>`, `price_drop_<h>`, and for the longest one
+  `net_yield_per_<h>`, `est_yield_per_<h>`, `price_drop_<h>_no_root_sell`
+  and `net_yield_per_<h>_no_root_sell`. Examples: `yield_per_3d`,
+  `price_drop_12h`. These keys are core, and their CSV columns are named
+  `<key>%`. `yield_4wpct` is present only when 28d is one of the horizons.
 * x = `SubnetAlphaIn`, y = `SubnetTAO`, w = TAO weight of the balancer pool.
   "Held" is staked + protocol + pending alpha (DESIGN.md, "Metrics").
 
@@ -43,9 +51,9 @@ Rules:
 | `root_claims_sold_last_block` | τ | Σ `SubnetRootSellTao`: root claims actually sold in this block |
 | `burned_per_block` | τ | spot value of the alpha emission that reaches nobody |
 | `alpha_burned_total` | α (mixed subnets) | Σ `alpha_burned` |
-| `locked_increase_per_block` | τ | change of Σ `tao_locked` over the first simulated day, per block |
+| `locked_increase_per_block` | τ | change of Σ `tao_locked` up to the shortest horizon, per block |
 | `dereg_next` | netuid | the subnet `get_network_to_prune` would pick now. It may not be listed: subnets appear only after their first emission |
-| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks`, `simulation_days`, `choices`, `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
+| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks`, `horizons`, `forecast_block` (block of the state the forecast keys were simulated from), `choices`, `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
 | `sn<N>` | object | per subnet, below |
 
 ## Per subnet

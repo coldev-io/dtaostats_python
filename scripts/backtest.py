@@ -29,9 +29,9 @@ def load(path):
 def main(path_a, path_b, step=20):
     a, b = load(path_a), load(path_b)
     blocks = b.block - a.block
-    if blocks <= 0 or blocks % BLOCKS_PER_DAY:
-        sys.exit("B - A must be a positive whole number of days (multiple of 7200 blocks)")
-    res, = simulate.run(a, (simulate.Scenario(),), days=blocks // BLOCKS_PER_DAY, step=step)
+    if blocks <= 0:
+        sys.exit("block B must come after block A")
+    res, = simulate.run(a, (simulate.Scenario(),), horizons=(blocks,), step=step)
     common = [n for n in a.netuid if n in set(b.netuid)
               and a.registered_at[a.index(n)] == b.registered_at[b.index(n)]]
     ia, ib = [a.index(n) for n in common], [b.index(n) for n in common]

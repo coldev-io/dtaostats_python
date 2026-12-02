@@ -7,6 +7,8 @@ import json
 import os
 import tempfile
 
+from .metrics import is_forecast_key
+
 # Columns of the original dtaostats.csv that we reproduce, in their order, followed by
 # additions. (column, metric key, kind): kind "pct" -> 4 decimals, "ratio" -> a/b*100.
 CSV_COLUMNS = [
@@ -108,17 +110,27 @@ JSON_CORE = (
 )
 
 
-# Simulated values carry model error far above 1e-7; 7 significant digits are plenty.
-FORECAST_KEYS = frozenset((
-    "yield_4wpct", "yield_per_day", "yield_per_week", "yield_per_4week", "price_drop_one_day",
-    "price_drop_one_week", "price_drop_four_weeks", "net_yield_per_4week", "est_yield_per_4week",
-    "price_drop_four_weeks_no_root_sell", "net_yield_per_4week_no_root_sell",
-))
+def _in_json(key: str, extras: bool) -> bool:
+    # forecast keys of any --horizons are core (the defaults are listed in JSON_CORE)
+    return extras or key in JSON_CORE or is_forecast_key(key)
 
 
 def _round(m: dict) -> dict:
-    return {k: float(f"{v:.7g}") if k in FORECAST_KEYS and isinstance(v, float) else v
+    # Simulated values carry model error far above 1e-7; 7 significant digits are plenty.
+    return {k: float(f"{v:.7g}") if is_forecast_key(k) and isinstance(v, float) else v
             for k, v in m.items()}
+
+
+def csv_columns(metrics: dict) -> list:
+    """CSV_COLUMNS for the keys present: forecast columns of horizons that were not
+    simulated are dropped, those of other horizons appended (percent, like the original's)."""
+    present = {k for m in metrics.values() for k in m}
+    covered = {key for _, key, _ in CSV_COLUMNS if isinstance(key, str)}
+    cols = [c for c in CSV_COLUMNS
+            if not (isinstance(c[1], str) and is_forecast_key(c[1]) and c[1] not in present)]
+    first = next(iter(metrics.values()), {})
+    cols += [(f"{k}%", k, "pct") for k in first if is_forecast_key(k) and k not in covered]
+    return cols
 
 
 def render_json(block: int, timestamp: float, metrics: dict, summary: dict, meta: dict,
@@ -132,7 +144,7 @@ def render_json(block: int, timestamp: float, metrics: dict, summary: dict, meta
     doc = {"time": timestamp, "block": block, **summary}
     for netuid in sorted(metrics):
         m = metrics[netuid]
-        doc[f"sn{netuid}"] = _round(m if extras else {k: m[k] for k in JSON_CORE if k in m})
+        doc[f"sn{netuid}"] = _round({k: v for k, v in m.items() if _in_json(k, extras)})
     doc["meta"] = meta
     return json.dumps(doc, allow_nan=False, separators=(",", ":"))
 
@@ -160,10 +172,24 @@ def _cell(m: dict, netuid: int, key, kind: str) -> str:
 def render_csv(metrics: dict) -> str:
     buf = io.StringIO()
     wr = csv.writer(buf, lineterminator="\n")
-    wr.writerow([c for c, _, _ in CSV_COLUMNS])
+    columns = csv_columns(metrics)
+    wr.writerow([c for c, _, _ in columns])
     for netuid in sorted(metrics):
-        wr.writerow([_cell(metrics[netuid], netuid, key, kind) for _, key, kind in CSV_COLUMNS])
+        wr.writerow([_cell(metrics[netuid], netuid, key, kind) for _, key, kind in columns])
     return buf.getvalue()
+
+
+def prune_per_block(directory: str, keep: int):
+    """Delete the oldest <block>.json files beyond the newest ``keep`` (0 keeps all)."""
+    if keep <= 0:
+        return
+    blocks = sorted(int(f[:-5]) for f in os.listdir(directory)
+                    if f.endswith(".json") and f[:-5].isdigit())
+    for b in blocks[:max(len(blocks) - keep, 0)]:
+        try:
+            os.remove(os.path.join(directory, f"{b}.json"))
+        except FileNotFoundError:
+            pass
 
 
 def write_atomic(path: str, text: str):

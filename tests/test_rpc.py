@@ -36,7 +36,8 @@ class ReconnectTest(unittest.TestCase):
                         asyncio.sleep = rpc_sleep
             return out, len(connections)
 
-        out, n_connections = asyncio.run(scenario())
+        with self.assertLogs("dtaostats.rpc", "WARNING"):     # the retries are logged
+            out, n_connections = asyncio.run(scenario())
         self.assertEqual(out, list(range(12)))
         self.assertEqual(n_connections, 2)
 

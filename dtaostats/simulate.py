@@ -47,9 +47,6 @@ import numpy as np
 from . import chain as C
 from .model import Subnets
 
-CHECKPOINT_DAYS = (1, 7, 28)
-
-
 @dataclass(frozen=True)
 class Scenario:
     root_sell: float = 0.0     # fraction of root dividends claimed and sold (0..1)
@@ -58,23 +55,25 @@ class Scenario:
 
 @dataclass
 class SimResult:
-    price: dict          # day -> spot price per subnet
-    yield_factor: dict   # day -> alpha growth factor of a nominator's stake (1.0 = no yield)
-    tao_locked: dict     # day -> TAO left in each pool if all holders sold
+    price: dict          # horizon (blocks) -> spot price per subnet
+    yield_factor: dict   # horizon -> alpha growth factor of a nominator's stake (1.0 = no yield)
+    tao_locked: dict     # horizon -> TAO left in each pool if all holders sold
     chain_buy_tao: np.ndarray   # TAO spent on chain buys over the horizon
     alpha_bought: np.ndarray    # alpha those chain buys took out of the pool
     root_alpha: np.ndarray      # alpha paid to root over the horizon
 
 
-def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
-        checkpoints=CHECKPOINT_DAYS) -> list[SimResult]:
-    """Simulate all scenarios at once; returns one SimResult per scenario."""
+def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
+        step: int = 20) -> list[SimResult]:
+    """Simulate all scenarios at once up to the longest horizon (blocks); returns one
+    SimResult per scenario with the state at every horizon (and at 0). A horizon that
+    falls inside a step is recorded at the end of that step."""
     k_s = len(scenarios)
     tile = lambda a: np.tile(np.asarray(a, dtype=float), (k_s, 1))
     root_sell = np.array([[float(s.root_sell)] for s in scenarios])
     miner_sell = np.array([[s.miner_sell] for s in scenarios])
-    n_blocks = days * C.BLOCKS_PER_DAY
-    marks = {d * C.BLOCKS_PER_DAY: d for d in checkpoints if d <= days}
+    n_blocks = max(horizons)
+    marks = {int(b): int(b) for b in horizons}
 
     x, y, w = tile(sn.x), tile(sn.y), tile(sn.w)
     out, prot = tile(sn.alpha_out), tile(sn.protocol)

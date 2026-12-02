@@ -20,6 +20,51 @@ from .util import Timer
 log = logging.getLogger(__name__)
 DAYS_PER_YEAR = 365.25
 
+# Forecast horizons. The three of the original page keep their key names; any other
+# horizon is named by its label (yield_per_3d, price_drop_12h, ...).
+_UNIT_BLOCKS = {"b": 1, "m": 5, "h": 300, "d": C.BLOCKS_PER_DAY, "w": 7 * C.BLOCKS_PER_DAY}
+_LEGACY_NAMES = {C.BLOCKS_PER_DAY: ("day", "one_day"),
+                 7 * C.BLOCKS_PER_DAY: ("week", "one_week"),
+                 28 * C.BLOCKS_PER_DAY: ("4week", "four_weeks")}
+DEFAULT_HORIZONS = "1d,7d,28d"
+
+
+@dataclasses.dataclass(frozen=True)
+class Horizon:
+    label: str        # as given, e.g. "7d"
+    blocks: int
+
+    @property
+    def yield_name(self) -> str:    # yield_per_<name>, net_yield_per_<name>
+        return _LEGACY_NAMES.get(self.blocks, (self.label,))[0]
+
+    @property
+    def drop_name(self) -> str:     # price_drop_<name>
+        return _LEGACY_NAMES.get(self.blocks, (None, self.label))[1]
+
+
+def parse_horizons(text: str) -> tuple[Horizon, ...]:
+    """'1d,7d,28d' -> horizons sorted by length; units b(locks) m h d w."""
+    out = {}
+    for part in (p.strip().lower() for p in text.split(",") if p.strip()):
+        num, unit = part[:-1], part[-1]
+        if unit not in _UNIT_BLOCKS or not num.isdigit() or int(num) == 0:
+            raise ValueError(f"bad horizon {part!r}: use a positive number and one of "
+                             f"b, m, h, d, w (e.g. 1d,7d,28d)")
+        blocks = int(num) * _UNIT_BLOCKS[unit]
+        out.setdefault(blocks, Horizon(part, blocks))
+    if not out:
+        raise ValueError("no horizons given")
+    if max(out) > 365 * C.BLOCKS_PER_DAY:
+        raise ValueError("horizons longer than a year are not supported")
+    return tuple(out[b] for b in sorted(out))
+
+
+def is_forecast_key(key: str) -> bool:
+    """Per-subnet keys that come from the simulation (any horizon)."""
+    return key == "yield_4wpct" or (key != "yield_per_year" and key.startswith(
+        ("yield_per_", "price_drop_", "net_yield_per_", "est_yield_per_")))
+
 
 @dataclasses.dataclass(frozen=True)
 class Choices:
@@ -42,9 +87,7 @@ class Choices:
                 raise ValueError(f"{name} must be one of {allowed}")
 
 
-def compute(sn: Subnets, step: int = 20, days: int = 28,
-            choices: Choices = Choices()) -> tuple[dict, dict, dict]:
-    """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta")."""
+def _apply_choices(sn: Subnets, choices: Choices) -> Subnets:
     if choices.alpha_held == "staked-only":
         z = np.zeros(sn.n)       # pending alpha, root dividends in the pipeline included, ignored
         sn = dataclasses.replace(sn, pending=z, pending_root=z,
@@ -54,6 +97,74 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
     if choices.yield_base == "held":
         sn = dataclasses.replace(sn, dividend_stake=sn.staked + sn.protocol + sn.pending,
                                  validator_take=np.zeros(sn.n))
+    return sn
+
+
+@dataclasses.dataclass
+class Forecast:
+    """The simulated keys of one block, reusable for later blocks (meta.forecast_block)."""
+    block: int
+    netuids: tuple
+    per_subnet: dict       # netuid -> {forecast key: value}
+    summary: dict          # forecast scalars of the top level
+    horizons: tuple
+
+
+def forecast(sn: Subnets, step: int = 20, choices: Choices = Choices(),
+             horizons: tuple = parse_horizons(DEFAULT_HORIZONS)) -> Forecast:
+    """Run the no-trading simulation and derive every forecast key."""
+    sn = _apply_choices(sn, choices)
+    x, y, w = sn.x, sn.y, sn.w
+    spot = C.balancer_price(x, y, w)
+    sellable = sn.staked + sn.pending                 # held minus protocol alpha
+    marks = tuple(h.blocks for h in horizons)
+    with Timer("simulation (3 scenarios)", log):
+        # Column semantics of the original: price drop "due to root selling", est. yield
+        # "including miner sell pressure". Root dividends now sit in beta baskets and are
+        # only sold when claimed: the headline scenarios assume the fraction
+        # choices.root_sell of every epoch's root dividend is claimed and sold (default:
+        # all, as on the original page); the "no_root_sell" variant keeps it all.
+        base, miners, hold = simulate.run(sn, (
+            simulate.Scenario(root_sell=choices.root_sell),
+            simulate.Scenario(root_sell=choices.root_sell, miner_sell=True),
+            simulate.Scenario(root_sell=0.0)), horizons=marks, step=step)
+
+    def drop(res, b):
+        d = 1.0 - res.price[b] / np.where(spot > 0, spot, np.nan)
+        return np.where(np.abs(d) < 1e-9, 0.0, d)   # drop float noise of unchanged pools
+
+    longest = horizons[-1]
+    lb = longest.blocks
+    cols = {}
+    for h in horizons:
+        cols[f"yield_per_{h.yield_name}"] = base.yield_factor[h.blocks] - 1.0
+    for h in horizons:
+        cols[f"price_drop_{h.drop_name}"] = drop(base, h.blocks)
+    cols[f"net_yield_per_{longest.yield_name}"] = base.yield_factor[lb] * (1 - drop(base, lb)) - 1
+    cols[f"est_yield_per_{longest.yield_name}"] = miners.yield_factor[lb] * (1 - drop(miners, lb)) - 1
+    cols[f"price_drop_{longest.drop_name}_no_root_sell"] = drop(hold, lb)
+    cols[f"net_yield_per_{longest.yield_name}_no_root_sell"] = \
+        hold.yield_factor[lb] * (1 - drop(hold, lb)) - 1
+    four_weeks = 28 * C.BLOCKS_PER_DAY
+    if four_weeks in marks:     # the original JSON's key: estimated 4-week yield
+        cols["yield_4wpct"] = miners.yield_factor[four_weeks] * (1 - drop(miners, four_weeks)) - 1
+    per_subnet = {int(n): {k: _num(100.0 * v[i]) for k, v in cols.items()}
+                  for i, n in enumerate(sn.netuid)}
+    first = horizons[0].blocks
+    locked_now = C.tao_left_after_selling(x, y, w, sellable).sum()
+    summary = {"locked_increase_per_block": _num((base.tao_locked[first].sum() - locked_now) / first)}
+    return Forecast(int(sn.block), tuple(int(n) for n in sn.netuid), per_subnet, summary, horizons)
+
+
+def compute(sn: Subnets, step: int = 20, choices: Choices = Choices(),
+            horizons: tuple = parse_horizons(DEFAULT_HORIZONS),
+            fc: Forecast | None = None) -> tuple[dict, dict, dict]:
+    """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta").
+    ``fc``: a forecast to reuse (from an earlier block); simulated afresh if None or if
+    the subnets have changed since."""
+    if fc is None or fc.netuids != tuple(int(n) for n in sn.netuid) or fc.horizons != horizons:
+        fc = forecast(sn, step, choices, horizons)
+    sn = _apply_choices(sn, choices)
     x, y, w = sn.x, sn.y, sn.w
     price = np.where(x > 0, y / np.where(x > 0, x, 1), 0.0)       # legacy "price": TAO_in / alpha_in
     spot = C.balancer_price(x, y, w)                               # what swaps actually start at
@@ -86,26 +197,6 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
     tao_emission = sn.tao_in_emission + sn.excess_tao
     burn_frac = burn + recycle + miner * sn.miner_burned
 
-    with Timer("simulation (3 scenarios)", log):
-        # Column semantics of the original: price drop "due to root selling", est. yield
-        # "including miner sell pressure". Root dividends now sit in beta baskets and are
-        # only sold when claimed: the headline scenarios assume the fraction
-        # choices.root_sell of every epoch's root dividend is claimed and sold (default:
-        # all, as on the original page); the "no_root_sell" variant keeps it all.
-        base, miners, hold = simulate.run(sn, (
-            simulate.Scenario(root_sell=choices.root_sell),
-            simulate.Scenario(root_sell=choices.root_sell, miner_sell=True),
-            simulate.Scenario(root_sell=0.0)), days=days, step=step)
-
-    def drop(res, d):
-        d = 1.0 - res.price[d] / np.where(spot > 0, spot, np.nan)
-        return np.where(np.abs(d) < 1e-9, 0.0, d)   # drop float noise of unchanged pools
-
-    yields = {d: base.yield_factor[d] - 1.0 for d in simulate.CHECKPOINT_DAYS}
-    net4w = (1 + yields[28]) * (1 - drop(base, 28)) - 1
-    est4w = miners.yield_factor[28] * (1 - drop(miners, 28)) - 1
-    net4w_hold = hold.yield_factor[28] * (1 - drop(hold, 28)) - 1
-
     block = sn.block
     immune_left = (sn.registered_at + sn.immunity_period - block) / C.BLOCKS_PER_DAY
     age_days = (block - sn.registered_at) / C.BLOCKS_PER_DAY
@@ -117,6 +208,7 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
     out = {}
     for i, netuid in enumerate(sn.netuid):
         pct = lambda v: _num(100.0 * v[i])
+        f = fc.per_subnet[int(netuid)]
         out[int(netuid)] = {
             # --- keys of the original dtaostats.json (same names and units) ---
             "price": _num(price[i]),
@@ -132,7 +224,7 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
             "tao_dereg_excess": _num(dereg_excess[i]),
             "liq_price": _num(liq_price[i]),
             "root_prop": _num(root_prop[i]),
-            "yield_4wpct": _num(100.0 * est4w[i]),
+            **({"yield_4wpct": f["yield_4wpct"]} if "yield_4wpct" in f else {}),
             "burnpct": _num(burn_frac[i]),
             # --- additions ---
             "registered_at": int(sn.registered_at[i]),
@@ -156,19 +248,10 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
             "miner_burn": pct(sn.miner_burned),
             "dividend_stake": _num(sn.dividend_stake[i]),
             "validator_take": _num(sn.validator_take[i]),
-            "yield_per_day": pct(yields[1]),
-            "yield_per_week": pct(yields[7]),
-            "yield_per_4week": pct(yields[28]),
+            **{k: v for k, v in f.items() if k != "yield_4wpct"},
             "yield_per_year": _num(100.0 * val_alpha[i] * (1.0 - sn.validator_take[i])
                                    * C.BLOCKS_PER_DAY * DAYS_PER_YEAR / sn.dividend_stake[i])
             if sn.dividend_stake[i] > 0 else None,
-            "price_drop_one_day": pct(drop(base, 1)),
-            "price_drop_one_week": pct(drop(base, 7)),
-            "price_drop_four_weeks": pct(drop(base, 28)),
-            "net_yield_per_4week": pct(net4w),
-            "est_yield_per_4week": pct(est4w),
-            "price_drop_four_weeks_no_root_sell": pct(drop(hold, 28)),
-            "net_yield_per_4week_no_root_sell": pct(net4w_hold),
             "emitting": bool(sn.emit[i]),
             "immune": bool(sn.immune[i]),
             "immune_days_left": _num(max(immune_left[i], 0.0)),
@@ -184,7 +267,6 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
             **{k: (bool(v[i]) if v.dtype == bool else _num(v[i])) for k, v in th.items()},
         }
 
-    locked_now, locked_day = tao_locked.sum(), base.tao_locked[1].sum()
     alpha_value = lambda a: float((a * spot).sum())
     emission = C.block_emission_for_issuance(sn.tao_issuance)
     # Top-level scalars (the numbers of the original page's summary line)
@@ -198,7 +280,7 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
         "root_claims_sold_last_block": _num(sn.root_sell_tao.sum()),
         "burned_per_block": _num(alpha_value(alpha_emission * burn_frac)),
         "alpha_burned_total": _num(burned.sum()),
-        "locked_increase_per_block": _num((locked_day - locked_now) / C.BLOCKS_PER_DAY),
+        **fc.summary,
         "dereg_next": sn.dereg_next,
     }
     chain_info = {
@@ -207,6 +289,8 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
         "root_tao": _num(sn.root_tao),
         "tao_weight": _num(sn.tao_weight),
         "tao_issuance": _num(sn.tao_issuance),
+        "horizons": [h.label for h in horizons],
+        "forecast_block": fc.block,
     }
     return out, summary, chain_info
 

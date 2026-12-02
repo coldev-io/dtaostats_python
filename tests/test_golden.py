@@ -123,13 +123,14 @@ class GoldenTest(unittest.TestCase):
         import dataclasses
         sn = self.sn
         hold, sell, all_take = simulate.run(
-            sn, (simulate.Scenario(), simulate.Scenario(root_sell=1.0)), days=1, step=20) + \
+            sn, (simulate.Scenario(), simulate.Scenario(root_sell=1.0)), step=20) + \
             simulate.run(dataclasses.replace(sn, root_take=np.ones(sn.n),
                                              basket_queue=np.zeros_like(sn.basket_queue)),
-                         (simulate.Scenario(root_sell=1.0),), days=1, step=20)
+                         (simulate.Scenario(root_sell=1.0),), step=20)
+        day = 7200
         # selling lowers prices; a dividend fully taken by the validator is never sold
-        self.assertTrue(np.all(sell.price[1] <= hold.price[1] * (1 + 1e-12)))
-        np.testing.assert_allclose(all_take.price[1], hold.price[1], rtol=1e-12)
+        self.assertTrue(np.all(sell.price[day] <= hold.price[day] * (1 + 1e-12)))
+        np.testing.assert_allclose(all_take.price[day], hold.price[day], rtol=1e-12)
         # every subnet's root credits are split completely over the validators
         np.testing.assert_allclose(sn.basket_split.sum(axis=0), 1.0)
         # the baskets read from escrow stake hold alpha on most subnets and a root slot

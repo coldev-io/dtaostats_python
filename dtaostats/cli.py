@@ -34,7 +34,9 @@ def parse_args(argv=None):
                    help="where dtaostats.json / dtaostats.csv are written (env DTAOSTATS_OUT_DIR)")
     p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "20")),
                    help="simulation step in blocks (default 20)")
-    p.add_argument("--days", type=int, default=28, help="simulation horizon in days (default 28)")
+    p.add_argument("--horizons", default=env("DTAOSTATS_HORIZONS", metrics.DEFAULT_HORIZONS),
+                   help="forecast horizons, units b(locks) m h d w (default 1d,7d,28d: the "
+                        "original columns; others add e.g. yield_per_3d, price_drop_3d)")
     p.add_argument("--loop", action="store_true", default=env("DTAOSTATS_LOOP") == "1",
                    help="keep running, regenerating every --every blocks (env DTAOSTATS_LOOP=1)")
     p.add_argument("--every", type=int, default=int(env("DTAOSTATS_EVERY", "5")),
@@ -69,11 +71,10 @@ def parse_args(argv=None):
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     p.add_argument("-q", "--quiet", action="store_true", help="warnings only")
     args = p.parse_args(argv)
-    if args.days < 28:
-        p.error("--days must be at least 28 (the 4-week columns need it)")
     if args.step < 1 or args.every < 1:
         p.error("--step and --every must be positive")
     try:
+        args.horizon_list = metrics.parse_horizons(args.horizons)
         args.choices = metrics.Choices(root_sell=args.root_sell, alpha_held=args.alpha_held,
                                        alpha_burned=args.alpha_burned, yield_base=args.yield_base,
                                        takeover_tao=args.takeover_tao, miner_sell=args.miner_sell)
@@ -99,12 +100,12 @@ async def generate(source, block: int, block_hash: str, spec: int, args,
         st = await fetch_state(source, block, block_hash, spec, cache)
     with Timer("metrics + simulation", log) as t_calc:
         sn = model.build(st)
-        per_subnet, summary, chain_info = metrics.compute(sn, step=args.step, days=args.days,
-                                                          choices=args.choices)
+        per_subnet, summary, chain_info = metrics.compute(
+            sn, step=args.step, choices=args.choices, horizons=args.horizon_list)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": spec, "simulation_step_blocks": args.step,
-            "simulation_days": args.days, "choices": dataclasses.asdict(args.choices),
-            "json_extras": args.json_extras, **chain_info}
+            "choices": dataclasses.asdict(args.choices), "json_extras": args.json_extras,
+            **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
             output.render_csv(per_subnet), timings)
