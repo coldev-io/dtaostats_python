@@ -213,6 +213,19 @@ def test_on_a_bar_refresh_block_the_terms_use_the_new_bar_and_next_shows_it(tmp_
     assert doc["sn4"]["observed"]["gate"] == 0.5
 
 
+def test_a_zero_demand_share_has_no_gate_even_when_the_bar_is_zero():
+    """subnet_emissions.rs:475,483: a zero bar skips the gate (factor 1) and a zero share gets no factor. Both
+    rows have moving price < 0, so every demand share is 0, the refresh finds no positive candidate and the bar
+    stays 0. One rule for the gate keys: a zero demand share carries none, whatever the bar."""
+    snap = snapshot({4: VALUES, 5: {**VALUES, "SubnetTAO": 900 * RAO}}, EmissionGateBar=0)
+    bar, terms = writer.emission_terms(snap)
+    assert bar == 0 and sorted(terms) == [4, 5]
+    assert [terms[n]["emission_share"] for n in (4, 5)] == [0, 0]
+    assert [terms[n]["gate"] for n in (4, 5)] == [None, None]
+    for _, _, observed, _, _ in writer.rows(snap, terms):
+        assert "gate" not in observed and "gate_bits" not in observed
+
+
 def test_the_dereg_excess_is_int_zero_when_eq_price_is_not_above_price():
     held_more = {**VALUES, "SubnetAlphaOut": 1200 * RAO}  # Hd 1100 >= A 1000
     legacy, *_ = writer.subnet_record(held_more, refund_block=10)

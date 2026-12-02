@@ -55,12 +55,12 @@ def test_golden_replay(tmp_path, caplog):
     assert len([key for key in doc if key.startswith("sn")]) == 128
     assert (doc["time"], doc["dereg_next"], doc["block_emission"]) == (WRITE_TIME, 40, 0.5)
     lines = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert len(lines) == 2 * 6  # per run: 5 stage lines and the summary, at most 10 (r3 section 8)
+    assert len(lines) == 2 * 7  # per run: 6 stage lines and the summary, at most 10 (r3 section 8)
     # the client's clock moves only in the pacing waits, all inside the read stage (POSTs 2 and 3)
-    assert lines[6:11] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
-                           "stage=selfcheck s=0.000", "stage=write s=0.000"]
-    assert lines[11].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
-    assert lines[11].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={tmp_path / 'b' / 'dtaostats.json'}")
+    assert lines[7:13] == ["stage=head s=0.000", "stage=read s=16.000", "stage=decode s=0.000",
+                           "stage=selfcheck s=0.000", "stage=terms s=0.000", "stage=write s=0.000"]
+    assert lines[13].startswith(f"block={BLOCK} spec=497 posts=3 reqs=14 kb=")
+    assert lines[13].endswith(f" s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out={tmp_path / 'b' / 'dtaostats.json'}")
 
 
 def test_a_stage_line_carries_the_seconds_of_its_own_stage(caplog):

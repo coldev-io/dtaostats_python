@@ -9,7 +9,7 @@ from a finney node at one finalized block and writes the two files dtaostats.io 
     docker compose up
 
 This builds the image and starts the project `coldev-p2`: one run every 10 finalized blocks (2 minutes),
-6 INFO lines a run, the two files in the `data` volume at `/data` (`docker compose cp
+7 INFO lines a run, the two files in the `data` volume at `/data` (`docker compose cp
 backend:/data/dtaostats.json .` copies one out). It reaches one host, the public finney endpoint
 `https://entrypoint-finney.opentensor.ai:443`, with 3 POSTs (13-14 JSON-RPC requests) a run. Set `NODE_URL`
 to read your own node instead; `docker compose down` stops all reads.
@@ -160,25 +160,27 @@ root, with an `out` directory):
     python -m tests.golden_node 8765 &
     NODE_URL=http://127.0.0.1:8765 OUT_DIR=out python -m dtaostats --once --selfcheck-netuid 72
 
-    2026-12-02T07:29:08Z INFO stage=head s=0.007
-    2026-12-02T07:29:24Z INFO stage=read s=16.010
-    2026-12-02T07:29:24Z INFO stage=decode s=0.015
-    2026-12-02T07:29:24Z INFO stage=selfcheck s=0.000
-    2026-12-02T07:29:24Z INFO stage=write s=0.058
-    2026-12-02T07:29:24Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
+    2026-12-02T07:36:15Z INFO stage=head s=0.007
+    2026-12-02T07:36:31Z INFO stage=read s=16.006
+    2026-12-02T07:36:31Z INFO stage=decode s=0.015
+    2026-12-02T07:36:31Z INFO stage=selfcheck s=0.000
+    2026-12-02T07:36:31Z INFO stage=terms s=0.007
+    2026-12-02T07:36:31Z INFO stage=write s=0.051
+    2026-12-02T07:36:31Z INFO block=9631888 spec=497 posts=3 reqs=14 kb=1062 s=16.0 sim_s=0.0 step=1 subnets=128 selfcheck=ok out=out/dtaostats.json
 
 Its `dtaostats.csv` is the golden pin byte for byte; its JSON differs from the pin only in `time` and the
 run's seconds.
 
-`read` is mostly pacing (2 s a request). WARN lines: a retried POST, a skipped run (head not moved), a spec
-change, a self-check mismatch. DEBUG adds no lines of this program's own.
+`read` is mostly pacing (2 s a request); `terms` runs the chain functions for H+1's hook terms. WARN lines:
+a retried POST, a skipped run (head not moved), a spec change, a self-check mismatch. DEBUG adds no lines of
+this program's own.
 
 ## Tests
 
     pip install --require-hashes -r requirements-dev.txt
     python -m pytest
 
-`203 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`204 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.

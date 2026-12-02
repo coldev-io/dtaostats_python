@@ -29,8 +29,9 @@ class State:
 
 class Stages:
     """One INFO line per finished stage of a run, with its elapsed seconds on the client's clock
-    (r3 section 8, C2091 A31 / A43: at most 10 INFO lines a run). Today a run has 5 stages: head, read
-    (POSTs 2 and 3), decode, selfcheck, write; then the summary line. step and sim are not built yet."""
+    (r3 section 8, C2091 A31 / A43: at most 10 INFO lines a run). Today a run has 6 stages: head, read
+    (POSTs 2 and 3), decode, selfcheck, terms (the chain functions for H+1's hook terms), write; then the
+    summary line. step and sim are not built yet."""
 
     def __init__(self, clock):
         self.clock = clock
@@ -69,11 +70,13 @@ def run(client, state, out_dir, netuid=None, now=time.time):
         log.warning("selfcheck failed: %s", "; ".join(mismatches))
     check = {"netuid": checked, "ok": not mismatches, "mismatches": len(mismatches)}
     stages.done("selfcheck")
+    terms = writer.emission_terms(snap)
+    stages.done("terms")
     after = client.counters()
     counters = {key: after[key] - before[key] for key in RUN_KEYS}
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
-    path, subnets = writer.write(out_dir, snap, {**counters, "selfcheck": check}, now())
+    path, subnets = writer.write(out_dir, snap, {**counters, "selfcheck": check}, now(), terms)
     stages.done("write")
     log.info(
         "block=%d spec=%d posts=%d reqs=%d kb=%d s=%.1f sim_s=0.0 step=1 subnets=%d selfcheck=%s out=%s",

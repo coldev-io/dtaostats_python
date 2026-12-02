@@ -101,9 +101,12 @@ def emission_terms(snapshot):
     supply = dict(total_issuance=g["TotalIssuance"], balances_total_issuance=g["Balances.TotalIssuance"])
     credit = issuance_emission(snapshot.block, alpha_in=0, alpha_out=0, alpha_reservoir=0, **supply)  # alpha unused
     rows = {
-        netuid: Subnet(values["NetworksAdded"], values["FirstEmissionBlockNumber"], values["SubtokenEnabled"],
-                       values["NetworkRegistrationAllowed"], values["SubnetEmissionEnabled"],
-                       values["SubnetMechanism"], values["SubnetMovingPrice"], values["MinerBurned"])
+        netuid: Subnet(
+            networks_added=values["NetworksAdded"], first_emission=values["FirstEmissionBlockNumber"],
+            subtoken_enabled=values["SubtokenEnabled"], registration_allowed=values["NetworkRegistrationAllowed"],
+            emission_enabled=values["SubnetEmissionEnabled"], mechanism=values["SubnetMechanism"],
+            moving_price=values["SubnetMovingPrice"], miner_burned=values["MinerBurned"],
+        )
         for netuid, values in snapshot.subnets.items()
     }
     step = gate_and_awards(
@@ -123,7 +126,9 @@ def emission_terms(snapshot):
         )
         terms[netuid] = {
             "emission_share": award["emission_share"],
-            "gate": award["gate"],  # None: a zero demand share under a positive bar has no factor
+            # None for a zero demand share, whatever the bar: the chain computes no factor for it
+            # (subnet_emissions.rs:475, :483); with a zero bar gate.apply_gate would return 1.0 here
+            "gate": None if award["demand_share"] == 0 else award["gate"],
             "tao_emission_rao": int(award["tao_emission_rao"]),
             "etao": etao_split(budget["alpha_out_q32"], values["SubnetEmissionWeights"],
                                values["SubnetGammaEmission"]),
