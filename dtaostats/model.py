@@ -53,6 +53,8 @@ class Subnets:
     queued_root: np.ndarray       # PendingBasketDeposits: credited, waiting for the basket flush
     root_take: np.ndarray         # validator take withheld from root dividends (staked, not queued)
     fast_price: np.ndarray        # SubnetFastMovingPrice: basket price anchor (spot if unset)
+    no_incentive: np.ndarray      # bool: no miner has incentive, validators get the miner slot
+    owner_earns: np.ndarray       # bool: the owner hotkey earned dividends at the last epoch
     owner: list = field(default_factory=list)
     dereg_next: int | None = None  # netuid the chain would deregister next (may be unstarted)
     # globals
@@ -160,6 +162,8 @@ def build(st: ChainState) -> Subnets:
         pending_root=col("PendingRootAlphaDivs", RAO),
         queued_root=np.array([st.pending_basket.get(n, 0) for n in nets]) / RAO,
         root_take=root_take,
+        no_incentive=np.array([not any(S[n]["Incentive"]) for n in nets]),
+        owner_earns=np.array([S[n]["SubnetOwnerHotkey"] in st.earners.get(n, ()) for n in nets]),
         fast_price=np.array([S[n]["SubnetFastMovingPrice"] if S[n]["SubnetFastMovingPrice"]
                              else float(C.balancer_price(S[n]["SubnetAlphaIn"] / RAO, S[n]["SubnetTAO"] / RAO,
                                                          S[n]["SwapBalancer"] / 1e18)) for n in nets]),

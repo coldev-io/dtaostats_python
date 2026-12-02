@@ -74,6 +74,8 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
     root_prop = np.where(sn.root_prop > 0, sn.root_prop,
                          C.root_proportion(sn.root_tao, sn.tao_weight, issuance))
     burn, recycle, owner, validator, miner = sn.split.T
+    validator = np.where(sn.no_incentive, validator + miner, validator)   # see simulate.run
+    miner = np.where(sn.no_incentive, 0.0, miner)
     root_share = C.root_emission_share(validator, root_prop)
     val_alpha = alpha_emission * (validator - root_share)
     tao_emission = sn.tao_in_emission + sn.excess_tao

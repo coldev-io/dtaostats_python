@@ -94,6 +94,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     queue = tile(sn.queued_root)
     flush_tau = root_flush_time(sn)
     fast = tile(sn.fast_price)
+    pend_miner = np.zeros((k_s, sn.n))      # miner incentive earned since the last epoch
     tempo = np.where(sn.tempo > 0, sn.tempo, 0)
     next_epoch = np.where(tempo > 0, np.maximum(sn.last_epoch + tempo, sn.block + 1),
                           np.iinfo(np.int64).max)
@@ -102,6 +103,9 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     enabled = emit & sn.emission_enabled
     miner_burned = np.where(emit, sn.miner_burned, 1.0)
     burn, recycle, owner, validator, miner = sn.split.T
+    # epoch with no miner incentive: validators get the miner slot too (drain_pending)
+    validator = np.where(sn.no_incentive, validator + miner, validator)
+    miner = np.where(sn.no_incentive, 0.0, miner)
     gamma_frac = np.array([sum(f for _, f in g) for g in sn.gamma])
     gamma_sold, gamma_to = _gamma_routes(sn)
     since_start = (sn.block - (sn.first_emission - 1)).astype(float)
@@ -147,11 +151,18 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         pend_root += np.where(root_sell_flag, root_alpha, 0.0)
         val_alpha = alpha_emission * validator - root_alpha
         growth *= 1.0 + val_alpha * (1.0 - sn.validator_take) / np.maximum(div_stake, 1e-9)
-        div_stake = div_stake + val_alpha
+        # stake of the dividend earners also grows by the take on root dividends (staked to
+        # the validators) and, when the owner hotkey validates, by the owner cut; neither
+        # raises the value of a share, both dilute later dividends
+        root_take = np.where(root_sell_flag, root_alpha, 0.0) * sn.root_take
+        div_stake = div_stake + val_alpha + root_take + np.where(sn.owner_earns, alpha_emission * owner, 0.0)
+        pend_miner += alpha_emission * miner * (1.0 - miner_burned)
 
         # -- epochs (run_coinbase.rs::drain_pending) queue root dividends net of take;
         #    the take stays staked on the validator (still held, never sold here)
         due = next_epoch <= block + k
+        miner_paid = np.where(due, pend_miner, 0.0)       # incentive paid at this epoch
+        pend_miner = np.where(due, 0.0, pend_miner)
         if due.any():
             queue = queue + np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
             pend_root = np.where(due, 0.0, pend_root)
@@ -163,8 +174,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         queue = queue - flushed
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion
-        sell = np.where(miner_sell, alpha_emission * miner * (1.0 - miner_burned), 0.0) \
-            + flushed * root_sell
+        sell = np.where(miner_sell, miner_paid, 0.0) + flushed * root_sell
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
         if gamma_to is not None:
             x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,
