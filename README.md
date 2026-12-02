@@ -270,7 +270,7 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
 
-`621 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
+`623 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
 golden-2 run (`tests/test_main.py`): the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it
 (separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer`
 with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own

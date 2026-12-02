@@ -21,7 +21,7 @@ from dtaostats.rpc import Client
 from . import fake_forecast
 from .check_schema import main as check_schema
 from .fakes import BLOCK, FIXTURES, GOLDEN_SPACING, SELFCHECK_NETUID, WRITE_TIME, FakeClock, FakeNode
-from .test_loop import MovingNode, Waits
+from .test_loop import MovingNode, Waits, block_files, tree
 
 WAIT_SECONDS = 60.0
 SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
@@ -290,3 +290,70 @@ def test_main_runs_the_loop_with_a_stand_in_forecast_to_every_scenario_and_horiz
     capsys.readouterr()
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "PASS"
+
+
+# The loop's settings, every one non-default, as main.main reads them from the environment
+SETTINGS = {"POLL_SECONDS": "2.5", "CATCH_UP_BLOCKS": "3", "HORIZONS": "7200,14400", "SIM_WORKERS": "2",
+            "RETENTION_BLOCKS": "2"}
+HEADS = [BLOCK, BLOCK, BLOCK + 5, BLOCK + 7]  # the finalized head at each poll; then the stop flag
+STAGES = ["head", "read", "decode", "selfcheck", "terms", "forecast", "write"]
+
+
+@pytest.mark.parametrize("level", ["DEBUG", "WARNING"])
+def test_main_runs_the_loop_with_every_loop_setting_from_the_environment(tmp_path, monkeypatch, capsys, level):
+    """main.main in loop mode with POLL_SECONDS, CATCH_UP_BLOCKS, HORIZONS, SIM_WORKERS, RETENTION_BLOCKS and
+    LOG_LEVEL all set and none at its default, on a MovingNode with the stand-in forecast (fake_forecast.fast): the
+    wait after a poll that finds nothing new is POLL_SECONDS; a head 5 blocks on, past the catch-up bound of 3, is
+    one jump with its WARN line, and one 2 blocks on is caught up; the forecast is built from the settings
+    (HORIZONS, SIM_WORKERS); blocks/ keeps the newest RETENTION_BLOCKS files; and the log on stderr is main's own,
+    at LOG_LEVEL: at DEBUG the start line, the forecast's start line and a stage line per stage of each block; at
+    WARNING the jump's WARN line alone."""
+    waits, made, make = [], [], runner.Forecast
+
+    def client(url, spacing, stop=None):
+        clock = FakeClock()
+        waits.append(Waits(clock, stop))
+        stop.wait = waits[-1]  # the loop's waits: recorded, on the fake clock
+        return Client(url, spacing=spacing, post=MovingNode(HEADS, stop), clock=clock, sleep=clock.sleep, stop=stop)
+
+    def forecast(settings):
+        made.append((settings.horizons, settings.sim_workers))
+        return make(settings, fake_forecast.fast)
+
+    monkeypatch.setattr(main, "Client", client)
+    monkeypatch.setattr(main.runner, "Forecast", forecast)
+    monkeypatch.setattr(main.signal, "signal", lambda signum, handler: None)
+    for name in (*config.DEFAULTS, *choices.OPTIONS):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {**SETTINGS, "NODE_URL": "http://node.invalid", "OUT_DIR": str(tmp_path),
+                        "LOG_LEVEL": level}.items():
+        monkeypatch.setenv(name, value)
+    root = logging.getLogger()  # no handler, so main's own logging setup takes effect: its level, its stderr
+    handlers, before = root.handlers[:], root.level
+    root.handlers = []
+    try:
+        capsys.readouterr()
+        assert main.main(["--selfcheck-netuid", str(SELFCHECK_NETUID)]) == 0
+    finally:
+        root.handlers = handlers
+        root.setLevel(before)
+    lines = [line.split(" ", 1)[1] for line in capsys.readouterr().err.splitlines()]  # without the time stamp
+    assert [wait.seen for wait in waits] == [[0.0, 2.5, 0.0, 0.0]]
+    assert made == [((7200, 14400), 2)]
+    assert [path for path in tree(tmp_path) if path.startswith("blocks/")] == block_files(BLOCK + 6, BLOCK + 7)
+    assert json.loads((tmp_path / "state" / "loop.json").read_text()) == {"block": BLOCK + 7}
+    jump = (f"WARNING jumped from block {BLOCK} to the finalized head {BLOCK + 5}: 4 blocks skipped "
+            f"({BLOCK + 1}..{BLOCK + 4}), more than the catch-up bound of 3")
+    if level == "WARNING":
+        assert lines == [jump]
+        return
+    assert lines[0] == ("INFO dtaostats 0.1.0 loop: NODE_URL=http://node.invalid REQUEST_SPACING=0.0 POLL_SECONDS=2.5 "
+                        "RETENTION_BLOCKS=2 CATCH_UP_BLOCKS=3 HORIZONS=7200,14400 SIM_WORKERS=2 "
+                        f"OUT_DIR={tmp_path} LOG_LEVEL=DEBUG spec=497")
+    assert (f"INFO forecast start block={BLOCK} scenarios=none,root,root_miner workers=2 horizons=7200,14400"
+            in lines)
+    assert [line.split()[1] for line in lines if line.startswith("INFO block=")] == [
+        f"block={n}" for n in (BLOCK, BLOCK + 5, BLOCK + 6, BLOCK + 7)]
+    assert jump in lines
+    stages = [line.split()[1] for line in lines if line.startswith("DEBUG stage=")]
+    assert stages == [f"stage={name}" for name in STAGES] * 4
