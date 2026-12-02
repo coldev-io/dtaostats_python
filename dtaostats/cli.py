@@ -55,6 +55,9 @@ def parse_args(argv=None):
                         "(default), or all alpha held without take (dtaostats.io)")
     c.add_argument("--takeover-tao", type=float, default=float(env("DTAOSTATS_TAKEOVER_TAO", "3000")),
                    metavar="TAO", help="budget TH of the takeover columns (default 3000)")
+    p.add_argument("--json-extras", action="store_true", default=env("DTAOSTATS_JSON_EXTRAS") == "1",
+                   help="put every per-subnet key in dtaostats.json, not only the core set "
+                        "(the CSV always has all; env DTAOSTATS_JSON_EXTRAS=1)")
     p.add_argument("--save-snapshot", metavar="FILE",
                    help="also save the raw storage that was read (gzip JSON) for offline replays")
     p.add_argument("--from-snapshot", metavar="FILE", help="run offline from a saved snapshot")
@@ -95,9 +98,9 @@ async def generate(source, block: int, block_hash: str, spec: int, args) -> tupl
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": spec, "simulation_step_blocks": args.step,
             "simulation_days": args.days, "choices": dataclasses.asdict(args.choices),
-            **chain_info}
+            "json_extras": args.json_extras, **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2)}
-    return (output.render_json(block, st.timestamp, per_subnet, summary, meta),
+    return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
             output.render_csv(per_subnet), timings)
 
 

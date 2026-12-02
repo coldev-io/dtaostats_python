@@ -151,6 +151,14 @@ class GoldenTest(unittest.TestCase):
         rows = output.render_csv(self.out).splitlines()
         self.assertEqual(len(rows), 1 + len(self.out))
         self.assertTrue(rows[0].startswith("sn,registered_at,price,low_price,"))
+        # the CSV carries every key; the default JSON the core set, --json-extras all
+        csv_keys = {k for _, k, _ in output.CSV_COLUMNS if isinstance(k, str)}
+        self.assertEqual(set(self.out[1]) - csv_keys, set())
+        self.assertEqual(set(doc["sn1"]), set(output.JSON_CORE))
+        full = json.loads(output.render_json(self.sn.block, 0.0, self.out, self.summary, {}, True))
+        self.assertEqual(set(full["sn1"]), set(self.out[1]))
+        self.assertEqual(full["sn1"]["tao_locked"], self.out[1]["tao_locked"])
+        self.assertAlmostEqual(full["sn1"]["yield_per_day"], self.out[1]["yield_per_day"], places=6)
 
 
 def regenerate():

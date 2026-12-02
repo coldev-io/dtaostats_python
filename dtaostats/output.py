@@ -75,20 +75,66 @@ CSV_COLUMNS = [
     ("takeover_possible", "takeover_possible", "bool"),
     ("takeover_alpha", "takeover_alpha", "num"),
     ("takeover_tao", "takeover_tao", "num"),
+    ("yield_4wpct", "yield_4wpct", "num"),
+    ("alpha_in_emission", "alpha_in_emission", "num"),
+    ("gamma_share", "gamma_share", "num"),
+    ("gamma_targets", "gamma_targets", "str"),
+    ("dividend_stake", "dividend_stake", "num"),
+    ("validator_take", "validator_take", "num"),
+    ("emitting", "emitting", "bool"),
+    ("owner_lock_refund", "owner_lock_refund", "bool"),
+    ("age_days", "age_days", "pct"),
+    ("owner", "owner", "str"),
 ]
 
+# Per-subnet keys of dtaostats.json by default: the original JSON's keys, the metric
+# columns of the original CSV, and what a page needs for the dereg and takeover markers.
+# Everything else (emission diagnostics, takeover-simulation inputs, strings) is in the
+# CSV always and in the JSON with --json-extras. SCHEMA.md lists every key.
+JSON_CORE = (
+    # original dtaostats.json
+    "price", "trading_price", "low_price", "tao_in", "alpha_in", "alpha_out", "alpha_held",
+    "alpha_burned", "alpha_ratio", "tao_locked", "tao_dereg_excess", "liq_price", "root_prop",
+    "yield_4wpct", "burnpct",
+    # original dtaostats.csv (CSV column = key + "%" where the column is a percentage)
+    "registered_at", "eq_price", "alpha_protocol", "yield_per_day", "yield_per_week",
+    "yield_per_4week", "yield_per_year", "price_drop_one_day", "price_drop_one_week",
+    "price_drop_four_weeks", "net_yield_per_4week", "miner_burn", "est_yield_per_4week",
+    "underwater",
+    # additions
+    "moving_price", "dereg_rank", "immune", "dereg_unfavorable",
+    "price_drop_four_weeks_no_root_sell", "net_yield_per_4week_no_root_sell",
+    "takeover_possible",
+)
 
-def render_json(block: int, timestamp: float, metrics: dict, summary: dict, meta: dict) -> str:
+
+# Simulated values carry model error far above 1e-7; 7 significant digits are plenty.
+FORECAST_KEYS = frozenset((
+    "yield_4wpct", "yield_per_day", "yield_per_week", "yield_per_4week", "price_drop_one_day",
+    "price_drop_one_week", "price_drop_four_weeks", "net_yield_per_4week", "est_yield_per_4week",
+    "price_drop_four_weeks_no_root_sell", "net_yield_per_4week_no_root_sell",
+))
+
+
+def _round(m: dict) -> dict:
+    return {k: float(f"{v:.7g}") if k in FORECAST_KEYS and isinstance(v, float) else v
+            for k, v in m.items()}
+
+
+def render_json(block: int, timestamp: float, metrics: dict, summary: dict, meta: dict,
+                extras: bool = False) -> str:
     """{time, block, <summary scalars>, sn1: {...}, ..., meta: {...}}.
 
     Summary numbers are top-level scalars (frontends append those to the summary
-    line); run details go in the nested "meta" object.
+    line); run details go in the nested "meta" object. Per subnet only JSON_CORE
+    keys unless `extras`.
     """
     doc = {"time": timestamp, "block": block, **summary}
     for netuid in sorted(metrics):
-        doc[f"sn{netuid}"] = metrics[netuid]
+        m = metrics[netuid]
+        doc[f"sn{netuid}"] = _round(m if extras else {k: m[k] for k in JSON_CORE if k in m})
     doc["meta"] = meta
-    return json.dumps(doc, allow_nan=False)
+    return json.dumps(doc, allow_nan=False, separators=(",", ":"))
 
 
 def _cell(m: dict, netuid: int, key, kind: str) -> str:
@@ -106,6 +152,8 @@ def _cell(m: dict, netuid: int, key, kind: str) -> str:
         return str(bool(v))
     if kind == "int":
         return str(int(v))
+    if kind == "str":
+        return str(v)
     return repr(float(v))
 
 
