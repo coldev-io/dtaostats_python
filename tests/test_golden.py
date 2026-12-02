@@ -94,6 +94,12 @@ class GoldenTest(unittest.TestCase):
             metrics.Choices(root_sell=1.5)
         with self.assertRaises(ValueError):
             metrics.Choices(alpha_held="bogus")
+        with self.assertRaises(ValueError):
+            metrics.Choices(miner_sell="some")
+        # most incentive lands on the miners' own hotkeys; on some subnets none does
+        own = self.sn.miner_own
+        self.assertTrue(np.all((own >= 0) & (own <= 1)))
+        self.assertGreater(np.median(own), 0.5)
         out, _, _ = metrics.compute(self.sn, step=360, choices=metrics.Choices(
             root_sell=0.0, alpha_held="staked-only", alpha_burned="counter"))
         with open(REFERENCE) as f:

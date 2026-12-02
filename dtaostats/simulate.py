@@ -53,7 +53,7 @@ CHECKPOINT_DAYS = (1, 7, 28)
 @dataclass(frozen=True)
 class Scenario:
     root_sell: float = 0.0     # fraction of root dividends claimed and sold (0..1)
-    miner_sell: bool = False
+    miner_sell: bool = False   # miners sell the incentive staked on their own hotkeys
 
 
 @dataclass
@@ -178,7 +178,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         flushed = moved.sum(axis=1)
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion
-        sell = np.where(miner_sell, miner_paid, 0.0) + flushed * root_sell
+        sell = np.where(miner_sell, miner_paid * sn.miner_own, 0.0) + flushed * root_sell
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
         if gamma_to is not None:
             x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,

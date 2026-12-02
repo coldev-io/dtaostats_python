@@ -29,13 +29,15 @@ class Choices:
     alpha_burned: str = "conservation"   # or "counter": AlphaAssets.AlphaBurned
     yield_base: str = "dividend-stake"   # or "held": all alpha held, no validator take
     takeover_tao: float = 3000.0         # TH of the takeover columns
+    miner_sell: str = "own-hotkey"       # or "all": also incentive autostaked elsewhere
 
     def __post_init__(self):
         if not 0.0 <= self.root_sell <= 1.0:
             raise ValueError("root_sell must be within [0, 1]")
         for name, allowed in (("alpha_held", ("with-pending", "staked-only")),
                               ("alpha_burned", ("conservation", "counter")),
-                              ("yield_base", ("dividend-stake", "held"))):
+                              ("yield_base", ("dividend-stake", "held")),
+                              ("miner_sell", ("own-hotkey", "all"))):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name} must be one of {allowed}")
 
@@ -47,6 +49,8 @@ def compute(sn: Subnets, step: int = 20, days: int = 28,
         z = np.zeros(sn.n)       # pending alpha, root dividends in the pipeline included, ignored
         sn = dataclasses.replace(sn, pending=z, pending_root=z,
                                  basket_queue=np.zeros_like(sn.basket_queue))
+    if choices.miner_sell == "all":
+        sn = dataclasses.replace(sn, miner_own=np.ones(sn.n))
     if choices.yield_base == "held":
         sn = dataclasses.replace(sn, dividend_stake=sn.staked + sn.protocol + sn.pending,
                                  validator_take=np.zeros(sn.n))
