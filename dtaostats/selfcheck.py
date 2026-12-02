@@ -1,4 +1,4 @@
-"""Self-checks (r3 section 7.4): the chain's own runtime answers at H against what this program computes
+"""Self-checks: the chain's own runtime answers at H against what this program computes
 from the storage read at H, with the chain's integer arithmetic (dtaostats.chain).
 
 Every run: current_alpha_price_all = the floored spot price of every subnet, root included

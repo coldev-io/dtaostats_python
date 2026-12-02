@@ -59,6 +59,18 @@ def _tao_usd_price(r):
     return {"accepted": r.u64(), "feed": r.u64(), "fed_at": r.u64()}  # TaoUsdPriceState, lib.rs:771
 
 
+# EpochConsensus (lib.rs:654-661): the variants in index order. SubnetEpochConsensus is a ValueQuery with the default
+# Yuma (lib.rs:3090): an absent key reads as Yuma.
+EPOCH_CONSENSUS = ("Yuma", "Null")
+
+
+def _epoch_consensus(r):
+    index = r.u8()
+    if index >= len(EPOCH_CONSENSUS):
+        raise ScaleError(f"EpochConsensus has no variant {index}")
+    return EPOCH_CONSENSUS[index]
+
+
 def _default_emission_weights():
     """default_emission_weights() (subnets/emission_weights.rs:256) with InitialSubnetOwnerCut 11_796."""
     owner = 11_796 * U64_MAX // 65_535
@@ -131,6 +143,8 @@ SUBNET_ITEMS = (  # read for every netuid, root included
     Item("Swap", "FeeRate", Reader.u16, 33, twox64concat),  # DefaultFeeRate, swap/src/pallet/mod.rs:97
     Item("AlphaAssets", "AlphaRecycled", Reader.u64, 0, twox64concat),
     Item("AlphaAssets", "TotalAlphaIssuance", Reader.u64, 0, twox64concat),
+    Item(SM, "TotalAlphaStaked", Reader.u64, 0, identity),  # lib.rs:2259-2262: the alpha staked on the subnet
+    Item(SM, "SubnetEpochConsensus", _epoch_consensus, "Yuma", identity),  # lib.rs:3090
 )
 
 NETWORKS_ADDED_PREFIX = storage_key(SM, "NetworksAdded")

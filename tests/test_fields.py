@@ -1,10 +1,11 @@
-"""Function 1 (fields.snapshot_fields) against the chain's own report at the same hash; function 14's rules."""
+"""fields.snapshot_fields against the chain's own report (DynamicInfo) at the same hash, and the rules of
+fields.site_metrics and of the modelling choices' legacy inputs (fields.legacy_inputs)."""
 
 import ast
 import dataclasses
 import pathlib
 
-from dtaostats import fields, reads, writer
+from dtaostats import choices, fields, reads, writer
 from dtaostats.chain.fixed import U64_MAX, udiv
 from dtaostats.decode import decode
 from .fakes import SELFCHECK_NETUID, _recorded
@@ -14,7 +15,7 @@ COMPACTS = (("tempo", 16), ("last_step", 64), ("blocks_since_last_step", 64), ("
             ("alpha_out", 64), ("tao_in", 64), ("alpha_out_emission", 64), ("alpha_in_emission", 64),
             ("tao_in_emission", 64), ("pending_alpha_emission", 64), ("pending_root_emission", 64),
             ("subnet_volume", 128), ("network_registered_at", 64))
-# DynamicInfo field -> the function-1 field it reports (dynamic_info.rs:55-72)
+# DynamicInfo field -> the fields.snapshot_fields field it reports (dynamic_info.rs:55-72)
 SAME = {"tempo": "tempo", "last_step": "last_step", "alpha_in": "alpha_in", "alpha_out": "alpha_out",
         "tao_in": "tao_in", "alpha_out_emission": "last_participant_alpha", "alpha_in_emission": "last_pool_alpha",
         "tao_in_emission": "last_pool_tao", "network_registered_at": "registered_at", "moving_price": "moving_price"}
@@ -70,14 +71,14 @@ def test_snapshot_fields_equal_the_chains_dynamic_info_at_the_same_hash(node, cl
 
 
 def test_the_pending_alpha_oracle_saturates_as_dynamic_info_does():
-    """gpt-1 fn 1/14 NOTE 2: server u64::MAX + validator 1 is reported as u64::MAX, not 2^64."""
+    """Server u64::MAX + validator 1 is reported as u64::MAX, not 2^64."""
     assert pending_alpha(U64_MAX, 1) == pending_alpha(U64_MAX - 1, 1) == U64_MAX
     assert pending_alpha(U64_MAX - 2, 1) == U64_MAX - 1 and pending_alpha(2, 3) == 5
 
 
 def test_snapshot_fields_leaves_root_out_by_its_netuid(node, client):
-    """gpt-1 fn 1/14 NOTE 1: golden-2 root has FirstEmissionBlockNumber None but SubtokenEnabled true, so
-    not_started keeps it. Fed all 132 decoded entries with root inside, function 1 still gives the 128 rows."""
+    """Golden-2 root has FirstEmissionBlockNumber None but SubtokenEnabled true, so not_started keeps it. Fed all
+    132 decoded entries with root inside, fields.snapshot_fields still gives the 128 rows."""
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
     every = dataclasses.replace(snap, subnets={0: snap.root, **snap.subnets})
     assert len(every.subnets) == 132 and fields.not_started(every) == [57, 109, 131]
@@ -99,23 +100,63 @@ SITE_ROW = dict(tao_in=3.0, alpha_in=10.0, alpha_out=6.0, alpha_held=5.0, alpha_
                 weight=(1, 2), registered_at=1, refund_block=2, miner_burned=0.5, miner_slot=0.41)
 
 
-def test_burnpct_uses_the_subnets_own_miner_slot():
-    """D15: burnpct = the miner slot x MinerBurned. A 0.41 slot gives today's 0.41 x miner_burn / 100; another
-    slot gives its own share (SN72's owner-set 33.001% slot)."""
+def test_burnpct_is_the_chosen_miner_share_times_minerburned():
+    """burnpct = a miner share x MinerBurned. BURN_PCT=site (the default): the site's flat 0.41, today's 0.41 x
+    miner_burn / 100. BURN_PCT=slot: the subnet's own miner slot as the U96F32 fraction the chain applies
+    (run_coinbase.rs:380): 0.41000229 for the v497 default slot, its own share for another (SN72's owner-set
+    33.001% slot)."""
     assert fields.site_metrics(**SITE_ROW)["burnpct"] == 0.41 * 0.5
     assert fields.site_metrics(**{**SITE_ROW, "miner_slot": 0.33001})["burnpct"] == 0.33001 * 0.5
-    # the writer passes the U96F32 fraction the chain applies to the slot; the v497 default slot is 0.41000229
     default = udiv(fields.canonical_weights()[4], U64_MAX, 32) / 2**32
     assert round(default, 8) == 0.41000229
     values = {"SubnetTAO": 3, "SubnetAlphaIn": 10, "SubnetAlphaOut": 6, "AlphaAssets.AlphaBurned": 1,
               "SubnetProtocolAlpha": 0, "Swap.SwapBalancer": 5 * 10**17, "NetworkRegisteredAt": 1,
               "MinerBurned": 1 << 31, "SubnetEmissionWeights": None}
     row = fields.subnet_fields({**dict.fromkeys(fields.DIRECT.values(), 0), **values})
-    assert writer.subnet_metrics(row, refund_block=2)["burnpct"] == default * 0.5
+    assert fields.own_miner_share(row) == default
+    for burn_pct, share in (("site", 0.41), ("slot", default)):
+        inputs = fields.legacy_inputs(1, row, choices.Choices(burn_pct=burn_pct), 0.0)
+        assert inputs["miner_share"] == share
+        assert writer.subnet_metrics(row, 2, inputs)["burnpct"] == share * 0.5
+
+
+def test_the_two_late_maps_read_their_storage_defaults_when_absent():
+    """TotalAlphaStaked (a ValueQuery u64, lib.rs:2259-2262) reads 0 and SubnetEpochConsensus (ValueQuery, default
+    Yuma, lib.rs:654-661) reads Yuma when a recording does not hold them; only Null gives the drain note."""
+    values = {key: 1 for key in fields.DIRECT.values() if key not in fields.LATE_DEFAULTS}
+    row = fields.subnet_fields({**values, "SubnetEmissionWeights": None})
+    assert (row["alpha_staked"], row["epoch_consensus"]) == (0, "Yuma")
+    assert fields.drain_note(row) is None
+    assert fields.drain_note({**row, "epoch_consensus": "Null"}) == (
+        "null consensus: if no UID holds stake, this drain goes to miners, not validators")
+
+
+def test_legacy_inputs_follow_the_choices():
+    """alpha_out 600, alpha_in 1000, AlphaBurned 100, TotalAlphaStaked 495, protocol 5 (alpha), RootProp 1/2. The
+    site's alpha_out patch is 17,473 alpha on netuids 1 to 64, 4,950 on 65, 2,003 on 66 and none above; the site's
+    alpha_held is TotalAlphaStaked + protocol, its alpha_burned the chosen alpha_out less that, its root_prop
+    R w / (R w + alpha_in + the chosen alpha_out), undefined (None) when that sum is 0."""
+    rao = 10**9
+    row = {"alpha_out": 600 * rao, "alpha_in": 1000 * rao, "alpha_burned": 100 * rao, "alpha_staked": 495 * rao,
+           "alpha_protocol": 5 * rao, "root_prop": 1 << 31, "miner_slot": fields.canonical_weights()[4]}
+    chain = fields.legacy_inputs(1, row, choices.DEFAULT, 400.0)
+    assert chain == {"alpha_out": 600 * rao, "alpha_held": 500 * rao, "alpha_burned": 100 * rao,
+                     "site_root_prop": 0.2, "root_prop": 0.2, "miner_share": 0.41}
+    for netuid, patch in ((1, 17_473), (64, 17_473), (65, 4_950), (66, 2_003), (67, 0), (0, 0)):
+        site = fields.legacy_inputs(netuid, row, choices.Choices(alpha_out="site"), 400.0)
+        assert (site["alpha_out"], site["alpha_burned"]) == ((600 + patch) * rao, (100 + patch) * rao)
+        assert site["site_root_prop"] == site["root_prop"] == 400 / (400 + 1000 + 600 + patch)
+    counters = choices.Choices(alpha_held="unburned", alpha_burned="counter", root_prop="stored", burn_pct="slot")
+    assert fields.legacy_inputs(1, row, counters, 400.0) == {
+        "alpha_out": 600 * rao, "alpha_held": 500 * rao, "alpha_burned": 100 * rao, "site_root_prop": 0.2,
+        "root_prop": 0.5, "miner_share": fields.own_miner_share(row)}
+    empty = {**row, "alpha_out": 0, "alpha_in": 0}
+    assert fields.legacy_inputs(67, empty, choices.DEFAULT, 0.0)["root_prop"] is None
+    assert fields.legacy_inputs(67, empty, choices.Choices(root_prop="stored"), 0.0)["root_prop"] == 0.5
 
 
 def test_open_fields_are_null_and_the_site_fitted_ones_are_kept():
-    """D00: every OPEN field is None (an empty CSV cell); TH and TH0f are kept (128 of 128, test_site.py)."""
+    """Every OPEN field is None (an empty CSV cell); TH and TH0f are kept (128 of 128, test_site.py)."""
     metrics = fields.site_metrics(**SITE_ROW)
     assert {key: metrics[key] for key in fields.OPEN} == dict.fromkeys(fields.OPEN)
     assert (metrics["TH"], metrics["TH0f"]) == (3000, 1000.0)
@@ -123,7 +164,7 @@ def test_open_fields_are_null_and_the_site_fitted_ones_are_kept():
 
 
 def test_liq_price_switches_regime_after_the_refund_block():
-    """D04 (staking/remove_stake.rs:733-744): registered at or before TaoInRefundDeploymentBlock -> T / Hd;
+    """staking/remove_stake.rs:733-744: registered at or before TaoInRefundDeploymentBlock -> T / Hd;
     after it -> T / (A + Hd), the site's skull rows."""
     before = fields.site_metrics(**{**SITE_ROW, "registered_at": 2})
     after = fields.site_metrics(**{**SITE_ROW, "registered_at": 3})
@@ -132,9 +173,9 @@ def test_liq_price_switches_regime_after_the_refund_block():
 
 
 def test_inconsistent_holdings_are_undefined_never_a_negative_number():
-    """gpt-1 fn 1/14 SHOULD 3: T 120, A 60, Hd 60. P 121 (P > A + Hd) gave tao_locked -7200 and low_price 7200, P 120
-    (P = A + Hd) a silent 0. Both are UNDEFINED: 0.0 (r3: a legacy key is never null), named with their denominator,
-    and so is the percent made from low_price; the ratios that do not divide by A + Hd - P stay."""
+    """T 120, A 60, Hd 60. P 121 (P > A + Hd) gave tao_locked -7200 and low_price 7200, P 120 (P = A + Hd) a silent
+    0. Both are UNDEFINED: 0.0 (a legacy key is never null), named with their denominator, and so is the percent
+    made from low_price; the ratios that do not divide by A + Hd - P stay."""
     row = {**SITE_ROW, "tao_in": 120.0, "alpha_in": 60.0, "alpha_out": 70.0, "alpha_held": 60.0, "alpha_burned": 10.0}
     why = "alpha_in + alpha_held - alpha_protocol <= 0"
     for protocol in (121.0, 120.0):
@@ -147,7 +188,7 @@ def test_inconsistent_holdings_are_undefined_never_a_negative_number():
 
 
 def test_every_zero_denominator_is_undefined_and_named():
-    """SHOULD 3: each zero denominator of site_metrics gives 0.0 and its name in `undefined`; a ratio of an
+    """Each zero denominator of site_metrics gives 0.0 and its name in `undefined`; a ratio of an
     undefined value is undefined with it, under the first cause."""
     def undefined(**change):
         return fields.site_metrics(**{**SITE_ROW, **change})["undefined"]
@@ -167,11 +208,12 @@ def test_every_zero_denominator_is_undefined_and_named():
 
 
 def test_a_negative_alpha_held_is_undefined_in_every_output_that_uses_it():
-    """cm round 7b: alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters v497 never compares, so it can
-    be negative. Then alpha_held and every output that uses it are UNDEFINED, named "alpha_held < 0" (also where
-    A + Hd - P <= 0), 0.0 here, in both D04 regimes; the outputs without it (price, alpha_burned_pct, TH0f) stay."""
+    """With ALPHA_HELD=unburned, alpha_held = SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters v497 never
+    compares, so it can be negative. Then alpha_held and every output that uses it are UNDEFINED, named
+    "alpha_held < 0" (also where A + Hd - P <= 0), 0.0 here, in both liq_price regimes; the outputs without it
+    (price, alpha_burned_pct, TH0f) stay."""
     held = dict.fromkeys(fields.USES_HELD, "alpha_held < 0")
-    for registered_at in (1, 3):  # D04 regime a (T / Hd), regime b (T / (A + Hd))
+    for registered_at in (1, 3):  # liq_price regime a (T / Hd), regime b (T / (A + Hd))
         metrics = fields.site_metrics(**{**SITE_ROW, "alpha_held": -1.0, "registered_at": registered_at})
         assert metrics["undefined"] == held
         assert [metrics[key] for key in fields.USES_HELD[1:]] == [0.0] * 8

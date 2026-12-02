@@ -12,6 +12,7 @@ from dtaostats import main
 from dtaostats.decode import Reader, decode, storage_key
 from dtaostats.rpc import Client
 from .fakes import PAIR3, SELFCHECK_NETUID, FakeClock, FakeNode
+from .test_reads import unrecorded_at_pair3
 
 H, H1 = 9_632_519, 9_632_520
 
@@ -27,7 +28,7 @@ def test_the_refreshed_bar_the_writer_shows_at_h_is_the_bar_the_chain_stored_at_
     client = Client("http://node.invalid", post=node, clock=clock, sleep=clock.sleep)
     main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID, now=lambda: 1_796_200_000.0)
     doc = json.loads((tmp_path / "dtaostats.json").read_text())
-    assert node.unknown_keys == set()
+    assert node.unknown_keys == unrecorded_at_pair3()  # TotalAlphaStaked and SubnetEpochConsensus: answered absent
     assert (doc["block"], doc["meta"]["selfcheck"]["ok"]) == (H, True)
     assert doc["emission_gate_bar_bits"] == str(87_712_833_055_429_284)  # the bar the chain stored at H
     assert doc["next"] == {"EmissionGateBar": str(bar_at_h1)}

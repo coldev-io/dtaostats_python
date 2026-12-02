@@ -1,5 +1,5 @@
-"""SCHEMA r1d, the contract P1, P2 and P3 share (schema/dtaostats.schema.json; P1 and P3 copy r1d at the worker3
-post), checked by the team's stdlib checker (tests/check_schema.py, an unchanged copy)."""
+"""The file schema (schema/dtaostats.schema.json), the contract every dtaostats.json meets, checked by the
+standard-library checker tests/check_schema.py (an unchanged copy)."""
 
 import hashlib
 import json
@@ -11,30 +11,31 @@ from dtaostats import writer
 from .check_schema import main as check_schema
 from .fakes import FIXTURES
 from .test_main import golden_run
-from .test_writer import RAO, RUN, VALUES, snapshot
+from .test_writer import COUNTERS, RAO, VALUES, snapshot
 
 SCHEMA = Path(__file__).resolve().parents[1] / "schema" / "dtaostats.schema.json"
 CHECKER = Path(__file__).with_name("check_schema.py")
 BITS, SIGNED = "#/$defs/bits", "#/$defs/signedBits"
 NULLABLE = ("eq_price", "low_ratio_pct", "liq_ratio_pct", "alpha_burned_pct", "yield_per_day", "yield_per_week",
             "yield_per_4week", "yield_per_year")
+RAO_PATTERN = "^(0|[1-9][0-9]*)$"
 
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_the_schema_and_the_checker_are_the_r1d_files():
-    assert sha256(SCHEMA).startswith("ed994bd52642")
+def test_the_schema_and_the_checker_are_the_pinned_files():
+    assert sha256(SCHEMA).startswith("b8a7278743ee")
     assert sha256(CHECKER).startswith("80d858823058")
 
 
 def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
-    """--p2: meta is required (Addendum C1); every key of all 128 rows is checked."""
+    """--p2: meta is required; every key of all 128 rows is checked."""
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=8704 mismatches=0", "PASS"]
+    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=9344 mismatches=0", "PASS"]
 
 
 def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):
@@ -47,7 +48,7 @@ def test_the_site_capture_of_golden_block_2_passes_in_schema_only_mode(capsys):
 
 
 def test_only_the_signed_storage_item_takes_signed_bits():
-    """r1d delta c: every bits key by the v497 type of its value. Signed: SubnetMovingPrice, I96F32
+    """Every bits key by the v497 type of its value. Signed: SubnetMovingPrice, I96F32
     (subtensor lib.rs:2092-2093). Unsigned: EmissionGateBar U64F64 (lib.rs:2519), the spot current_price U64F64
     (swap pallet/impls.rs:22), RootProp U96F32 (lib.rs:2108-2109), SwapBalancer = Balancer { quote: Perquintill }
     (swap pallet/mod.rs:110-111, balancer.rs:66-68), the shares U64F64 (subnet_emissions.rs:354, :63-70) and the
@@ -68,12 +69,15 @@ def test_only_the_signed_storage_item_takes_signed_bits():
 
 
 def synthetic(tmp_path):
-    """The writer tests' snapshot: sn4 = VALUES (a negative SubnetMovingPrice), sn7 P > A + Hd and sn8 P = A + Hd
-    (undefined low_price, tao_locked and low_ratio_pct). Its JSON as a dict."""
+    """The writer tests' snapshot, with alpha_held and alpha_burned from the chain's counters: sn4 = VALUES (a
+    negative SubnetMovingPrice), sn7 P > A + Hd and sn8 P = A + Hd (undefined low_price, tao_locked and
+    low_ratio_pct), sn9 AlphaAssets.AlphaBurned 150 above SubnetAlphaOut 100 (alpha_held -50: alpha_held_rao and the
+    observed ratios made from it null). Its JSON as a dict."""
     pool = {**VALUES, "SubnetTAO": 120 * RAO, "SubnetAlphaIn": 60 * RAO, "SubnetAlphaOut": 70 * RAO,
             "AlphaAssets.AlphaBurned": 10 * RAO}
-    subnets = {4: VALUES, 7: {**pool, "SubnetProtocolAlpha": 121 * RAO}, 8: {**pool, "SubnetProtocolAlpha": 120 * RAO}}
-    writer.write(str(tmp_path), snapshot(subnets), RUN, 1_796_183_300.25)
+    subnets = {4: VALUES, 7: {**pool, "SubnetProtocolAlpha": 121 * RAO}, 8: {**pool, "SubnetProtocolAlpha": 120 * RAO},
+               9: {**VALUES, "SubnetAlphaOut": 100 * RAO, "AlphaAssets.AlphaBurned": 150 * RAO}}
+    writer.write(str(tmp_path), snapshot(subnets), COUNTERS, 1_796_183_300.25)
     return json.loads((tmp_path / "dtaostats.json").read_text())
 
 
@@ -91,12 +95,34 @@ def check(tmp_path, capsys, doc, change=None):
     return code, [line for line in capsys.readouterr().out.splitlines() if line.startswith("MISMATCH")]
 
 
-def test_undefined_ratios_and_a_negative_moving_price_pass(tmp_path, capsys):
-    """r1d deltas a and c: null in the 4 observed ratios and a negative I96F32 moving price are valid."""
+def test_undefined_ratios_a_negative_alpha_held_and_a_negative_moving_price_pass(tmp_path, capsys):
+    """null in the observed ratios, the yields and alpha_held_rao, and a negative I96F32 moving price are valid."""
     doc = synthetic(tmp_path)
     assert doc["sn4"]["observed"]["moving_price_bits"] == "-1073741824"
     assert [doc[f"sn{n}"]["observed"]["low_ratio_pct"] for n in (7, 8)] == [None, None]
+    assert [doc["sn9"]["observed"][key] for key in ("alpha_held_rao", "eq_price", "yield_per_day")] == [None] * 3
     assert check(tmp_path, capsys, doc) == (0, [])
+
+
+def test_the_schema_lets_exactly_the_observed_keys_the_writer_can_leave_undefined_be_null():
+    """eq_price, the three ratios and the four yields (numbers), and alpha_held_rao (a rao string); every other
+    observed key the writer writes is never null (gate and gate_bits are left out instead)."""
+    schema = json.loads(SCHEMA.read_text())
+    observed = schema["$defs"]["observed"]["properties"]
+    types = {key: [node["type"]] if isinstance(node.get("type"), str) else node.get("type", [])
+             for key, node in observed.items()}
+    nullable = {key for key, names in types.items() if "null" in names}
+    assert nullable == {*NULLABLE, "alpha_held_rao"} and set(nullable) <= set(writer.OBSERVED_KEYS)
+    assert observed["alpha_held_rao"]["type"] == ["string", "null"]
+    assert observed["alpha_held_rao"]["pattern"] == schema["$defs"]["rao"]["pattern"] == RAO_PATTERN
+
+
+@pytest.mark.parametrize("value, why", [(-50, "type integer, schema wants string|null"),
+                                        ("-50000000000", f"value '-50000000000' does not match {RAO_PATTERN}"),
+                                        ("050", f"value '050' does not match {RAO_PATTERN}")])
+def test_alpha_held_rao_is_a_rao_string_or_null(tmp_path, capsys, value, why):
+    where = "sn9.observed.alpha_held_rao"
+    assert check(tmp_path, capsys, synthetic(tmp_path), (where, value)) == (1, [f"MISMATCH {where}: {why}"])
 
 
 @pytest.mark.parametrize("value", ["-0", "01", "-01"])

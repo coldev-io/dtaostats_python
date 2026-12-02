@@ -55,7 +55,7 @@ def stored_root_share_alpha(values):
 def test_validator_alpha_is_the_chains_own_increment_at_the_child_block(golden):
     """tests/fixtures/golden-9631888/9631889-pending-validator.json (4,191 B, sha12 47b0e6d90085) holds the raw
     PendingValidatorEmission value of netuids 0 to 131 at block 9,631,889, the child of golden block 2. It was
-    extracted offline from the team's recorded answer at that block, 9631889.resp.json (704,502 B, sha256 in the
+    extracted offline from the recorded answer at that block, 9631889.resp.json (704,502 B, sha256 in the
     file: dce5b8684edf...), by taking the state_queryStorageAt changes for the 132 keys
     storage_key("SubtensorModule", "PendingValidatorEmission", identity, netuid), unchanged. No subnet ran an epoch
     at the child block, so the child's value is the parent's plus the hook's increment, on every row."""
@@ -127,8 +127,11 @@ def test_the_gamma_arrears_enter_s0_at_pair_3():
 
 def test_the_written_yields_at_golden_block_2(tmp_path, golden):
     """Both golden files: observed.yield_per_day / _week / _4week / _year are 1, 7, 28 and 365.25 days of a over S0,
-    each one exact ratio; today's CSV columns yield_per_day% .. yield_per_year% carry them with 4 decimals."""
-    _, terms, base = golden
+    each one exact ratio, and the CSV columns observed.yield_per_day .. carry them in full. Today's columns
+    yield_per_day% .. yield_per_year% carry, with 4 decimals, the yields YIELD_BASE picks: by default the site's
+    (fields.site_yields; tests/test_site.py), with YIELD_BASE=stake these observed ones (tests/test_choices.py)."""
+    snap, terms, base = golden
+    legacy = {n: site["legacy_yields"] for n, *_, site, _ in writer.rows(snap, terms)}
     files, _ = golden_run(tmp_path)
     doc = json.loads(files["dtaostats.json"])
     table = {int(row["sn"]): row for row in csv.DictReader(io.StringIO(files["dtaostats.csv"].decode()))}
@@ -137,7 +140,7 @@ def test_the_written_yields_at_golden_block_2(tmp_path, golden):
         observed = doc[f"sn{n}"]["observed"]
         assert [observed[key] for key, *_ in fields.YIELDS] == [
             720_000 * a / s0, 720_000 * 7 * a / s0, 720_000 * 28 * a / s0, 720_000 * 1461 * a / (4 * s0)]
-        assert [table[n][f"{key}%"] for key, *_ in fields.YIELDS] == [f"{observed[key]:.4f}"
+        assert [table[n][f"{key}%"] for key, *_ in fields.YIELDS] == [f"{legacy[n][key]:.4f}"
                                                                        for key, *_ in fields.YIELDS]
         assert [float(table[n][f"observed.{key}"]) for key, *_ in fields.YIELDS] == [observed[key] for key, *_ in
                                                                                       fields.YIELDS]
