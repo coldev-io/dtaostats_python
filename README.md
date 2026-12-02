@@ -128,8 +128,9 @@ unique header names. Today's columns keep two site rules: `registered_at` = max(
 4,920,350) (128 of 128; `observed.registered_at` is the raw block) and an exact zero in `alpha_protocol` and
 `tao_dereg_excess` is written `0`.
 
-The contract is SCHEMA r1c (sha12 18f9fa36cb9f): `check_schema.py --p2` on the golden-2 JSON gives
-`block=9631888 subnets=128 keys=8192 mismatches=0`. Both files are written to a temp file and renamed into
+The contract is SCHEMA r1c, `schema/dtaostats.schema.json` (sha12 18f9fa36cb9f, the same bytes in P1 and P3):
+`tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=8192 mismatches=0`,
+and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp file and renamed into
 place: a reader never sees a partial file; a failed run keeps the last good files.
 
 ## Configuration
@@ -194,7 +195,7 @@ Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `py
 `tests/conftest.py` refuses any connection to a host other than 127.0.0.1, ::1 or localhost for the whole
 session (R-NET), and `tests/test_network.py` holds the repo to one node address (`docker-compose.yml`).
 
-`218 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
+`221 passed, 133 subtests passed`, offline. They prove: the SCALE reader and RPC client; the golden-2 run
 writes files with fixed sha256 (JSON c952d2d0f16e..., CSV 7fc58fc074fc...); function 1 equals the chain's
 DynamicInfo; section D parity on the site capture; the self-checks; gpt-1's chain functions, including the
 golden-1 coinbase replay.
@@ -218,6 +219,7 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
     dtaostats/chain/          gpt-1's ports of the v497 coinbase (emission, gate, buys, eTAO, swap, epoch, step)
     tests/                    pytest; conftest.py (the network guard), fakes.py (recorded node), golden_node.py
     tests/fixtures/           recorded chain answers and site captures; its README lists each file
+    schema/                   SCHEMA r1c, the shared contract; tests/check_schema.py is the team's checker
     Dockerfile, docker-compose.yml, .dockerignore   the image and the service
     requirements-dev.txt, pyproject.toml            the pinned test runner and its settings
     LICENSE, coldev.json, submit_work.py            upstream files, unchanged
@@ -232,4 +234,3 @@ and its 4 transitive dependencies (iniconfig 2.3.1, packaging 26.4, pluggy 1.7.0
 - alpha_held is the chain-counter form, not today's sum of holdings; the alpha_out and miner_burn gaps with
   today's site are open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
-- The SCHEMA r1c copy (G10) is not in this repo yet.
