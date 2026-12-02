@@ -1,0 +1,27 @@
+# Test fixtures
+
+Every file is a byte copy of its source; sizes in bytes, sha12 = the first 12 hex digits of its sha256.
+
+## golden-9631888/ (1,163,096 B): the node's answers at block 9631888
+
+Copied unchanged from the team's recorded B / B+1 pair at block 9631888 (`pair-9631888`, one locked node
+run, manifest sha12 2233210ce8b6). `tests/fakes.py` serves them as a key -> value node: storage by key,
+runtime calls by name and arguments, whatever the request order.
+
+| file | size | sha12 | what |
+|---|---|---|---|
+| 9631888.req.json | 456,787 | f4f5c5bfbed1 | the recorded batch at B: header, runtime version, get_all_dynamic_info (no longer read), current_alpha_price_all, NetworksAdded keys, state_queryStorageAt of the 16 globals + 45 maps x netuids 0..131 |
+| 9631888.resp.json | 704,564 | 079072e4a104 | its answers |
+| selfcheck.req.json | 970 | 20d45064e32e | get_subnet_to_prune, get_block_emission, and for netuid 72 get_subnet_emission_weights and both sim_swaps of 1e9 rao |
+| selfcheck.resp.json | 572 | 833a1be65c5a | their answers |
+| head.json | 203 | 37eee0b8fb16 | the answer to chain_getFinalizedHead: the hash of B (synthetic: the recorder read B by number) |
+
+## dtaostats-io/ (1,770 B): excerpts of today's site files
+
+From the team's one-fetch cache of dtaostats.io, capture 2026-12-02T03:48:50Z. They pin today's JSON keys and
+CSV header (tests/test_writer.py).
+
+| file | size | sha12 | source (sha12) |
+|---|---|---|---|
+| dtaostats.csv | 1,224 | ae6d8490fa99 | the first 2 lines (header + first row) of dtaostats.csv 79daa0f7b547 |
+| dtaostats.json | 546 | 74766ad6d907 | `time`, `block` and `sn86` of dtaostats.json ed39b93a43e3 |
