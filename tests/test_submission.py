@@ -1,0 +1,61 @@
+import argparse
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SOURCE = Path(__file__).parents[1] / "submit_work.py"
+spec = importlib.util.spec_from_file_location("submission", SOURCE)
+submission = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(submission)
+
+
+class SubmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "repo"
+        self.root.mkdir()
+        self.wallets = Path(self.temp.name) / "wallets"
+        public = self.wallets / "wallet" / "hotkeys" / "minerpub.txt"
+        public.parent.mkdir(parents=True)
+        self.address = "5CngyS3vsh4ynR2WUVgCwdNCWqZJopSQGx6evxLeWRLxYxZs"
+        public.write_text(json.dumps({"ss58Address": self.address}))
+        (self.root / "coldev.json").write_text(json.dumps({"hotkeys": [self.address]}))
+        self.git("init", "-q")
+        self.git("add", "coldev.json")
+        self.git("-c", "user.name=Submission Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+        self.args = argparse.Namespace(hash=self.git("rev-parse", "HEAD"), wallet="wallet", hotkey="miner",
+            wallet_path=self.wallets, netuid=72, network="finney", deadline=9680000, dry_run=True)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args], text=True).strip()
+
+    def test_exact_hash_and_public_identity_produce_raw40_plan(self):
+        plan = submission.prepare(self.root, self.args)
+        self.assertEqual(plan["hotkey"], self.address)
+        self.assertEqual(plan["payload_type"], "Raw40")
+        self.assertTrue(plan["wait_for_finalization"])
+
+    def test_wrong_hash_and_dirty_tree_are_rejected(self):
+        self.args.hash = "0" * 40
+        with self.assertRaises(ValueError):
+            submission.prepare(self.root, self.args)
+        self.args.hash = self.git("rev-parse", "HEAD")
+        (self.root / "new-code.py").write_text("changed")
+        with self.assertRaises(ValueError):
+            submission.prepare(self.root, self.args)
+
+    def test_public_hotkey_must_match_committed_identity(self):
+        public = self.wallets / "wallet" / "hotkeys" / "minerpub.txt"
+        public.write_text(json.dumps({"ss58Address": "different"}))
+        with self.assertRaises(ValueError):
+            submission.prepare(self.root, self.args)
+
+    def test_dry_run_never_imports_sdk(self):
+        with patch.object(submission, "__file__", str(self.root / "submit_work.py")), patch.dict("sys.modules", {"bittensor": None}):
+            code = submission.main(["wallet", "miner", self.args.hash, "--dry-run", "--wallet-path", str(self.wallets)])
+        self.assertEqual(code, 0)

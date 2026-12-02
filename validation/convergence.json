@@ -1,0 +1,533 @@
+{
+  "block": 9631241,
+  "blocks": 201600,
+  "step_1_seconds": 92.72467860404868,
+  "step_20_seconds": 5.268026683013886,
+  "max_relative_price_difference": 5.914729238609695e-06,
+  "subnets": [
+    {
+      "netuid": 116,
+      "relative_price_difference": -5.914729238609695e-06
+    },
+    {
+      "netuid": 80,
+      "relative_price_difference": 5.275459936004978e-06
+    },
+    {
+      "netuid": 58,
+      "relative_price_difference": 4.635932603136439e-06
+    },
+    {
+      "netuid": 114,
+      "relative_price_difference": 1.943013558491913e-06
+    },
+    {
+      "netuid": 92,
+      "relative_price_difference": -1.8291608826492833e-06
+    },
+    {
+      "netuid": 112,
+      "relative_price_difference": 1.2782523417520508e-06
+    },
+    {
+      "netuid": 107,
+      "relative_price_difference": 9.809791747805718e-07
+    },
+    {
+      "netuid": 15,
+      "relative_price_difference": 8.141727563248935e-07
+    },
+    {
+      "netuid": 31,
+      "relative_price_difference": 8.108678148932569e-07
+    },
+    {
+      "netuid": 117,
+      "relative_price_difference": 7.934128614106584e-07
+    },
+    {
+      "netuid": 49,
+      "relative_price_difference": 7.875157970183011e-07
+    },
+    {
+      "netuid": 83,
+      "relative_price_difference": 4.909567976607576e-07
+    },
+    {
+      "netuid": 28,
+      "relative_price_difference": 4.584684787367621e-07
+    },
+    {
+      "netuid": 104,
+      "relative_price_difference": 3.218587958375707e-07
+    },
+    {
+      "netuid": 51,
+      "relative_price_difference": 2.971484129865587e-07
+    },
+    {
+      "netuid": 124,
+      "relative_price_difference": 2.744634250984035e-07
+    },
+    {
+      "netuid": 50,
+      "relative_price_difference": 2.402495442588304e-07
+    },
+    {
+      "netuid": 48,
+      "relative_price_difference": 2.1094185775893948e-07
+    },
+    {
+      "netuid": 93,
+      "relative_price_difference": 2.056133454608755e-07
+    },
+    {
+      "netuid": 39,
+      "relative_price_difference": 2.008792079344346e-07
+    },
+    {
+      "netuid": 53,
+      "relative_price_difference": 1.9723200694876653e-07
+    },
+    {
+      "netuid": 24,
+      "relative_price_difference": 1.8878693364143828e-07
+    },
+    {
+      "netuid": 77,
+      "relative_price_difference": 1.614452609377537e-07
+    },
+    {
+      "netuid": 105,
+      "relative_price_difference": -1.5663025809686815e-07
+    },
+    {
+      "netuid": 61,
+      "relative_price_difference": 1.5395048613697782e-07
+    },
+    {
+      "netuid": 54,
+      "relative_price_difference": 1.5116339802112577e-07
+    },
+    {
+      "netuid": 25,
+      "relative_price_difference": 1.4517338331465623e-07
+    },
+    {
+      "netuid": 63,
+      "relative_price_difference": 9.392217159565064e-08
+    },
+    {
+      "netuid": 17,
+      "relative_price_difference": 9.07869559529928e-08
+    },
+    {
+      "netuid": 62,
+      "relative_price_difference": 8.56183179909209e-08
+    },
+    {
+      "netuid": 11,
+      "relative_price_difference": 8.012701502302377e-08
+    },
+    {
+      "netuid": 14,
+      "relative_price_difference": 7.771650478716197e-08
+    },
+    {
+      "netuid": 120,
+      "relative_price_difference": 6.992151235785116e-08
+    },
+    {
+      "netuid": 19,
+      "relative_price_difference": 5.818773529675525e-08
+    },
+    {
+      "netuid": 97,
+      "relative_price_difference": 5.7842202361158e-08
+    },
+    {
+      "netuid": 75,
+      "relative_price_difference": 5.3787357456869245e-08
+    },
+    {
+      "netuid": 5,
+      "relative_price_difference": 5.2846556242158726e-08
+    },
+    {
+      "netuid": 68,
+      "relative_price_difference": 4.9763652976153594e-08
+    },
+    {
+      "netuid": 44,
+      "relative_price_difference": 4.9538178004127076e-08
+    },
+    {
+      "netuid": 38,
+      "relative_price_difference": 4.937817821293322e-08
+    },
+    {
+      "netuid": 64,
+      "relative_price_difference": 4.432287781241939e-08
+    },
+    {
+      "netuid": 4,
+      "relative_price_difference": 4.136165276946713e-08
+    },
+    {
+      "netuid": 8,
+      "relative_price_difference": 4.133031716868629e-08
+    },
+    {
+      "netuid": 34,
+      "relative_price_difference": 4.087832650156997e-08
+    },
+    {
+      "netuid": 56,
+      "relative_price_difference": 2.963578360493102e-08
+    },
+    {
+      "netuid": 41,
+      "relative_price_difference": 2.4707846879579165e-08
+    },
+    {
+      "netuid": 9,
+      "relative_price_difference": 2.0910920550676337e-08
+    },
+    {
+      "netuid": 3,
+      "relative_price_difference": 4.468406977764516e-09
+    },
+    {
+      "netuid": 12,
+      "relative_price_difference": -9.241496456979803e-12
+    },
+    {
+      "netuid": 60,
+      "relative_price_difference": -5.161204796877428e-12
+    },
+    {
+      "netuid": 118,
+      "relative_price_difference": -5.119238366546597e-12
+    },
+    {
+      "netuid": 6,
+      "relative_price_difference": 4.652944696204031e-12
+    },
+    {
+      "netuid": 55,
+      "relative_price_difference": 4.604538972330374e-12
+    },
+    {
+      "netuid": 94,
+      "relative_price_difference": 4.426015109970649e-12
+    },
+    {
+      "netuid": 85,
+      "relative_price_difference": -3.796074565798335e-12
+    },
+    {
+      "netuid": 42,
+      "relative_price_difference": -3.44013706410351e-12
+    },
+    {
+      "netuid": 98,
+      "relative_price_difference": 3.1246116805050406e-12
+    },
+    {
+      "netuid": 106,
+      "relative_price_difference": 2.992051051364797e-12
+    },
+    {
+      "netuid": 18,
+      "relative_price_difference": -2.9632962750270053e-12
+    },
+    {
+      "netuid": 123,
+      "relative_price_difference": -2.9375391008557017e-12
+    },
+    {
+      "netuid": 66,
+      "relative_price_difference": -2.6263435870532703e-12
+    },
+    {
+      "netuid": 96,
+      "relative_price_difference": -2.2666313270747196e-12
+    },
+    {
+      "netuid": 22,
+      "relative_price_difference": 2.2075674621646613e-12
+    },
+    {
+      "netuid": 29,
+      "relative_price_difference": -2.066902204944654e-12
+    },
+    {
+      "netuid": 111,
+      "relative_price_difference": 2.000399845769607e-12
+    },
+    {
+      "netuid": 73,
+      "relative_price_difference": -1.9733104039687532e-12
+    },
+    {
+      "netuid": 65,
+      "relative_price_difference": -1.939448601717686e-12
+    },
+    {
+      "netuid": 91,
+      "relative_price_difference": 1.7963408538435033e-12
+    },
+    {
+      "netuid": 46,
+      "relative_price_difference": 1.780575686893826e-12
+    },
+    {
+      "netuid": 121,
+      "relative_price_difference": -1.674216321134736e-12
+    },
+    {
+      "netuid": 1,
+      "relative_price_difference": 1.553424056055519e-12
+    },
+    {
+      "netuid": 32,
+      "relative_price_difference": -1.5420997812043424e-12
+    },
+    {
+      "netuid": 33,
+      "relative_price_difference": -1.3569145806968663e-12
+    },
+    {
+      "netuid": 2,
+      "relative_price_difference": -1.3442580382161395e-12
+    },
+    {
+      "netuid": 127,
+      "relative_price_difference": -1.2492229473082261e-12
+    },
+    {
+      "netuid": 13,
+      "relative_price_difference": 1.1022294188478554e-12
+    },
+    {
+      "netuid": 21,
+      "relative_price_difference": 1.0622613899613498e-12
+    },
+    {
+      "netuid": 45,
+      "relative_price_difference": -1.0524914273446484e-12
+    },
+    {
+      "netuid": 81,
+      "relative_price_difference": -1.0054179711005418e-12
+    },
+    {
+      "netuid": 20,
+      "relative_price_difference": -6.366018823200648e-13
+    },
+    {
+      "netuid": 76,
+      "relative_price_difference": -5.637712519046545e-13
+    },
+    {
+      "netuid": 43,
+      "relative_price_difference": 5.520028878436278e-13
+    },
+    {
+      "netuid": 86,
+      "relative_price_difference": 4.305444889496357e-13
+    },
+    {
+      "netuid": 37,
+      "relative_price_difference": 3.7569947153315297e-13
+    },
+    {
+      "netuid": 89,
+      "relative_price_difference": -3.1818991885756986e-13
+    },
+    {
+      "netuid": 128,
+      "relative_price_difference": 2.4580337765200966e-13
+    },
+    {
+      "netuid": 71,
+      "relative_price_difference": -2.035038804137912e-13
+    },
+    {
+      "netuid": 79,
+      "relative_price_difference": 1.645350522494482e-13
+    },
+    {
+      "netuid": 122,
+      "relative_price_difference": -1.4777068457760834e-13
+    },
+    {
+      "netuid": 102,
+      "relative_price_difference": 1.3566925360919413e-13
+    },
+    {
+      "netuid": 113,
+      "relative_price_difference": -1.2212453270876722e-13
+    },
+    {
+      "netuid": 40,
+      "relative_price_difference": 1.1612932837579137e-13
+    },
+    {
+      "netuid": 101,
+      "relative_price_difference": 8.37108160567368e-14
+    },
+    {
+      "netuid": 103,
+      "relative_price_difference": -8.126832540256146e-14
+    },
+    {
+      "netuid": 7,
+      "relative_price_difference": 7.949196856316121e-14
+    },
+    {
+      "netuid": 88,
+      "relative_price_difference": -7.505107646466058e-14
+    },
+    {
+      "netuid": 67,
+      "relative_price_difference": 7.327471962526033e-14
+    },
+    {
+      "netuid": 90,
+      "relative_price_difference": -4.3520742565306136e-14
+    },
+    {
+      "netuid": 16,
+      "relative_price_difference": -4.318767565791859e-14
+    },
+    {
+      "netuid": 36,
+      "relative_price_difference": -3.2862601528904634e-14
+    },
+    {
+      "netuid": 99,
+      "relative_price_difference": -2.7200464103316335e-14
+    },
+    {
+      "netuid": 30,
+      "relative_price_difference": -2.3203661214665772e-14
+    },
+    {
+      "netuid": 35,
+      "relative_price_difference": 2.3092638912203256e-14
+    },
+    {
+      "netuid": 125,
+      "relative_price_difference": 2.2426505097428162e-14
+    },
+    {
+      "netuid": 26,
+      "relative_price_difference": -1.7541523789077473e-14
+    },
+    {
+      "netuid": 59,
+      "relative_price_difference": -1.2212453270876722e-15
+    },
+    {
+      "netuid": 10,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 23,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 27,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 47,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 52,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 57,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 69,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 70,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 72,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 74,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 78,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 82,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 84,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 87,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 95,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 100,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 108,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 109,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 110,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 115,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 119,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 126,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 129,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 130,
+      "relative_price_difference": 0.0
+    },
+    {
+      "netuid": 131,
+      "relative_price_difference": 0.0
+    }
+  ]
+}

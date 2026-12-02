@@ -1,0 +1,18 @@
+{
+  "source": {
+    "block": 9631241,
+    "block_hash": "0x0a15dade93105b2b0b81a2514bf8c692819e312054baba052ab9add522ecb9ad",
+    "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+    "spec_version": 497,
+    "timestamp": 1796178960.001,
+    "runtime_source": "https://github.com/RaoFoundation/subtensor/tree/24e1fc7b12ea7ce9d390925dac602ba961997824",
+    "finalized_head_requested": false
+  },
+  "acquisition": {
+    "http_requests": 27,
+    "response_bytes": 338963,
+    "seconds": 18.21264,
+    "storage_sha256": "926e8619304a9cd3a0fd545e69fd1e9fc03c6576dd5d877eee1e14349f2942a4"
+  },
+  "matches_bundled_snapshot": true
+}
