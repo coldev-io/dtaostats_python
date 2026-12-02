@@ -24,17 +24,15 @@ longer swaps root alpha automatically (staking/claim_root.rs sells only on claim
 Root dividends follow the chain's timing. They accrue in PendingRootAlphaDivs
 until the subnet's epoch (every ``tempo`` blocks after LastEpochBlock); the
 epoch stakes the validator's take to the validator and queues the rest in
-PendingBasketDeposits; the basket flush credits one queued hotkey per block,
-round-robin (basket_flush.rs). Credits below RootClaimableThreshold and credits
-whose deposit fails the mint's price checks are re-queued, so the queue holds
-far more than one flush cycle (about 1,000 blocks of root dividends at block
-9.63M). The queue drains first-order with the time constant that keeps its
-current size steady (queue / inflow, at least one flush cycle of
-``basket_hotkeys + 1`` blocks). A deposit is also refused while the origin's
-spot is more than 2 % off its fast price EMA (half-life 600 blocks), so on a
-subnet that falls quickly the basket stops taking (and root stakers stop
-selling) its dividends until the EMA catches up. Only what reaches a basket can
-be claimed and sold.
+PendingBasketDeposits, split over validators like the last epoch's credits;
+the basket flush deposits one validator's whole queue per block, round-robin
+(basket_flush.rs), so each queue is visited once per ``validators + 1``
+blocks. A deposit is refused, and the queue kept, when its credits are priced
+more than 2 % off the subnets' fast price EMAs (half-life 600 blocks) or when
+the validator's basket holds subnets outside that band worth more than 0.1 % of
+its value (ensure_basket_dividend_price_impact). So a falling subnet holds back
+the root dividends of every basket that owns it until the EMAs catch up. Only
+what reaches a basket can be claimed and sold.
 
 Validators stay active: dividends keep going to the stake that earned them at
 the last epoch. Empty blocks carry no set_weights, so a literal replay would
@@ -91,8 +89,10 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
     root_paid = np.zeros((k_s, sn.n))
     # root dividend pipeline: accrued -> (epoch) queued -> (basket flush) claimable
     pend_root = tile(sn.pending_root)
-    queue = tile(sn.queued_root)
-    flush_tau = root_flush_time(sn)
+    queue = np.tile(sn.basket_queue, (k_s, 1, 1))          # (scenario, hotkey, subnet)
+    holdings = np.tile(sn.basket_alpha, (k_s, 1, 1))
+    partial_sell = bool(((root_sell > 0) & (root_sell < 1)).any())
+    flush_share = min(1.0, step / float(sn.basket_queue.shape[0] + 1))
     fast = tile(sn.fast_price)
     pend_miner = np.zeros((k_s, sn.n))      # miner incentive earned since the last epoch
     tempo = np.where(sn.tempo > 0, sn.tempo, 0)
@@ -164,14 +164,18 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         miner_paid = np.where(due, pend_miner, 0.0)       # incentive paid at this epoch
         pend_miner = np.where(due, 0.0, pend_miner)
         if due.any():
-            queue = queue + np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
+            credit = np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
+            queue = queue + credit[:, None, :] * sn.basket_split
             pend_root = np.where(due, 0.0, pend_root)
             next_epoch = np.where(due, next_epoch + tempo * ((block + k - next_epoch) // np.maximum(tempo, 1) + 1),
                                   next_epoch)
         # -- basket flush (basket_flush.rs::flush_pending_basket_deposits_block)
-        admit = C.basket_admits(fast, C.balancer_price(x, y, w))
-        flushed = np.where(admit, queue * -np.expm1(-k / flush_tau), 0.0)
-        queue = queue - flushed
+        admit = C.basket_admits(fast, C.balancer_price(x, y, w), queue, holdings, sn.basket_root)
+        moved = queue * np.where(admit, flush_share * k / step, 0.0)[..., None]
+        queue = queue - moved
+        if partial_sell:   # only a partly claimed dividend stays in the basket and grows it
+            holdings = holdings + moved * (1.0 - root_sell)[..., None]
+        flushed = moved.sum(axis=1)
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion
         sell = np.where(miner_sell, miner_paid, 0.0) + flushed * root_sell
@@ -191,22 +195,6 @@ def run(sn: Subnets, scenarios=(Scenario(),), days: int = 28, step: int = 20,
         for mark in [m for m in marks if done - k < m <= done]:
             _record(results, marks[mark], x, y, w, held - prot, growth)
     return results
-
-
-def root_flush_time(sn: Subnets) -> np.ndarray:
-    """Mean time (blocks) a queued root dividend waits for the basket flush, per subnet.
-
-    By Little's law the current queue over its inflow (root dividends net of take,
-    at the current emission) is the wait that keeps the queue at its present size.
-    It is never shorter than one round of the flush over all queued hotkeys.
-    """
-    cycle = float(max(sn.basket_hotkeys, 1) + 1)
-    issuance = sn.x + sn.alpha_out + sn.alpha_reservoir
-    alpha_emission = np.where(sn.emit, C.block_emission_for_issuance(issuance), 0.0)
-    rp = C.root_proportion(sn.root_tao, sn.tao_weight, issuance)
-    inflow = alpha_emission * C.root_emission_share(sn.split[:, 3], rp) * (1.0 - sn.root_take)
-    tau = np.where(inflow > 0, sn.queued_root / np.where(inflow > 0, inflow, 1.0), cycle)
-    return np.clip(tau, cycle, 28 * C.BLOCKS_PER_DAY)
 
 
 def _record(results, day, x, y, w, sellable, growth):

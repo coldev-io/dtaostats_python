@@ -73,10 +73,16 @@ class EmissionTest(unittest.TestCase):
         one = C.update_fast_price(2.0, 1.0)
         np.testing.assert_allclose(C.update_fast_price(one, 1.0), C.update_fast_price(2.0, 1.0, steps=2))
 
-    def test_basket_admits_inside_band(self):
-        fast = np.array([1.0, 1.0, 1.0, 1.0])
-        spot = np.array([1.0, 0.985, 0.97, 1.03])
-        np.testing.assert_array_equal(C.basket_admits(fast, spot), [True, True, False, False])
+    def test_basket_admits(self):
+        fast = np.array([1.0, 1.0])
+        spot = np.array([1.0, 0.95])                  # subnet 2 is 5 % below its fast EMA
+        root = np.array([100.0, 100.0, 100.0])
+        queue = np.array([[1.0, 0.0], [0.5, 0.5], [1.0, 0.0]])
+        holdings = np.array([[10.0, 0.0], [10.0, 0.0], [10.0, 10.0]])
+        # 1: clean; 2: half the incoming value 5 % off (> 2 % budget);
+        # 3: clean credit, but an out-of-band holding moves the NAV by ~0.4 % (> 0.1 %)
+        np.testing.assert_array_equal(C.basket_admits(fast, spot, queue, holdings, root),
+                                      [True, False, False])
 
 
 class BalancerTest(unittest.TestCase):

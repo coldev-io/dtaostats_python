@@ -50,12 +50,16 @@ class Subnets:
     dereg_rank: np.ndarray        # position in the chain's dereg order (1 = next), 0 if immune
     last_epoch: np.ndarray        # LastEpochBlock (epochs run every `tempo` blocks after it)
     pending_root: np.ndarray      # PendingRootAlphaDivs: root dividends accrued since the last epoch
-    queued_root: np.ndarray       # PendingBasketDeposits: credited, waiting for the basket flush
     root_take: np.ndarray         # validator take withheld from root dividends (staked, not queued)
     fast_price: np.ndarray        # SubnetFastMovingPrice: basket price anchor (spot if unset)
     no_incentive: np.ndarray      # bool: no miner has incentive, validators get the miner slot
     owner_earns: np.ndarray       # bool: the owner hotkey earned dividends at the last epoch
     owner: list = field(default_factory=list)
+    # beta baskets, one row per validator hotkey with a basket or queued credits
+    basket_queue: np.ndarray = None    # (hotkeys, n) alpha queued in PendingBasketDeposits
+    basket_alpha: np.ndarray = None    # (hotkeys, n) alpha the basket holds (escrow stake)
+    basket_root: np.ndarray = None     # (hotkeys,) TAO in the basket's root slot
+    basket_split: np.ndarray = None    # (hotkeys, n) share of a subnet's root credits per hotkey
     dereg_next: int | None = None  # netuid the chain would deregister next (may be unstarted)
     # globals
     root_tao: float = 0.0
@@ -133,6 +137,7 @@ def build(st: ChainState) -> Subnets:
     root_take = np.where(r_gross > 0, 1.0 - r_net / np.where(r_gross > 0, r_gross, 1.0), avg_take)
     order = dereg_order(st)
     rank = {n: i + 1 for i, n in enumerate(order)}
+    queue_m, alpha_m, root_v, split_m = _baskets(st, nets)
     return Subnets(
         block=st.block,
         netuid=np.array(nets),
@@ -160,7 +165,6 @@ def build(st: ChainState) -> Subnets:
         dereg_rank=np.array([rank.get(n, 0) for n in nets]),
         last_epoch=col("LastEpochBlock", dtype=np.int64),
         pending_root=col("PendingRootAlphaDivs", RAO),
-        queued_root=np.array([st.pending_basket.get(n, 0) for n in nets]) / RAO,
         root_take=root_take,
         no_incentive=np.array([not any(S[n]["Incentive"]) for n in nets]),
         owner_earns=np.array([S[n]["SubnetOwnerHotkey"] in st.earners.get(n, ()) for n in nets]),
@@ -168,6 +172,7 @@ def build(st: ChainState) -> Subnets:
                              else float(C.balancer_price(S[n]["SubnetAlphaIn"] / RAO, S[n]["SubnetTAO"] / RAO,
                                                          S[n]["SwapBalancer"] / 1e18)) for n in nets]),
         owner=[S[n]["SubnetOwner"] for n in nets],
+        basket_queue=queue_m, basket_alpha=alpha_m, basket_root=root_v, basket_split=split_m,
         dereg_next=order[0] if order else None,
         root_tao=S[0]["SubnetTAO"] / RAO,
         tao_weight=g["TaoWeight"] / U64MAX,
@@ -181,3 +186,30 @@ def build(st: ChainState) -> Subnets:
         registration_start_block=g["NetworkRegistrationStartBlock"],
         gamma_global=g["GammaEnabled"],
     )
+
+
+def _baskets(st: ChainState, nets: list):
+    """Per-hotkey basket matrices (see Subnets); rows: every hotkey with a basket,
+    queued credits or root credits at the last epoch."""
+    hks = sorted({h for h, _ in st.basket_queue} | {h for h, _ in st.root_credits}
+                 | {h for h, _ in st.basket_holdings})
+    hi, ni = {h: i for i, h in enumerate(hks)}, {n: j for j, n in enumerate(nets)}
+    queue, alpha, credit = (np.zeros((len(hks), len(nets))) for _ in range(3))
+    root = np.zeros(len(hks))
+    for (h, n), v in st.basket_queue.items():
+        if n in ni:
+            queue[hi[h], ni[n]] = v / RAO
+    for (h, n), v in st.basket_holdings.items():
+        if n == 0:
+            root[hi[h]] = v / RAO
+        elif n in ni:
+            alpha[hi[h], ni[n]] = v / RAO
+    for (h, n), v in st.root_credits.items():
+        if n in ni:
+            credit[hi[h], ni[n]] = v
+    # a subnet without credits at its last epoch: each hotkey's share of all credits
+    overall = credit.sum(axis=1)
+    overall = overall / overall.sum() if overall.sum() > 0 else np.full(len(hks), 1.0 / max(len(hks), 1))
+    col = credit.sum(axis=0)
+    split = np.where(col > 0, credit / np.where(col > 0, col, 1.0), overall[:, None])
+    return queue, alpha, root, split

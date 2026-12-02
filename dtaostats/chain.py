@@ -23,6 +23,7 @@ OWNER_TAKEOVER_SHARE = 0.18              # lock.rs change_subnet_owner_if_needed
 FAST_EMA_HALF_LIFE = 600                 # lib.rs BASKET_FAST_EMA_HALF_LIFE_BLOCKS
 BASKET_DIVIDEND_BAND = 0.02              # basket_flush.rs BASKET_DIVIDEND_REFERENCE_BAND_BPS,
                                          # lib.rs BASKET_DIVIDEND_MINT_IMPACT_BPS (200 bps)
+BASKET_NAV_BAND = 0.001                  # lib.rs BASKET_DIVIDEND_PRICE_IMPACT_BPS (10 bps)
 
 
 # ---------------------------------------------------------------- emission ---
@@ -160,16 +161,23 @@ def update_fast_price(fast, spot, steps=1):
     return spot + (fast - spot) * keep
 
 
-def basket_admits(fast, spot):
-    """Whether a root-dividend credit from a subnet passes the basket's mint check
-    (basket_flush.rs::basket_dividend_reference_value, ensure_basket_dividend_price_impact):
-    the credit is valued at spot and referenced at value * fast/spot, and the error may not
-    exceed 2 % of the reference. Applied per origin subnet; on chain the 2 % budget is shared
-    by one validator's whole batch, and holdings outside the band can also stall it (0.1 %
-    NAV budget), which this per-subnet test leaves out."""
+def basket_admits(fast, spot, queue, holdings, root_slot):
+    """Which validators' basket deposits pass ensure_basket_dividend_price_impact
+    (basket_flush.rs). Prices are per subnet (..., n); queue and holdings per validator
+    (..., hotkeys, n) in alpha, root_slot (hotkeys,) in TAO. Each credit and holding is
+    valued at spot and referenced at value * fast/spot (only outside the +-2 % band for
+    holdings). A batch is refused when the gross incoming error exceeds 2 % of its
+    reference, or when out-of-band holdings move the fund's NAV by more than 0.1 %.
+    Returns (..., hotkeys) flags."""
     with np.errstate(divide="ignore", invalid="ignore"):
-        ref = np.where(spot > 0, fast / np.where(spot > 0, spot, 1.0), np.inf)
-    return np.abs(ref - 1.0) <= BASKET_DIVIDEND_BAND * ref
+        ref = np.where(spot > 0, fast / np.where(spot > 0, spot, 1.0), 1.0)
+    err = np.abs(ref - 1.0)
+    out = err > BASKET_DIVIDEND_BAND * np.minimum(ref, 1.0)
+    dot = lambda m, v: np.einsum("...hn,...n->...h", m, v)
+    incoming = dot(queue, spot * err) <= BASKET_DIVIDEND_BAND * dot(queue, spot * ref) + 1e-12
+    nav_ref = root_slot + dot(holdings, spot * np.where(out, ref, 1.0))
+    nav = dot(holdings, spot * err * out) <= BASKET_NAV_BAND * nav_ref + 1e-12
+    return incoming & nav
 
 
 def balancer_price(x, y, w):

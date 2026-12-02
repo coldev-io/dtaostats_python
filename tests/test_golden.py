@@ -118,13 +118,17 @@ class GoldenTest(unittest.TestCase):
         sn = self.sn
         hold, sell, all_take = simulate.run(
             sn, (simulate.Scenario(), simulate.Scenario(root_sell=1.0)), days=1, step=20) + \
-            simulate.run(dataclasses.replace(sn, root_take=np.ones(sn.n), queued_root=np.zeros(sn.n)),
+            simulate.run(dataclasses.replace(sn, root_take=np.ones(sn.n),
+                                             basket_queue=np.zeros_like(sn.basket_queue)),
                          (simulate.Scenario(root_sell=1.0),), days=1, step=20)
         # selling lowers prices; a dividend fully taken by the validator is never sold
         self.assertTrue(np.all(sell.price[1] <= hold.price[1] * (1 + 1e-12)))
         np.testing.assert_allclose(all_take.price[1], hold.price[1], rtol=1e-12)
-        # queue waits are at least one round of the flush over all queued hotkeys
-        self.assertTrue(np.all(simulate.root_flush_time(sn) >= sn.basket_hotkeys + 1))
+        # every subnet's root credits are split completely over the validators
+        np.testing.assert_allclose(sn.basket_split.sum(axis=0), 1.0)
+        # the baskets read from escrow stake hold alpha on most subnets and a root slot
+        self.assertGreater((sn.basket_alpha > 0).any(axis=0).mean(), 0.9)
+        self.assertGreater(sn.basket_root.sum(), 0.0)
 
     def test_output_matches_golden(self):
         with gzip.open(GOLDEN, "rt") as f:
