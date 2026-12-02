@@ -219,12 +219,11 @@ frontend's image, no `DATA_URL`: it asks no other server) serves it read-only fr
 frontend's repo at the full sha on its `context:` line (eabd178d1bd6); a sibling clone instead:
 `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
-Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user with 4 CPUs
-(the block loop and the forecast's three scenarios) and 1 GB on the host's network; it is healthy while
-`dtaostats.json` is younger than 300 s. A stop gives it 90 s: after SIGTERM it sends no new request or retry, every
-wait ends, the forecast's children stop, a request in flight ends within its 60 s timeout, a block whose answers are
-all in is written, then it exits 0. The page keeps the frontend's hardening (`/tmp` in memory, no capabilities,
-`/healthz`).
+Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user on the host's
+network with 4 CPUs (the block loop and the forecast's three scenarios) and 1 GB, healthy while `dtaostats.json` is
+younger than 300 s. A stop gives it 90 s: after SIGTERM it sends no new request or retry, every wait ends, the
+forecast's children stop, a request in flight ends within its 60 s timeout, a block whose answers are all in is
+written, then it exits 0. The page keeps the frontend's hardening (`/tmp` in memory, no capabilities, `/healthz`).
 
 The stack smoke (profile `smoke`: an internal network with no way out) runs a golden-2 node stand-in, the writer once,
 the page and a check that both served files equal the golden pins; offline with `P1_CONTEXT` a `git archive` copy of
@@ -283,6 +282,7 @@ capture on 128 of 128 rows in every column computed the same way; docs/design.md
 - TH is a site constant ("3000" on 128 of 128 rows of both cached captures, blocks 9,631,583 and 9,631,888)
   and TH0f = TH / tao_in on 128 of 128 (rel 1e-9); what TH means is open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
+- The gamma-arrears read is one page: a block with 1,000 or more UnconvertedGammaEmission pairs fails (pair 3 has 1).
 - `next` holds only a refreshed gate bar: a block file shows none of block H+1's other projected counters.
 
 ## Next steps
@@ -290,7 +290,7 @@ capture on 128 of 128 rows in every column computed the same way; docs/design.md
 - The forecast's inner loops can run about twice as fast (1.9x to 2.0x measured on 7,200 blocks) with byte-equal outputs and the full test suite passing; this change is ready but not merged for this release. Reaching 3x would need a deeper rework of the per-block bookkeeping and of the high-precision logarithm series, which now take most of the remaining time.
 - Type hints: about a tenth of the functions carry them (24 of 241, counting every def, methods and nested
   ones included; almost all in `dtaostats/chain`); the rest are a next step.
-- Gamma conversion (the chain's functions 9 and 10) and System.Events folding.
+- Gamma conversion (the chain's functions 9 and 10), System.Events folding and a paged gamma-arrears read.
 - The site's holdings-based alpha_held as an optional paged read.
 
 ## Dependencies
