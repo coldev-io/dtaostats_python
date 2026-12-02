@@ -158,7 +158,7 @@
         },
         "sim": {
           "$ref": "#/$defs/sim",
-          "description": "P2 addition: the SIMULATED group, keyed sim.<sell_scenario>.<horizon blocks>. Optional: the writer omits it until the simulation exists; when present, all 9 horizon objects, and null fails (no cross-row rule). Its sell_scenario is the first key of each path."
+          "description": "P2 addition: the SIMULATED group, keyed sim.<sell_scenario>.<horizon blocks> (the forecast, $defs/sim). Optional: every row carries it while a forecast run has cells, and no row carries it before the first run; when present, the three scenarios with one key per horizon of meta.horizons, null where the run has no cells. Its sell_scenario is the first key of each path."
         },
         "drain_note": {
           "type": [

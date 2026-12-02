@@ -33,9 +33,9 @@ OPTIONS = {
     # the four CSV yield columns. site: 0.41 alpha of each block's alpha-out emission, less the site's root share,
     # over TotalAlphaStaked; stake: the observed yields (the next block's validator alpha over the staked base S0)
     "YIELD_BASE": (("site", "stake"), "site"),
-    # the forecast's selling, read by the forecast when it exists (recorded only, for now). ROOT_SELL all: root
-    # sells all its alpha dividends into the pool every block (the price-drop and net 4-week columns); MINER_SELL
-    # all: the miners sell all their alpha too (est_yield_per_4week% and yield_4wpct only). none: no such sale.
+    # the selling scenario of today's forecast columns (forecast.legacy). ROOT_SELL all: root sells the alpha it is
+    # paid at each epoch drain (the price-drop and net 4-week columns); MINER_SELL all: the miners sell their pay too
+    # (est_yield_per_4week% and yield_4wpct only). none: no such sale. none with MINER_SELL all is refused at start.
     "ROOT_SELL": (("all", "none"), "all"),
     "MINER_SELL": (("all", "none"), "all"),
 }

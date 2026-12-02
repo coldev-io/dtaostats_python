@@ -2,7 +2,7 @@ import pytest
 
 from dtaostats.decode import Reader, ScaleError, decode, storage_key, twox64concat, twox128, xxh64
 
-# Keys the finney node returned from state_getKeysPaged at block 9,631,786 (P2 spike probe).
+# Keys the finney node returned from state_getKeysPaged at block 9,631,786 (an early recorded probe).
 NODE_TWOX64CONCAT_KEYS = [
     ("Swap", "SwapBalancer", 101,
      "0x746cc6d1e9dbcf1d03868e492c1d836e8129c00c7f7dc3242d3df9ca2338dc9a0763c98381dc89ab6500"),

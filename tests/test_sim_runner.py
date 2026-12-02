@@ -177,7 +177,8 @@ def golden():
     return reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
 
 
-def test_a_finished_run_is_saved_and_a_restart_shows_it(tmp_path, golden, capsys):
+def test_a_finished_run_is_saved_and_a_restart_shows_it(tmp_path, golden, capsys, caplog):
+    caplog.set_level(logging.INFO)
     sim = runner.Forecast(settings(tmp_path), fake_forecast.fast)
     sim.after_write(golden)
     until(lambda: sim.finished is not None, sim.poll)
@@ -192,6 +193,8 @@ def test_a_finished_run_is_saved_and_a_restart_shows_it(tmp_path, golden, capsys
     assert (doc["meta"]["sim_block"], doc["meta"]["sim_age_blocks"], doc["meta"]["model_pending"]) == (
         BLOCK, 0, ["yield_4wpct", "root_sell_tao_per_block"])  # horizons 1 and 2: no 4-week or 1-day cell
     assert doc["sn1"]["sim"]["root"]["2"] == fake_forecast.cells("root", 2, 1)
+    blocks = [r.getMessage() for r in caplog.records if r.getMessage().startswith(f"block={BLOCK} ")]
+    assert len(blocks) == 1 and " forecast_age=0 " in blocks[0]  # the saved run's age at the block written
     again.stop()
     capsys.readouterr()
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
@@ -208,9 +211,9 @@ def test_the_chain_forecast_runs_whole_in_the_children_on_golden_block_2(tmp_pat
         assert sim.finished.cells[scenario] == {h: {n: r["sim"][scenario][str(h)] for n, r in direct["rows"].items()}
                                                 for h in (2, 4)}
     assert sim.finished.root_sell == {2: direct_root(parent, 2), 4: direct_root(parent, 4)}
-    assert sim.finished.labels["uncaptured"] == ["RecycleOrBurn",
-                                                 "SubtensorModule.UnconvertedGammaEmission", "Swap.PalSwapInitialized",
-                                                 "pot System.Account"]
+    # the run reads the gamma arrears map (empty at golden block 2), not RecycleOrBurn, PalSwapInitialized or the pots
+    assert sim.finished.labels["uncaptured"] == ["RecycleOrBurn", "Swap.PalSwapInitialized", "pot System.Account"]
+    assert sim.finished.labels["gamma"] == ["captured: empty map"]
 
 
 def direct_root(parent, horizon):

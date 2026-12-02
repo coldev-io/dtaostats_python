@@ -76,7 +76,7 @@ HEIGHTS = (9_631_790, 9_631_806)
 
 
 def runtime_result(block, method):
-    """SPIKE-r1.md:49-53. Match RPC id and finalized hash before decoding."""
+    """One recorded runtime call at `block`: match the RPC id and the finalized hash before decoding."""
     folder = FIXTURES / "spike" / str(block)
     stats = json.loads((folder / "run_stats.json").read_bytes())
     req = next(folder.glob("*runtime_apis-networksadded.req.json"))
@@ -90,7 +90,7 @@ def runtime_result(block, method):
 
 
 def read_price_vector(block):
-    """SPIKE-r1.md:51,78; runtime/src/lib.rs:2898-2907."""
+    """The recorded current_alpha_price_all vector; runtime/src/lib.rs:2898-2907."""
     data = runtime_result(block, "SwapRuntimeApi_current_alpha_price_all")
     mode = data[0] & 3
     if mode == 3:
@@ -106,7 +106,7 @@ def read_price_vector(block):
 
 
 def storage_changes(block):
-    """SPIKE-r1.md:92-99; same-hash state_queryStorageAt changes."""
+    """The recorded state_queryStorageAt changes at the same hash."""
     folder = FIXTURES / "spike" / str(block)
     receipt, = json.loads(next(folder.glob("*qsa-0.resp.json")).read_bytes())["result"]
     if receipt["block"] != json.loads((folder / "run_stats.json").read_bytes())["H"]:
@@ -131,7 +131,7 @@ class SpikeTests(unittest.TestCase):
                                  [1_000_000_000, 5_291_066, 1_567_435, 4_272_084])
 
     def test_selected_fixture_reserves_floor_to_api(self):
-        """Manual LE u64 reads from the two *qsa-0.resp.json receipts; SPIKE-r1.md:92-103."""
+        """Manual LE u64 reads from the two *qsa-0.resp.json receipts."""
         apex_pools = (Pool(20_706_209_238_786, 3_913_428_722_178_870, 499_999_993_894_986_427),
                       Pool(20_706_216_695_099, 3_913_430_131_407_331, 499_999_993_894_894_102))
         for height, apex in zip(HEIGHTS, apex_pools, strict=True):
@@ -184,7 +184,7 @@ class SpikeTests(unittest.TestCase):
             self.assertEqual(data[offset:offset + 6], struct.pack("<IBB", (10**9 << 2) | 2, 0, 0))
 
     def test_all_subnet_reserves_floor_to_api(self):
-        """Join worker3's decoded pool rows to the recorded API by netuid. runtime/src/lib.rs:2892-2907."""
+        """Join the decoded pool rows to the recorded API by netuid. runtime/src/lib.rs:2892-2907."""
         pair = {}
         for path in FIXTURES.glob("p2-*decoded.json"):
             pair.update(json.loads(path.read_bytes())["blocks"])

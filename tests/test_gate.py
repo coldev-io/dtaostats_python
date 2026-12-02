@@ -43,8 +43,8 @@ class FixedPointTests(unittest.TestCase):
         self.assertIsNone(pow_fixed(16 * Q32, I64_MAX))
         self.assertEqual(pow_fixed(2 * Q32, 3 * Q32), 34_359_739_297)
 
-    def test_worker4_gate_ratios(self):
-        """review-t1.md §2; subnet_emissions.rs:181-194,486-491, exact U64F64 factor."""
+    def test_gate_ratios_around_the_bar(self):
+        """The gate factor for bars below, at and above the share; subnet_emissions.rs:181-194,486-491, exact U64F64."""
         share = Q64 >> 20
         for bar, factor in [(share >> 33, Q64), (share, Q64 // 2),
                             (2 * share, 2_049_638_181_152_610_400),

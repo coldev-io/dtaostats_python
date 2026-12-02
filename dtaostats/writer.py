@@ -3,11 +3,13 @@
 JSON: `time` (the write time), `block`, one `sn<netuid>` object per started non-root subnet in ascending price,
 each with today's 15 keys flat, every new number in `observed` and the row's `drain_note`; then the new top-level
 keys, `totals`, `next` and a closed `meta`. The legacy keys follow the modelling choices (dtaostats.choices); `next`
-(PROJECTED-H+1) is written only when the emission terms use a refreshed gate bar, and holds that bar;
-`sim` (SIMULATED) is left out until the simulation exists.
+(PROJECTED-H+1) is written only when the emission terms use a refreshed gate bar, and holds that bar; a row's
+`sim` (SIMULATED) group is the chain forecast's, when a finished or running forecast has cells for it
+(forecast.publish).
 CSV: today's 48 columns and `trading_price`, then every new column named by its JSON group path
-(`observed.<key>`, `observed.etao.<part>`; later `next.<ChainName>`, `sim.<scenario>.<horizon>.<key>`), so
-no header name repeats and each column carries its label; `drain_note` comes last.
+(`observed.<key>`, `observed.etao.<part>`), so no header name repeats and each column carries its label;
+`drain_note` comes last. The forecast fills today's forecast columns (the price drops, net_yield_per_4week% and
+est_yield_per_4week%); its `sim` group is in the JSON only.
 """
 
 import csv
@@ -78,7 +80,7 @@ ALPHA_HELD_SOURCE = {  # meta.alpha_held_source, by ALPHA_HELD
     "unburned": "SubnetAlphaOut - AlphaAssets.AlphaBurned: the subnet's outstanding alpha less the burned-alpha "
                 "counter",
 }
-MODEL_PENDING = ("yield_4wpct", "root_sell_tao_per_block")  # null until the simulation exists
+MODEL_PENDING = ("yield_4wpct", "root_sell_tao_per_block")  # null until the forecast reaches 4 weeks and 1 day
 SELL_SCENARIO = {"yield_4wpct": "root_miner", "new_default": "none"}
 
 
@@ -399,7 +401,7 @@ def render_json(snapshot, found, run, now, bar):
 def _csv_row(netuid, legacy, observed, site, values, forecast=None):
     """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f; the OPEN ones empty),
     with today's text rules; then the `observed` group as JSON writes it, under `observed.` names. forecast: the
-    row's forecast columns (forecast.legacy.cells), empty without one."""
+    row's forecast columns (forecast.legacy.cells), in today's 4-decimal text; empty cells without one."""
     cells = {
         "sn": netuid,
         **site,
@@ -413,8 +415,8 @@ def _csv_row(netuid, legacy, observed, site, values, forecast=None):
         "miner_burn": f"{site['miner_burn']:.4f}",
         # today's 4-decimal text (YIELD_BASE); an empty cell when the yield is undefined
         **{f"{key}%": None if value is None else f"{value:.4f}" for key, value in site["legacy_yields"].items()},
-        "est_yield_per_4week%": None,  # model_pending
-        **(forecast or {}),
+        "est_yield_per_4week%": None,  # the forecast's (next line); empty without one
+        **{column: None if value is None else f"{value:.4f}" for column, value in (forecast or {}).items()},
         "w2": observed["balancer_weight"],
         **{f"observed.{key}": value for key, value in observed.items() if key != "etao"},
         **{f"observed.etao.{key}": value for key, value in observed["etao"].items()},
@@ -422,13 +424,13 @@ def _csv_row(netuid, legacy, observed, site, values, forecast=None):
     return ["" if cells.get(column) is None else cells[column] for column in COLUMNS]
 
 
-def render_csv(found, sim=None, choices=None):
-    """sim: the forecast the JSON shows (forecast.publish.View), or None; choices: meta.choices."""
+def render_csv(found, sim=None, chosen=None):
+    """sim: the forecast the JSON shows (forecast.publish.View), or None; chosen: meta.choices."""
     out = io.StringIO()
     rows_out = csv.writer(out, lineterminator="\n")
     rows_out.writerow(COLUMNS)
     rows_out.writerows(_csv_row(*row, None if sim is None else
-                                sim.legacy(row[0], row[-1]["NetworkRegisteredAt"], choices or {})) for row in found)
+                                sim.legacy(row[0], row[-1]["NetworkRegisteredAt"], chosen or {})) for row in found)
     return out.getvalue()
 
 

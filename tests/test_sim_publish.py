@@ -166,9 +166,14 @@ def test_the_files_show_a_finished_run_and_pass_the_schema(tmp_path, snap, capsy
         "sim_s": 12.5, "horizons": list(HORIZONS), "sim_block": snap.block - 10, "sim_age_blocks": 10,
         "model_pending": []}
     assert meta["sim_labels"]["uncaptured"] == ["RecycleOrBurn"]
-    assert rows[1]["price_drop_one_week%"] == str(sn1["sim"]["root"]["50400"]["price_drop_pct"])
-    assert rows[1]["est_yield_per_4week%"] == str(sn1["yield_4wpct"])
-    assert rows[1]["net_yield_per_4week%"] == str(sn1["sim"]["root"]["201600"]["net_yield_pct"])
+    # the CSV's forecast columns: today's 4-decimal text of the JSON's numbers
+    assert rows[1]["price_drop_one_week%"] == f'{sn1["sim"]["root"]["50400"]["price_drop_pct"]:.4f}'
+    assert rows[1]["est_yield_per_4week%"] == f'{sn1["yield_4wpct"]:.4f}'
+    assert rows[1]["net_yield_per_4week%"] == f'{sn1["sim"]["root"]["201600"]["net_yield_pct"]:.4f}'
+    for row in rows.values():
+        for column in (k for k in legacy.KEYS if k != "yield_4wpct"):
+            whole, _, decimals = row[column].lstrip("-").partition(".")
+            assert whole.isdigit() and len(decimals) == 4 and decimals.isdigit(), (row["sn"], column, row[column])
     assert schema_check(tmp_path, capsys) == (0, [])
 
 
@@ -204,7 +209,7 @@ def test_the_selling_choices_reach_the_files(tmp_path, snap):
                       {"ROOT_SELL": "none", "MINER_SELL": "none"})
     none_drop = doc["sn1"]["sim"]["none"]["201600"]["price_drop_pct"]
     assert doc["sn1"]["yield_4wpct"] == legacy.site_net(run.yield_4w[1], none_drop)
-    assert rows[1]["price_drop_four_weeks%"] == str(none_drop)
+    assert rows[1]["price_drop_four_weeks%"] == f"{none_drop:.4f}"
 
 
 def test_the_saved_run_reads_back_the_same_and_a_restart_shows_the_same_bytes(tmp_path, snap):
