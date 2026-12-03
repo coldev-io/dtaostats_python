@@ -1,4 +1,5 @@
-"""Per-block emission, ported from subtensor v497 (pallets/subtensor/src/coinbase).
+"""Per-block emission, ported from subtensor v497 (pallets/subtensor/src/coinbase); v498 left
+that folder unchanged.
 
 Floats stand in for the chain's fixed-point types. The one-block replay test checks the
 result against what the chain actually emitted in the next block.
@@ -13,7 +14,7 @@ from .model import Snapshot, Subnet
 
 TOTAL_SUPPLY = 21_000_000.0          # τ (and α per subnet)
 DEFAULT_BLOCK_EMISSION = 1.0         # τ before halvings
-DEFAULT_VALIDATOR_SHARE = 0.41       # (1 - 0.18 owner) / 2: root's baseline is this times RootProp
+DEFAULT_VALIDATOR_SHARE = (1 - 11_796 / 65_535) / 2  # (1 - DefaultSubnetOwnerCut) / 2; root gets this times RootProp
 GATE_BAR_INTERVAL = 360              # EMISSION_BAR_UPDATE_INTERVAL
 I32F32_MIN_POSITIVE = 2.0**-32       # ln() of anything smaller fails in I32F32
 I32F32_MAX = 2.0**31

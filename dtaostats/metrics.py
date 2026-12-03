@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from . import emission as em
 from .model import Snapshot, Subnet
-from .simulate import BLOCKS_PER_DAY, DEFAULT_HORIZON_DAYS, gamma_tao, price_drops
+from .simulate import BLOCKS_PER_DAY, DEFAULT_HORIZON_DAYS, Drops, gamma_tao, price_drops
 
 DTAO_START = 4_920_350   # dTAO launch; older subnets show this as their registration block
 TH = 3000                # τ scenario size behind the TH... abought columns (kept from the old script)
@@ -35,7 +35,7 @@ class Row:
 @dataclass
 class Totals:
     emission: float        # τ per block emitted to subnets
-    root_selling: float    # τ per block of root dividend α, valued at the spot price (τ/α), if sold
+    root_selling: float    # τ per block of root's dividend α (validator take included), at the spot price, if sold
     burned_as_alpha: float  # τ per block of α burned or recycled: eTAO burn/recycle slots and withheld miner α
     #                         at the spot price, plus gamma buys at the selling subnet's Balancer pool price
     root_sells: bool = False  # whether this run sold root's dividend α (ROOT_SELLING and the chain's flag)
@@ -86,17 +86,24 @@ def scenario(s: Subnet) -> dict:
     }
 
 
-def compute(snap: Snapshot, step: int = 20, horizon_days: tuple[int, ...] = DEFAULT_HORIZON_DAYS,
-            root_selling: str = "chain") -> tuple[list[Row], Totals]:
+def simulated_days(horizon_days: tuple[int, ...]) -> tuple[int, ...]:
+    """The days a horizon run records: the shown horizons, and 28 for the 4-week yields."""
+    return tuple(sorted({*horizon_days, FOUR_WEEKS}))
+
+
+def compute(snap: Snapshot, horizon_days: tuple[int, ...] = DEFAULT_HORIZON_DAYS,
+            root_selling: str = "chain", drops: dict[int, Drops] | None = None) -> tuple[list[Row], Totals]:
     """`horizon_days` (ascending, distinct) name the price-drop columns. `root_selling` is "chain"
-    (sell root's dividend α whenever the chain pays it) or "none" (never sell it)."""
+    (sell what reaches the validators' baskets) or "none" (never sell it). `drops` are the
+    price drops of an earlier horizon run (from `price_drops` at `simulated_days`); a subnet
+    missing from them has its drop cells empty. None: run the simulation now."""
     if root_selling not in ROOT_SELLING_MODES:
         raise ValueError(f"root_selling must be one of {ROOT_SELLING_MODES}, not {root_selling!r}")
     netuids = listed(snap)
     root_sells = root_selling == "chain" and em.root_sells(snap)
-    # The 4-week yields need the 28-day drop even when it is not one of the shown horizons.
-    sim_days = tuple(sorted({*horizon_days, FOUR_WEEKS}))
-    drops = price_drops(snap, netuids, root_sells, step, sim_days)
+    sim_days = simulated_days(horizon_days)
+    if drops is None:
+        drops = price_drops(snap, netuids, root_selling == "chain", sim_days)
     victim = dereg_candidate(snap)
 
     rows = []
@@ -110,9 +117,10 @@ def compute(snap: Snapshot, step: int = 20, horizon_days: tuple[int, ...] = DEFA
         liq = div(T, H) if legacy else div(T, A + H)
         y_day = yield_per_day(snap, s)
         y_4w = 28 * y_day
-        root_drops = dict(zip(sim_days, drops[n].root, strict=True))
+        d = drops.get(n)
+        root_drops = dict(zip(sim_days, d.root, strict=True)) if d else dict.fromkeys(sim_days)
         d28 = root_drops[FOUR_WEEKS]
-        est_d28 = dict(zip(sim_days, drops[n].root_and_miners, strict=True))[FOUR_WEEKS]
+        est_d28 = dict(zip(sim_days, d.root_and_miners, strict=True))[FOUR_WEEKS] if d else None
         v = {
             "sn": n,
             "registered_at": max(s.registered_at, DTAO_START),
@@ -138,9 +146,9 @@ def compute(snap: Snapshot, step: int = 20, horizon_days: tuple[int, ...] = DEFA
             "yield_per_4week%": y_4w,
             "yield_per_year%": 365.25 * y_day,
             **{drop_column(d): root_drops[d] for d in horizon_days},
-            "net_yield_per_4week%": 100 * ((1 + y_4w / 100) * (1 - d28 / 100) - 1),
+            "net_yield_per_4week%": None if d28 is None else 100 * ((1 + y_4w / 100) * (1 - d28 / 100) - 1),
             "miner_burn": 100 * min(s.miner_burned, 1.0),
-            "est_yield_per_4week%": 100 * ((1 + y_4w / 100) * (1 - est_d28 / 100) - 1),
+            "est_yield_per_4week%": None if est_d28 is None else 100 * ((1 + y_4w / 100) * (1 - est_d28 / 100) - 1),
             **scenario(s),
         }
         rows.append(Row(s, v, em.moving_price(s), "now" if n == victim else ""))

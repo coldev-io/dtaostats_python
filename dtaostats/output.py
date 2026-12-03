@@ -60,8 +60,9 @@ def to_csv(rows: list[Row], horizon_days: tuple[int, ...] = DEFAULT_HORIZON_DAYS
 
 
 def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time: float | None = None,
-            settings: dict | None = None) -> str:
-    """`time` is when the file is written, as before; `block_time`, `settings` and `totals` are new."""
+            settings: dict | None = None, horizons: dict | None = None) -> str:
+    """`time` is when the file is written, as before; `block_time`, `settings`, `totals` and
+    `horizons` (the block the price drops were worked out from, and the run's time) are new."""
     doc = {"time": time, "block": block}
     for r in rows:
         v = r.values
@@ -94,6 +95,8 @@ def to_json(block: int, time: float, rows: list[Row], totals: Totals, block_time
         "root_selling": totals.root_selling,
         "burned_as_alpha": totals.burned_as_alpha,
     }
+    if horizons is not None:
+        doc["horizons"] = horizons
     return json.dumps(doc)
 
 

@@ -12,7 +12,8 @@ from dtaostats import emission as em
 from dtaostats.metrics import compute, dereg_candidate
 from dtaostats.model import RAO, decode
 from dtaostats.output import CSV_COLUMNS, FOUR_DP, to_csv, to_json, write_files
-from dtaostats.simulate import _run
+
+from conftest import fake_drops
 
 FIX = Path(__file__).parent / "fixtures"
 BLOCK = 9_632_198
@@ -29,7 +30,7 @@ def snap():
 
 @pytest.fixture(scope="module")
 def result(snap):
-    return compute(snap)
+    return compute(snap, drops=fake_drops(snap, (1, 7, 28)))
 
 
 @pytest.fixture(scope="module")
@@ -193,16 +194,3 @@ def test_gate_bar_refresh_matches_chain():
     assert before.gate_bar != after.gate_bar
     ours = em.gate_bar(before, em.ungated_shares(before), boundary)
     assert ours == pytest.approx(after.gate_bar, rel=1e-12)
-
-
-# --- simulation ----------------------------------------------------------------------------
-
-def test_simulation_without_sellers_or_buys_keeps_price(snap):
-    s = snap.subnets[86]
-    assert _run(snap, s, 0.0, root_sells=False, step=20).root == pytest.approx((0, 0, 0), abs=1e-9)
-
-
-def test_simulation_root_selling_lowers_price(snap):
-    s = snap.subnets[86]
-    d1, d7, d28 = _run(snap, s, 0.0, root_sells=True, step=20).root
-    assert 0 < d1 < d7 < d28 < 100

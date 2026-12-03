@@ -32,7 +32,7 @@ class FakeReader:
 def test_loop_reconnects_and_skips_unchanged_blocks(monkeypatch, caplog):
     runs = []
 
-    async def fake_run_once(reader, block, save, block_hash=None):
+    async def fake_run_once(reader, block, save, block_hash=None, horizons=None):
         runs.append(block)
         return block
 

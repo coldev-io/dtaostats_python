@@ -22,6 +22,7 @@ class FakeSubstrate:
         self.total = 3
         self.version = 497
         self.calls = {"query_map": 0, "query_multi": 0}
+        self.rpc = 0
 
     async def init_runtime(self, block_hash=None):
         return SimpleNamespace(runtime_version=self.version)
@@ -49,6 +50,12 @@ class FakeSubstrate:
             return 1
 
         return [(k, value(k)) for k in keys]
+
+    async def rpc_request(self, method, params):
+        """The root dividend reads: no queue, no dividends, no baskets."""
+        self.rpc += 1
+        empty = {"state_getKeysPaged": [], "state_queryStorageAt": [{"changes": []}], "state_call": "0x00"}
+        return {"result": empty[method]}
 
 
 def reader(monkeypatch):
@@ -97,3 +104,12 @@ def test_a_runtime_upgrade_lists_again(monkeypatch):
     raw = snapshot(r, 2)
     assert r.substrate.calls == {"query_map": 2, "query_multi": 2}
     assert raw["spec_version"] == 498
+
+
+def test_the_root_queue_is_read_only_when_asked(monkeypatch):
+    """Only a block that starts a price-drop run reads the root dividend queue."""
+    r = reader(monkeypatch)
+    raw = asyncio.run(r.snapshot(1, "0x1", roots=False))
+    assert r.substrate.rpc == 0 and "roots" not in raw
+    raw = asyncio.run(r.snapshot(2, "0x2"))
+    assert r.substrate.rpc > 0 and raw["roots"]["queue"] == []
