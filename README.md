@@ -16,7 +16,7 @@ current site).
 - **Light on the node**: one snapshot is about 12 RPC calls (0.6 MB), all
   storage read in a single batched request.
 - **Fast**: about 9 s per update (0.5 s fetch, 8 s for two 4-week scenarios
-  at 20-block steps), so it can refresh every minute.
+  at 20-block steps), so it keeps up with the chain: one JSON per block.
 - **Small**: standard library + numpy.
 
 ## Quick start
@@ -32,7 +32,7 @@ docker compose logs -f
 ```
 
 `./data/dtaostats.json` is rewritten (atomically) on every new finalized
-block, at most once a minute. The container runs as uid 1000; if `./data`
+block (checked every 12 s). The container runs as uid 1000; if `./data`
 belongs to another user, `chown 1000 data` or set `DTAOSTATS_UID=$(id -u)`.
 
 To serve it with the frontend, point the backend at the frontend's data
@@ -57,9 +57,9 @@ python -m dtaostats --node ws://127.0.0.1:9944 --out data --loop   # keep updati
 | `--node` | `DTAOSTATS_NODE` | `wss://entrypoint-finney.opentensor.ai:443` | RPC endpoint (`ws`, `wss`, `http`, `https`; a local node is best) |
 | `--out` | `DTAOSTATS_OUT` | `data` | output directory |
 | `--loop` | `DTAOSTATS_LOOP=1` | off | update on every new finalized block |
-| `--interval` | `DTAOSTATS_INTERVAL` | `60` | minimum seconds between updates |
+| `--interval` | `DTAOSTATS_INTERVAL` | `12` | seconds between checks for a new finalized block |
 | `--step` | `DTAOSTATS_STEP` | `20` | blocks per simulation step (`1` = exact block by block) |
-| `--days` | | `28` | projection horizon |
+| `--horizons` | `DTAOSTATS_HORIZONS` | `1,7,28` | projection horizons in days (1, 7 and 28 fill the page's columns; others appear as `yield.<n>d`, `price_drop.<n>d`) |
 | `--root-sell-share` | `DTAOSTATS_ROOT_SELL_SHARE` | `1.0` | share of root dividends sold in the sell-pressure scenario |
 | `--legacy` | `DTAOSTATS_LEGACY=1` | off (on in compose) | also write `legacy/dtaostats.json` and `legacy/dtaostats.csv` |
 | `--block` | | finalized head | snapshot at an older block (archive node) |
