@@ -27,10 +27,22 @@ Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration)
 
 ## At a glance
 
+What you see, and when, after `docker compose up -d` (measured on golden block 2, one scenario per core):
+
+| when | what |
+|---|---|
+| at once, then every block (one every 12 s) | the current columns, read and computed fresh for each finalized block |
+| after about 200 s | the 1-day forecast cells |
+| after about 23 minutes | the 1-week cells |
+| after about 1.5 hours (82 minutes measured for the none scenario) | the 4-week cells, `yield_4wpct` and the net columns; from then on, a new forecast about every 1.5 hours |
+
+Why the forecast takes this long: it runs the chain forward every block with the chain's own integer arithmetic, exact
+to the rao, and Cross-check measures how closely a second implementation agrees with it.
+
 | | measured on golden block 2 (Resources) |
 |---|---|
-| update frequency | Every finalized block, one every 12 s on chain: its fields take 0.1 s of computing after the reads. The forecast is its own cycle, one run at a time from the newest block written, and a file keeps the last finished run whole until the next one reaches its last horizon. One scenario on one core reaches 1 day in about 200 s, 1 week in about 23 minutes and 4 weeks in about 82 minutes, so the default horizons give a new forecast about every 1.5 hours. For faster refreshes, set fewer horizons: `HORIZONS=7200` gives a new 1-day forecast about every 200 s, `HORIZONS=7200,50400` a new 1-day and 1-week one about every 23 minutes, and the forecast columns of the horizons left out stay empty. The forecast takes this time because it runs every block with the chain's own integer arithmetic, which is what Cross-check measures. |
-| node use | A block is 3 POSTs (16 requests, 0.628 MB received), all read at that block's hash, so no file mixes two blocks. `REQUEST_SPACING` paces them: 0 s by default on your own node, at least 2 s on the public endpoints. |
+| update frequency | Every finalized block: its fields take 0.1 s of computing after the reads. The forecast is its own cycle, one run at a time from the newest block written, and a file keeps the last finished run whole until the next one reaches its last horizon. For faster refreshes, set fewer horizons: `HORIZONS=7200` gives a new 1-day forecast about every 200 s, `HORIZONS=7200,50400` a new 1-day and 1-week one about every 23 minutes, and the forecast columns of the horizons left out stay empty. |
+| node use | The default node is the one on this machine, `http://127.0.0.1:9944` (compose; the code itself has no default). A block is 3 POSTs (16 requests, 0.628 MB received), all read at that block's hash, so no file mixes two blocks. `REQUEST_SPACING` paces them: 0 s by default on your own node, at least 2 s on the public endpoints. |
 | install | `docker compose up -d` builds two images: the writer on `python:3.12-slim` and the page on `nginx:1.30.8-alpine-slim`, both pinned by digest. The writer uses the Python standard library only, with 0 packages to install; the tests add pytest 9.2.0 and its 4 dependencies, all hash-pinned (Tests). |
 | logging | One INFO line per block: the block number, the POSTs and requests, MB received, the read, compute and total seconds, the forecast's age, the rows, the self-check result and the count of undefined values (Logs). docs/design.md lists every WARN and ERROR line. |
 
@@ -104,14 +116,33 @@ chain's numbers whatever the choices, but for five keys made from the chosen inp
 `ALPHA_HELD`, `ALPHA_BURNED`, `ROOT_PROP`, `BURN_PCT` and `YIELD_BASE` are the site's formulas: they feed the legacy
 columns and the five observed keys above, never the forecast's `sim` cells; `miner_burn` is no choice.
 
-Two definitions:
+Today's forecast columns with the default choices (`ROOT_SELL=all`, `MINER_SELL=all`; `dtaostats/forecast/legacy.py`):
+
+| column | meaning | scenario |
+|---|---|---|
+| `price_drop_one_day%`, `price_drop_one_week%`, `price_drop_four_weeks%` | the fall of the subnet's price from the base block to 7,200 / 50,400 / 201,600 blocks later, in percent | root |
+| `net_yield_per_4week%` | the 4-week yield net of the price change | root |
+| `est_yield_per_4week%` and the JSON `yield_4wpct` | the same 4-week net yield | root_miner |
+
+Definitions that can differ from one implementation to another, and ours:
 - Yield base: both `YIELD_BASE` options put the validator slot over all staked alpha, the validator take included
   (not the nominators' share net of the take). The default `site` takes a flat 41% slot of the block's alpha-out
   emission x (1 - root_prop) over TotalAlphaStaked; `stake` takes the alpha the chain adds to
   PendingValidatorEmission after root's share over the staked alpha S0 (Data). The choice changes the slot and the
   base, never the take.
-- Miner sales: with `MINER_SELL=all` the forecast sells all the incentive each epoch pays to miners, less the part
-  the chain withholds (burned, or recycled), not only the incentive of a miner's own hotkey.
+- Which miners sell: with `MINER_SELL=all` the forecast sells all the incentive each epoch pays to miners, less the
+  part the chain withholds (burned, or recycled), not only the incentive of a miner's own hotkey.
+- When root sells: the root scenario sells root's credit on each subnet in one lump at each epoch drain (every
+  tempo + 1 blocks); the site sells every block.
+- Emission shares: they move every block with the subnets' moving prices; nothing is frozen at the base block.
+- Root's cut when prices are low: while the sum of the moving prices is at most 1, the chain recycles root's cut
+  instead of paying it; the forecast applies this rule every block (`dtaostats/chain/emission.py`, `etao.py`).
+- Root's baskets: on chain, root's alpha waits in baskets until a staker's `claim_root` redeems it; the root scenario
+  takes each epoch's credit as claimed and sold at the drain, so it skips that queue.
+- Activity cutoff: validators are held active. The forecast reads no `LastUpdate`, so with nobody setting weights it
+  still pays each drain to the validators, where the chain would let them lapse after 5,000 blocks (The forecast).
+  Its yields show no jump there: in the none scenario on golden block 2 they grow 1.33x to 2.02x (median 1.82x) from
+  4,096 to 7,200 blocks, against 1.76x for even growth.
 
 ### Why our numbers differ
 
