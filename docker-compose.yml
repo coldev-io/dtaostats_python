@@ -1,0 +1,29 @@
+# docker compose up -d      follow the node on this host and write ./out/dtaostats.json every block
+# docker compose logs -f    one summary line every 25 blocks
+#
+# Every setting is optional; the defaults are in the settings table of the README.
+# Set them in the shell or in a .env file next to this one.
+
+services:
+  dtaostats:
+    build: .
+    image: dtaostats-python
+    restart: unless-stopped
+    network_mode: host # the node is expected on this host, at ws://127.0.0.1:9944
+    environment:
+      NODE_URL: ${NODE_URL:-}
+      HORIZONS: ${HORIZONS:-}
+      SCENARIOS: ${SCENARIOS:-}
+      HEAD: ${HEAD:-}
+      WORKERS: ${WORKERS:-}
+      KEEP_BLOCKS: ${KEEP_BLOCKS:-}
+      CSV: ${CSV:-}
+      LOG_EVERY: ${LOG_EVERY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+    volumes:
+      - ${OUT_DIR:-./out}:/out # a folder on this host: a path that starts with / or ./
+    healthcheck: # healthy while the latest document is less than two minutes old
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/out/dtaostats.json') > 120)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
