@@ -134,9 +134,22 @@ Totals: `emission_per_block`, `chain_buys_per_block`,
 (τ value of alpha burned or recycled), `locked_increase_per_block` (change of
 Σ τ locked over the first simulated day, per block).
 
-## 6. Not modelled
+## 6. What the projection keeps going, and what it holds constant
 
-User actions (trades, registrations, owner buybacks, root claims outside
-`sell_pressure`), subnet registrations and dissolutions during the
-projection, the per-block epoch cap, gamma's 2 % price floor and its USD
-oracle (conversions are assumed to succeed), and validator / childkey takes.
+"Nobody trades" excludes trading, not the chain's other actors. The model
+assumes they keep doing what they did at the snapshot:
+
+| actor | assumption | why, and the trade-off |
+|---|---|---|
+| TAO/USD oracle | keeps feeding; gamma conversions keep succeeding | a gamma mint needs a feed at most 300 blocks old; on chain the oracle feeds continuously (the unconverted gamma backlog is empty at the snapshot). Without feeds every conversion would stop within an hour, which is not what "nobody trades" means. TAO/USD itself plays no part in the alpha amounts sold. |
+| validators | keep setting the same weights | so the owner's `MinerBurned` and each subnet's emission weights stay as they are; they scale the emission shares. If validators stopped, they would fall past the activity cutoff within about a day and incentive would be paid differently, an artifact of the simulation rather than a forecast. |
+| owners | change nothing (weights, burn, gamma shares, emission split) | owner decisions cannot be projected; holding them is the neutral choice. |
+| registrations, dissolutions | none during the projection | they depend on users; dissolution follows the prune order shown in `dereg`. |
+| root stakers | do not claim (`no_trade`) or claim and sell as dividends accrue (`sell_pressure`) | the two bounds of what root's dividends do to prices. |
+
+Smoothed rather than modelled exactly: epochs (their timing is spread over
+every step), the per-block epoch cap, gamma's 2 % sale floor and purchase
+ceiling (rarely binding: conversions are small next to the pools), and
+validator / childkey takes (yields are before take, as on the current site).
+The native backend (Part 3) runs the runtime's own code for the same
+projection and states how close this model gets.
