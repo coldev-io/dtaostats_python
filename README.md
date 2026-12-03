@@ -255,7 +255,7 @@ run records its settings in `meta.settings`, the node as scheme://host:port only
 
 `docker compose up -d` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, the
 frontend's image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. `web` builds the
-frontend's repo at the full sha on its `context:` line (751646181ea8); a sibling clone instead:
+frontend's repo at the full sha on its `context:` line (4bd732b8300c); a sibling clone instead:
 `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user on the host's

@@ -8,7 +8,7 @@ x-web: &web
     # The frontend's repo at a full sha (a build by git URL + sha needs a repo whose refs carry that sha). After the
     # merge this line points at the owners' frontend repo. To build a sibling clone instead, the override stays:
     # P1_CONTEXT=../dtaostats_frontend.
-    context: "${P1_CONTEXT-https://github.com/randy707-star/dtaostats_frontend.git#751646181ea816d9e1535b1c50c4738a45b17516}"
+    context: "${P1_CONTEXT-https://github.com/randy707-star/dtaostats_frontend.git#4bd732b8300c820d1cb486bc97460448a1f6efd9}"
   read_only: true
   tmpfs:
     - /tmp:size=64m
