@@ -1,0 +1,20 @@
+services:
+  dtaostats-backend:
+    build: .
+    image: dtaostats-backend
+    environment:
+      # Any subtensor websocket. Your own node is best; the public entrypoint works.
+      NODE_URL: ${NODE_URL:-wss://entrypoint-finney.opentensor.ai:443}
+      INTERVAL: ${INTERVAL:-12}
+      # Price-drop horizons in days, and whether root's dividend α is sold (chain or none).
+      HORIZON_DAYS: ${HORIZON_DAYS:-1,7,28}
+      ROOT_SELLING: ${ROOT_SELLING:-chain}
+    volumes:
+      # Where dtaostats.json and dtaostats.csv land. Point it at the frontend's ./data
+      # to serve them, e.g. DATA_DIR=../dtaostats_frontend/data docker compose up -d
+      - ${DATA_DIR:-./data}:/data
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
