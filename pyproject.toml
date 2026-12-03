@@ -20,6 +20,8 @@ packages = ["dtaostats"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
+# coldev's submission helper, kept as upstream ships it.
+extend-exclude = ["submit_work.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM", "I"]
