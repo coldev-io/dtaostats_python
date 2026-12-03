@@ -272,11 +272,22 @@ the miners' alpha unsold, the chain's own rule (only a staker's `claim_root` sel
 implementation should agree on it. Ours, with each cell's exact inputs (`$IMAGE` as in Tests): `docker run --rm
 --network none -v "$PWD":/w:ro -v "$PWD/cross":/out -w /w $IMAGE python tools/cross_check.py --out /out`.
 
-| horizon | fields compared | equal | max difference | tolerance |
+We compared it with a second implementation of the same chain rules, written separately, on all 128 subnets. The
+start values (held alpha and the start price bits) are equal on 128 of 128. Tolerance: integers exact,
+`alpha_yield_pct` relative 1e-13, `price_drop_pct` absolute 1e-13 plus relative 1e-13 (percentage points).
+
+| horizon | `alpha_yield_pct` within tolerance (bit-equal) | its largest difference, relative | `price_drop_pct` within tolerance (bit-equal) | its largest difference, share of the end price |
 |---|---|---|---|---|
-| 7,200 | pending | pending | pending | pending |
-| 50,400 | pending | pending | pending | pending |
-| 201,600 | pending | pending | pending | pending |
+| 7,200 (1 day) | 119 of 128 (119) | 1.8e-4 | 81 of 128 (27) | 7.0e-11 |
+| 50,400 (1 week) | 90 of 128 (85) | 1.3e-3 | 78 of 128 (25) | 2.8e-9 |
+| 201,600 (4 weeks) | 73 of 128 (70) | 4.5e-3 (SN90) | 71 of 128 (24) | 3.9e-8 (SN92) |
+
+The differences fall into two classes:
+- SN74 and SN90 recycle the miner alpha they withhold, and this forecast burns it: it does not read RecycleOrBurn
+  (Known limits). Without these two subnets the largest `alpha_yield_pct` difference is relative 3.4e-11 at 1 day,
+  4.5e-10 at 1 week and 1.8e-9 at 4 weeks.
+- The rest are 1-rao truncation flips in one fixed-point step. They start within the first 128 blocks and grow: on
+  SubnetAlphaIn for the subnets that inject, and on the chain-buy TAO for the capped ones.
 
 ## Known limits
 
@@ -285,6 +296,9 @@ implementation should agree on it. Ours, with each cell's exact inputs (`$IMAGE`
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
 - The gamma-arrears read is one page: a block with 1,000 or more UnconvertedGammaEmission pairs fails (pair 3 has 1).
 - `next` holds only a refreshed gate bar: a block file shows none of block H+1's other projected counters.
+- RecycleOrBurn is not read, so the forecast burns the miner alpha a subnet withholds, where some subnets recycle it
+  on chain (a recycle lowers SubnetAlphaOut). On golden block 2 this changes 2 of 128 subnets, SN74 and SN90
+  (Cross-check), and the gap grows with the horizon.
 
 ## Next steps
 
@@ -292,6 +306,8 @@ implementation should agree on it. Ours, with each cell's exact inputs (`$IMAGE`
 - Type hints: 24 of 242 functions carry them (every def, methods and nested ones included; most in `dtaostats/chain`).
 - Gamma conversion (the chain's functions 9 and 10), System.Events folding and a paged gamma-arrears read.
 - The site's holdings-based alpha_held as an optional paged read.
+- Read RecycleOrBurn (one more key walk in the second POST, its values in the third), so that the forecast recycles
+  where the chain does (Known limits).
 
 ## Dependencies
 
