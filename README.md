@@ -95,6 +95,15 @@ chain's numbers whatever the choices, but for five keys made from the chosen inp
 `ALPHA_HELD`, `ALPHA_BURNED`, `ROOT_PROP`, `BURN_PCT` and `YIELD_BASE` are the site's formulas: they feed the legacy
 columns and the five observed keys above, never the forecast's `sim` cells; `miner_burn` is no choice.
 
+Two definitions:
+- Yield base: both `YIELD_BASE` options put the validator slot over all staked alpha, the validator take included
+  (not the nominators' share net of the take). The default `site` takes a flat 41% slot of the block's alpha-out
+  emission x (1 - root_prop) over TotalAlphaStaked; `stake` takes the alpha the chain adds to
+  PendingValidatorEmission after root's share over the staked alpha S0 (Data). The choice changes the slot and the
+  base, never the take.
+- Miner sales: with `MINER_SELL=all` the forecast sells all the incentive each epoch pays to miners, less the part
+  the chain withholds (burned, or recycled), not only the incentive of a miner's own hotkey.
+
 ### Why our numbers differ
 
 Golden block 2 (9,631,888) with the default choices against the site's capture of the same block
