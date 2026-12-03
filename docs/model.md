@@ -1,9 +1,12 @@
-# The dtaostats model (subtensor spec 497)
+# The dtaostats model (subtensor spec 498)
 
 What the backend reads, how it projects the chain forward, and what every
 output field means. Source references are to
 [opentensor/subtensor](https://github.com/opentensor/subtensor) at the
-release running on finney (spec 497); `C/` is `pallets/subtensor/src/coinbase/`.
+release running on finney (spec 498, live since block 9,638,795; what
+`block_step` does is unchanged from spec 497, the release adds gamma transfers
+and lets owners set burn and recycle, which the model reads as they are);
+`C/` is `pallets/subtensor/src/coinbase/`.
 
 ## 1. What changed since the current dtaostats.io
 
