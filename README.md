@@ -25,6 +25,15 @@ writes every finalized block in order, one INFO line a block, into the shared vo
 
 Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration). `docker compose down` stops all reads.
 
+## At a glance
+
+| | measured on golden block 2 (Resources) |
+|---|---|
+| update frequency | Every finalized block, one every 12 s on chain: its fields take 0.1 s of computing after the reads. The forecast is its own cycle, one run at a time from the newest block written, and a file keeps the last finished run whole until the next one reaches its last horizon. One scenario on one core reaches 1 day in about 200 s, 1 week in about 23 minutes and 4 weeks in about 82 minutes, so the default horizons give a new forecast about every 1.5 hours. For faster refreshes, set fewer horizons: `HORIZONS=7200` gives a new 1-day forecast about every 200 s, `HORIZONS=7200,50400` a new 1-day and 1-week one about every 23 minutes, and the forecast columns of the horizons left out stay empty. The forecast takes this time because it runs every block with the chain's own integer arithmetic, which is what Cross-check measures. |
+| node use | A block is 3 POSTs (16 requests, 0.628 MB received), all read at that block's hash, so no file mixes two blocks. `REQUEST_SPACING` paces them: 0 s by default on your own node, at least 2 s on the public endpoints. |
+| install | `docker compose up -d` builds two images: the writer on `python:3.12-slim` and the page on `nginx:1.30.8-alpine-slim`, both pinned by digest. The writer uses the Python standard library only, with 0 packages to install; the tests add pytest 9.2.0 and its 4 dependencies, all hash-pinned (Tests). |
+| logging | One INFO line per block: the block number, the POSTs and requests, MB received, the read, compute and total seconds, the forecast's age, the rows, the self-check result and the count of undefined values (Logs). docs/design.md lists every WARN and ERROR line. |
+
 ## What the owners asked for
 
 | the owners' words (their answers to our questions, 2026-12-02) | where it is met |
