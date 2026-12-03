@@ -84,3 +84,25 @@ class ComputeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HorizonsTest(unittest.TestCase):
+    def test_names_follow_the_page(self):
+        from dtaostats.simulate import horizons
+        h = horizons([28, 1, 3, 7, 7])
+        self.assertEqual(list(h), ["day", "3d", "week", "four_weeks"])
+        self.assertEqual(h["3d"], 3 * 7200)
+
+    def test_custom_horizons_without_four_weeks(self):
+        from dtaostats.simulate import horizons
+        snap = snapshot(subnet(1, moving_price=0.02), subnet(2, moving_price=0.01))
+        sim = Simulator(snap)
+        h = horizons([1, 3])
+        traces, first = {}, None
+        for sc in SCENARIOS:
+            traces[sc], f = sim.run(max(h.values()), 200, (0, *h.values()), sc)
+            first = first or f
+        row = metrics.compute(snap, sim, traces, first, h).rows[0]
+        self.assertEqual(set(row["yield"]), {"day", "3d", "year"})
+        self.assertIsNone(row["yield"]["year"])
+        self.assertIsNone(row["net_yield_4w"])

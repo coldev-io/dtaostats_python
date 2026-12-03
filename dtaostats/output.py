@@ -133,9 +133,9 @@ def legacy_csv(results: Results) -> str:
             raw(burned), raw(row["alpha_ratio"]),
             fmt(burned / row["alpha_out"] * 100 if row["alpha_out"] else None),
             raw(row["tao_locked"]), raw(row["tao_dereg_excess"]), raw(row["liq_price"]),
-            fmt(row["liq_pct"]), raw(row["root_prop"]), fmt(y["day"]), fmt(y["week"]),
-            fmt(y["four_weeks"]), fmt(y["year"]), fmt(d["day"]), fmt(d["week"]),
-            fmt(d["four_weeks"]), fmt(row["net_yield_4w"]), fmt(row["miner_burn"]),
+            fmt(row["liq_pct"]), raw(row["root_prop"]), fmt(y.get("day")), fmt(y.get("week")),
+            fmt(y.get("four_weeks")), fmt(y.get("year")), fmt(d.get("day")), fmt(d.get("week")),
+            fmt(d.get("four_weeks")), fmt(row["net_yield_4w"]), fmt(row["miner_burn"]),
             fmt(row["est_yield_4w"]),
         ])
     return buf.getvalue()

@@ -166,7 +166,7 @@ def _pct(v: float) -> float | None:
 
 
 def compute(snap: Snapshot, sim: Simulator, traces: dict[str, Trace],
-            first: FirstBlock) -> Results:
+            first: FirstBlock, horizons: dict[str, int] = HORIZONS) -> Results:
     base = traces["no_trade"]
     pressure = traces["sell_pressure"]
     at = {b: i for i, b in enumerate(base.blocks)}
@@ -183,12 +183,14 @@ def compute(snap: Snapshot, sim: Simulator, traces: dict[str, Trace],
         eq_price = eq["price"] if eq else None
         liq = liquidation_price(snap, s)
 
-        y = {k: _yield(base, at[h], i) if free > 0 else None for k, h in HORIZONS.items()}
-        y["year"] = y["four_weeks"] * 365.25 / 28 if y["four_weeks"] is not None else None
-        d = {k: _drop(base, at[h], i, price) for k, h in HORIZONS.items()}
-        d_pressure = _drop(pressure, at[HORIZONS["four_weeks"]], i, price)
-        fpy = y["four_weeks"]
-        net = (1 + fpy) * (1 - d["four_weeks"]) - 1 if None not in (fpy, d["four_weeks"]) else None
+        y = {k: _yield(base, at[h], i) if free > 0 else None for k, h in horizons.items()}
+        fpy = y.get("four_weeks")
+        y["year"] = fpy * 365.25 / 28 if fpy is not None else None
+        d = {k: _drop(base, at[h], i, price) for k, h in horizons.items()}
+        four_weeks = horizons.get("four_weeks")
+        d_pressure = _drop(pressure, at[four_weeks], i, price) if four_weeks in at else None
+        d28 = d.get("four_weeks")
+        net = (1 + fpy) * (1 - d28) - 1 if None not in (fpy, d28) else None
         est = (1 + fpy) * (1 - d_pressure) - 1 if None not in (fpy, d_pressure) else None
 
         rows.append({
@@ -246,7 +248,7 @@ def compute(snap: Snapshot, sim: Simulator, traces: dict[str, Trace],
         "root_stake": snap.root_stake,
         "tao_weight": snap.tao_weight,
     }
-    day = HORIZONS["day"]
+    day = horizons.get("day")
     if 0 in at and day in at:
         totals["locked_increase_per_block"] = (
             locked_total(base, at[day]) - locked_total(base, at[0])) / day

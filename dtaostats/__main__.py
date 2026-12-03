@@ -16,9 +16,8 @@ import time
 from pathlib import Path
 
 from . import __version__, chain, metrics, output, verify
-from .chain import BLOCKS_PER_DAY
 from .rpc import Rpc, RpcError
-from .simulate import HORIZONS, SCENARIOS, Simulator
+from .simulate import SCENARIOS, Simulator, horizons
 
 log = logging.getLogger("dtaostats")
 
@@ -37,7 +36,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                    "older blocks need an archive node)")
     p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "20")),
                    help="simulation step in blocks")
-    p.add_argument("--days", type=int, default=28, help="simulation horizon in days (>= 28)")
+    p.add_argument("--horizons", default=env("DTAOSTATS_HORIZONS", "1,7,28"),
+                   help="projection horizons in days, comma separated (1, 7 and 28 fill the "
+                   "page's columns)")
     p.add_argument("--root-sell-share", type=float,
                    default=float(env("DTAOSTATS_ROOT_SELL_SHARE", "1.0")),
                    help="share of root dividends sold in the sell_pressure scenario")
@@ -45,15 +46,19 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="also write the legacy dtaostats.json/csv to OUT/legacy/")
     p.add_argument("--loop", action="store_true", default=env("DTAOSTATS_LOOP") == "1",
                    help="keep running, one update per new finalized block")
-    p.add_argument("--interval", type=float, default=float(env("DTAOSTATS_INTERVAL", "60")),
-                   help="minimum seconds between updates in --loop mode")
+    p.add_argument("--interval", type=float, default=float(env("DTAOSTATS_INTERVAL", "12")),
+                   help="seconds between checks for a new finalized block in --loop mode")
     p.add_argument("--verify", type=int, metavar="N",
                    help="check one-block predictions against the chain for N blocks and exit")
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     p.add_argument("--version", action="version", version=f"dtaostats {__version__}")
     args = p.parse_args(argv)
-    if args.days < 28:
-        p.error("--days must be at least 28 (the 4-week columns need it)")
+    try:
+        args.horizons = horizons(int(d) for d in str(args.horizons).split(",") if d.strip())
+    except ValueError:
+        p.error("--horizons takes whole days, e.g. 1,7,28")
+    if not args.horizons:
+        p.error("--horizons needs at least one horizon of a day or more")
     if args.step < 1:
         p.error("--step must be >= 1")
     return args
@@ -66,8 +71,8 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     fetch_s = time.monotonic() - started
 
     sim = Simulator(snap)
-    horizon = args.days * BLOCKS_PER_DAY
-    samples = (0, *HORIZONS.values())
+    horizon = max(args.horizons.values())
+    samples = (0, *args.horizons.values())
     t = time.monotonic()
     traces, first = {}, None
     for scenario in SCENARIOS:
@@ -76,10 +81,11 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
             first = f
     sim_s = time.monotonic() - t
 
-    results = metrics.compute(snap, sim, traces, first)
+    results = metrics.compute(snap, sim, traces, first, args.horizons)
     simulation = {
         "step_blocks": args.step,
         "horizon_blocks": horizon,
+        "horizons": args.horizons,
         "scenarios": list(SCENARIOS),
         "root_sell_share": args.root_sell_share,
         "seconds": round(sim_s, 2),

@@ -349,4 +349,13 @@ class Simulator:
 
 
 DAY = BLOCKS_PER_DAY
-HORIZONS = {"day": DAY, "week": 7 * DAY, "four_weeks": 28 * DAY}
+
+
+def horizons(days) -> dict[str, int]:
+    """Horizons in days as report keys -> blocks. 1, 7 and 28 days keep the
+    names the page reads (``day``, ``week``, ``four_weeks``); others are ``<n>d``."""
+    names = {1: "day", 7: "week", 28: "four_weeks"}
+    return {names.get(d, f"{d}d"): d * DAY for d in sorted(set(days)) if d > 0}
+
+
+HORIZONS = horizons((1, 7, 28))
