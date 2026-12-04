@@ -21,7 +21,14 @@ def test_the_defaults(tmp_path):
         sim_workers=3)
     assert config.DEFAULTS == {"REQUEST_SPACING": "0.0", "POLL_SECONDS": "1.0", "RETENTION_BLOCKS": "7200",
                                "CATCH_UP_BLOCKS": "100", "HORIZONS": "7200,50400,201600", "SIM_WORKERS": "3",
-                               "OUT_DIR": "/data", "LOG_LEVEL": "INFO"}
+                               "FORECAST_STEP": str(config.DEFAULT_FORECAST_STEP), "OUT_DIR": "/data",
+                               "LOG_LEVEL": "INFO"}
+    assert load(tmp_path).forecast_step == config.DEFAULT_FORECAST_STEP
+
+
+@pytest.mark.parametrize("value", ["1", "2", "1800", "201600"])
+def test_forecast_step_takes_any_whole_number_of_blocks_from_1(tmp_path, value):
+    assert load(tmp_path, FORECAST_STEP=value).forecast_step == int(value)
 
 
 @pytest.mark.parametrize("value", ["1", "2", "3"])
@@ -75,6 +82,9 @@ BAD = [
 ] + [
     ("SIM_WORKERS", value, "SIM_WORKERS must be 1, 2 or 3 (the forecast's three scenarios)")
     for value in ("", "0", "4", "-1", "1.0", " 3", "x")
+] + [
+    ("FORECAST_STEP", value, "FORECAST_STEP must be a whole number of blocks (1 or more)")
+    for value in ("", "0", "-1", "1.5", "1e3", " 1800", "+5", "x")
 ] + [
     ("OUT_DIR", "", "OUT_DIR must be an existing directory"),
     ("OUT_DIR", "/no/such/folder", "OUT_DIR must be an existing directory"),

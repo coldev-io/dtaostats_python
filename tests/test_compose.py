@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from dtaostats import choices
+from dtaostats import choices, config
 from . import golden_node, stack_smoke, test_main
 from .fakes import GOLDEN_CLOCK, GOLDEN_JSON_SHA256, SELFCHECK_NETUID, WRITE_TIME
 from .test_network import HOST, LOCAL_NODE
@@ -60,6 +60,7 @@ ENVIRONMENT = {
                 '      RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"\n'
                 '      CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"\n'
                 '      HORIZONS: "${HORIZONS-7200,50400,201600}"\n'
+                f'      FORECAST_STEP: "${{FORECAST_STEP-{config.DEFAULT_FORECAST_STEP}}}"\n'
                 '      SIM_WORKERS: "${SIM_WORKERS-3}"\n'
                 "      LOG_LEVEL:\n"
                 # the eight modelling choices pass through bare: unset on the host, unset in the container (the default)

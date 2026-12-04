@@ -18,13 +18,15 @@ NODE_FORMS = ", ".join(f"{scheme}://" for scheme in (*NODE_SCHEMES, *WS_SCHEMES)
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 MAX_SECONDS = 60.0  # the most REQUEST_SPACING and POLL_SECONDS may be
 MAX_CATCH_UP = 7200  # the most CATCH_UP_BLOCKS may be: one day of blocks
+DEFAULT_FORECAST_STEP = 1800  # FORECAST_STEP's default: blocks per forecast step (1 = the exact engine)
 DEFAULTS = {
     "REQUEST_SPACING": "0.0",  # seconds per JSON-RPC request; rpc.PUBLIC_SPACING is the floor on a public endpoint
     "POLL_SECONDS": "1.0",  # the wait before the next look at the finalized head when it has not moved
     "RETENTION_BLOCKS": "7200",  # the newest block files kept in <OUT_DIR>/blocks; 0 keeps none
     "CATCH_UP_BLOCKS": "100",  # the furthest behind the head the loop still writes every block; further, it jumps
     "HORIZONS": "7200,50400,201600",  # the forecast horizons in blocks: 1 day, 1 week, 4 weeks
-    "SIM_WORKERS": "3",  # the forecast's child processes: its three scenarios run this many at a time
+    "SIM_WORKERS": "3",  # the forecast's child processes: its scenarios run this many at a time
+    "FORECAST_STEP": str(DEFAULT_FORECAST_STEP),  # blocks per forecast step; 1 = the exact engine
     "OUT_DIR": "/data",
     "LOG_LEVEL": "INFO",
 }
@@ -46,6 +48,7 @@ class Config:
     log_level: str
     catch_up_blocks: int = 100
     sim_workers: int = 3
+    forecast_step: int = DEFAULT_FORECAST_STEP
 
 
 def node_url(value):
@@ -136,4 +139,5 @@ def load(environ=os.environ):
         log_level=level,
         catch_up_blocks=_blocks("CATCH_UP_BLOCKS", value["CATCH_UP_BLOCKS"], 1, MAX_CATCH_UP),
         sim_workers=_workers(value["SIM_WORKERS"]),
+        forecast_step=_blocks("FORECAST_STEP", value["FORECAST_STEP"], 1),
     )
