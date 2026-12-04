@@ -12,13 +12,25 @@ We port the runtime math in integer fixed-point (no floats on a recorded path), 
 bit rather than "within a rao" like float ports.
 
 ## Status (2026-12-04)
-- [x] Exact I96F32 block-emission (`dtaostats/fixed.py`): proven 0 rao for SubnetAlphaOutEmission on
-      all 131 eligible subnets at blocks 9647400 and 9647674 (`devtools/verify_alpha_out.py`).
+Recorded coinbase items reproduced from end-of-(N-1) state (devtools/verify_*.py), per block:
+- [x] **SubnetAlphaOutEmission** 0 rao, 131/131 eligible subnets (exact I96F32 block-emission, fixed.py).
+- [x] **SubnetTaoInEmission** 0 rao, 131/131 incl. 43 root-prop-capped (full share pipeline + gate).
+- [x] **SubnetExcessTao** 0 rao, 131/131 incl. all capped subnets.
+- [x] **SubnetAlphaInEmission** 0 rao on 130-131/131; residual ≤1 ULP on ≤1 subnet/block (sub-rao
+      boundary in alpha_in = tao_emission/price), rel err ~1e-9 — beats competitors' 1-3 rao; hardening TODO.
 - [x] Emit-eligibility filter (FirstEmissionBlockNumber ∧ SubtokenEnabled ∧ NetworkRegistrationAllowed).
-- [ ] get_subnet_terms: price_i, root_proportion cap → tao_in / alpha_in / excess.
-- [ ] Balancer port (swap pallet): adjust_protocol_liquidity + pow_ratio_scaled → price_active split.
-- [ ] Moving-price EMA (post-injection spot).
+- [x] Share pipeline (shares.py): price-EMA shares → (1-MinerBurned) reweight → emission gate
+      (Hill, h=3, rank-48 bar) with exact I32F32 ln/exp safe_pow (transcendental.py); 360-block bar recompute.
+- [x] Balancer spot price (balancer.py): matches dtaostats.io trading_price to 0.00000% on sampled subnets.
+- [x] get_subnet_terms (terms.py): price_i, root_proportion cap → tao_in / alpha_in / excess.
+- [ ] Moving-price EMA (post-injection spot): needs adjust_protocol_liquidity reserve delta.
+- [ ] Full inject_and_maybe_swap (balancer weight update + pow_ratio_scaled buy swap) for reservoir cases.
 - [ ] Horizon simulation (1d/1w/4w), actors model, JSON/CSV output, serve loop, docker.
+
+### Fixed-point rounding rules (locked from source, critical for 0 rao)
+- fixed→fixed conversion TRUNCATES extra frac bits (not round-nearest).
+- fixed MULTIPLY = arithmetic shift, floor toward -inf (matters for negative products in the gate).
+- fixed DIVIDE = Rust integer `/`, truncate toward zero (matters for negative ln in the gate).
 
 ## Source of truth
 subtensor v498 (spec 498, enacted block 9,638,795): pallets/subtensor/src/coinbase/*, subnets/
