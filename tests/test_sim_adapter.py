@@ -157,10 +157,10 @@ def test_the_files_root_sale_is_the_forecasts_own_one_day_total(golden):
     result = forecast(adapter.parent(snap), "root", (7200,))
     run = publish.Run(block=snap.block, horizons=(7200,), registered=adapter.registered(snap))
     publish.record_result(run, "root", publish.kept(result, "root", (7200,)))
-    for scenario in ("none", "root_miner"):  # their cells are not read by the total
-        run.cells[scenario] = run.cells["root"]
+    run.cells["root_miner"] = run.cells["root"]  # its cells are not read by the total
+    run.finished = True  # a file shows only a finished run (publish.view)
     found = writer.rows(snap)
-    total = writer.totals(snap, found, publish.view(run, None, snap.block, (7200,)))["root_sell_tao_per_block"]
+    total = writer.totals(snap, found, publish.view(run, snap.block, (7200,)))["root_sell_tao_per_block"]
     assert total == result["totals"]["root_sell_tao_per_block"] is not None
 
 
