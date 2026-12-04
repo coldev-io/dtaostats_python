@@ -36,7 +36,8 @@ OPTIONS = {
     "YIELD_BASE": (("site", "stake"), "site"),
     # the selling scenario of today's forecast columns (forecast.legacy). ROOT_SELL all: root sells the alpha it is
     # paid at each epoch drain (the price-drop and net 4-week columns); MINER_SELL all: the miners sell their pay too
-    # (est_yield_per_4week% and yield_4wpct only). none: no such sale. none with MINER_SELL all is refused at start.
+    # (est_yield_per_4week% and yield_4wpct only); MINER_SELL none: they keep it. ROOT_SELL none parses but is refused
+    # at start (forecast.legacy.refused): this release runs no scenario where root keeps its alpha.
     "ROOT_SELL": (("all", "none"), "all"),
     "MINER_SELL": (("all", "none"), "all"),
 }

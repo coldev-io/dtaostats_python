@@ -159,7 +159,7 @@ def test_todays_keys_come_from_the_same_run_by_miner_sell():
     for choices in ({}, {"MINER_SELL": "all"}, {"ROOT_SELL": "all", "MINER_SELL": "all"}):
         assert legacy.cells(group, choices) == {**drops, "yield_4wpct": sell["est_yield_pct"],
                                                 "est_yield_per_4week%": sell["est_yield_pct"]}
-    for choices in ({"MINER_SELL": "none"}, {"ROOT_SELL": "none", "MINER_SELL": "none"}):
+    for choices in ({"MINER_SELL": "none"}, {"ROOT_SELL": "all", "MINER_SELL": "none"}):
         assert legacy.cells(group, choices) == {**drops, "yield_4wpct": hold["net_yield_pct"],
                                                 "est_yield_per_4week%": hold["net_yield_pct"]}
     assert hold["net_yield_pct"] != sell["est_yield_pct"]  # so the cases above tell them apart
@@ -168,11 +168,17 @@ def test_todays_keys_come_from_the_same_run_by_miner_sell():
 
 def test_root_selling_none_with_miners_selling_all_is_refused():
     assert legacy.refused({"ROOT_SELL": "none", "MINER_SELL": "all"}) == (
-        "ROOT_SELL=none with MINER_SELL=all has no forecast scenario; use all/all, all/none or none/none")
+        "ROOT_SELL=none is not supported: this release runs no scenario where root keeps its alpha; use ROOT_SELL=all")
     assert legacy.refused({"ROOT_SELL": "none"}) is not None  # MINER_SELL's default is all
     for pair in ({}, {"MINER_SELL": "none"}, {"ROOT_SELL": "all", "MINER_SELL": "none"},
-                 {"ROOT_SELL": "none", "MINER_SELL": "none"}):
+                 {"ROOT_SELL": "all", "MINER_SELL": "all"}):
         assert legacy.refused(pair) is None
+
+
+def test_root_selling_none_with_miners_selling_none_is_refused_too():
+    """No scenario of this release keeps root's alpha, so ROOT_SELL=none is refused whatever MINER_SELL is."""
+    assert legacy.refused({"ROOT_SELL": "none", "MINER_SELL": "none"}) == (
+        "ROOT_SELL=none is not supported: this release runs no scenario where root keeps its alpha; use ROOT_SELL=all")
 
 
 def test_a_horizon_left_out_leaves_its_column_empty():

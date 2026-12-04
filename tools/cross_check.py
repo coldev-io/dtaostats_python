@@ -10,7 +10,8 @@ How ours is made, in one process and offline: the recorded golden-2 node answers
 the answers tests/golden_node.py serves); the base is read and built as the program builds it (reads.fetch,
 reads.snapshot, forecast.adapter.parent); the forecast is dtaostats.chain.forecast.forecast(parent, "none",
 horizons, checkpoint=...), as the loop's child runs it. The forecast's cell function is wrapped, read only, to keep
-the exact inputs of each cell; the original is put back when the run ends.
+the exact inputs of each cell; the original is put back when the run ends. No ROOT_SELL / MINER_SELL choice of the
+program runs this scenario (the program refuses ROOT_SELL=none at start), so the files name the scenario, not choices.
 
 Files in --out, each compact JSON with sorted keys, written by a temp file and a rename:
 - none-<h>.json at each horizon h, the moment the pass reaches it: "cells", every subnet's alpha_yield_pct and
@@ -86,8 +87,7 @@ def main(argv=None):
     parent = adapter.parent(snap)
     print(f"{stamp()} start block={snap.block} scenario={SCENARIO} horizons={','.join(map(str, args.horizons))} "
           f"pid={os.getpid()}", flush=True)
-    base = {"sim_block": parent["number"], "scenario": SCENARIO,
-            "choices": {"ROOT_SELL": "none", "MINER_SELL": "none"}, "oracle": ORACLE,
+    base = {"sim_block": parent["number"], "scenario": SCENARIO, "oracle": ORACLE,
             "assumptions": list(chain_forecast.ASSUMPTIONS)}
     calls, cell = [], chain_forecast._metrics
 

@@ -90,10 +90,9 @@ def test_the_loop_gets_the_choices_read_at_start(tmp_path, monkeypatch):
     monkeypatch.setattr(main.runner, "Forecast", NoForecast)
     monkeypatch.setattr(main.signal, "signal", lambda *args: None)
     monkeypatch.setattr(main, "Client", lambda url, spacing, **_: Client(url, spacing=spacing, post=no_client))
-    environment(monkeypatch, tmp_path, YIELD_BASE="stake", ROOT_SELL="none", MINER_SELL="none")
+    environment(monkeypatch, tmp_path, YIELD_BASE="stake", MINER_SELL="none")
     assert main.main([]) == 0
-    assert handed["chosen"].as_meta() == {**choices.DEFAULT.as_meta(), "YIELD_BASE": "stake", "ROOT_SELL": "none",
-                                          "MINER_SELL": "none"}
+    assert handed["chosen"].as_meta() == {**choices.DEFAULT.as_meta(), "YIELD_BASE": "stake", "MINER_SELL": "none"}
 
 
 def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios(tmp_path, capsys):

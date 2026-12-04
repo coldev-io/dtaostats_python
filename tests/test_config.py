@@ -36,15 +36,20 @@ def test_sim_workers_takes_1_to_3(tmp_path, value):
     assert load(tmp_path, SIM_WORKERS=value).sim_workers == int(value)
 
 
-def test_a_selling_pair_with_no_forecast_scenario_exits_2_with_one_line_and_no_client(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("miner_sell", ["all", "none"])
+def test_a_selling_pair_with_no_forecast_scenario_exits_2_with_one_line_and_no_client(tmp_path, monkeypatch, capsys,
+                                                                                       miner_sell):
+    """ROOT_SELL=none is refused at start with either MINER_SELL: this release runs no scenario where root keeps its
+    alpha."""
     monkeypatch.setattr(main, "Client", no_client)
-    for name, value in {"NODE_URL": URL, "OUT_DIR": str(tmp_path), "ROOT_SELL": "none", "MINER_SELL": "all"}.items():
+    env = {"NODE_URL": URL, "OUT_DIR": str(tmp_path), "ROOT_SELL": "none", "MINER_SELL": miner_sell}
+    for name, value in env.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(SystemExit) as stop:
         main.main(["--once"])
     assert stop.value.code == 2
-    assert capsys.readouterr().err == ("python -m dtaostats: ROOT_SELL=none with MINER_SELL=all has no forecast "
-                                       "scenario; use all/all, all/none or none/none\n")
+    assert capsys.readouterr().err == ("python -m dtaostats: ROOT_SELL=none is not supported: this release runs no "
+                                       "scenario where root keeps its alpha; use ROOT_SELL=all\n")
 
 
 def test_good_values(tmp_path):

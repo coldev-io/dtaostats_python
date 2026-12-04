@@ -155,12 +155,10 @@ null and named in `meta.sim_labels.undefined`. `--once` and `--block N` write on
 |---|---|---|---|
 | `all` (default) | `all` (default) | root | root_miner |
 | `all` | `none` | root | root |
-| `none` | `none` | none | none |
-| `none` | `all` | refused at start: one line, exit 2, no node read | |
+| `none` | `all` or `none` | refused at start: one line, exit 2, no node read (no scenario keeps root's alpha) | |
 
-The three price drops are `price_drop_pct` at 7,200, 50,400 and 201,600. In the none scenario the net 4-week yield is
-the site's form, ((1 + y/100)(1 - d/100) - 1) x 100, with d the none scenario's 4-week drop; the root and root_miner
-scenarios give it directly. The CSV writes these columns with 4 decimals, as today.
+The three price drops are `price_drop_pct` at 7,200, 50,400 and 201,600; the root and root_miner scenarios give the
+net 4-week yield directly. The CSV writes these columns with 4 decimals, as today.
 
 ## Limits
 

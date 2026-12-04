@@ -104,7 +104,8 @@ FOLLOW = {
 def test_observed_is_the_chains_but_for_five_keys_made_from_the_chosen_inputs(snap, default, name, value):
     """Against the defaults on the 128 golden rows, each option changes exactly these observed keys (README, Modelling
     choices): alpha_burned_pct follows ALPHA_OUT and ALPHA_BURNED; alpha_held_rao, eq_price, low_ratio_pct and
-    liq_ratio_pct follow ALPHA_HELD. ROOT_SELL=none runs with MINER_SELL=none, as the start requires."""
+    liq_ratio_pct follow ALPHA_HELD. ROOT_SELL=none, which the start refuses, is taken here with MINER_SELL=none, on
+    the rows alone."""
     env = {name: value, **({"MINER_SELL": "none"} if name == "ROOT_SELL" else {})}
     ours = rows(snap, **env)
     assert {key for n in ours for key in ours[n][1] if ours[n][1][key] != default[n][1][key]} == FOLLOW[name, value]

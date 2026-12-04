@@ -5,8 +5,9 @@ All of them come from the run the file shows, so they match its sim group:
 - net_yield_per_4week%: miners_hold's net_yield_pct at 201600 blocks.
 - est_yield_per_4week% and the JSON yield_4wpct: miners_sell's est_yield_pct at 201600 blocks when MINER_SELL=all
   (its default), miners_hold's net_yield_pct when MINER_SELL=none.
-The program refuses ROOT_SELL=none with MINER_SELL=all at start (refused). A horizon that is not configured gives
-None (an empty cell).
+ROOT_SELL is never read here: the drops and the net yield always come from miners_hold, where root sells at each
+drain, and this release runs no scenario where root keeps its alpha. So the program refuses ROOT_SELL=none at
+start, with either MINER_SELL (refused). A horizon that is not configured gives None (an empty cell).
 """
 
 DROP_COLUMNS = (("price_drop_one_day%", 7200), ("price_drop_one_week%", 50400), ("price_drop_four_weeks%", 201600))
@@ -15,9 +16,11 @@ KEYS = ("yield_4wpct", *(column for column, _ in DROP_COLUMNS), "net_yield_per_4
 
 
 def refused(choices):
-    """The one error line for a pair of selling choices the forecast has no scenario for, else None."""
-    if choices.get("ROOT_SELL", "all") == "none" and choices.get("MINER_SELL", "all") == "all":
-        return "ROOT_SELL=none with MINER_SELL=all has no forecast scenario; use all/all, all/none or none/none"
+    """The one error line for selling choices the forecast has no scenario for, else None: ROOT_SELL=none, whatever
+    MINER_SELL is."""
+    if choices.get("ROOT_SELL", "all") == "none":
+        return ("ROOT_SELL=none is not supported: this release runs no scenario where root keeps its alpha; "
+                "use ROOT_SELL=all")
     return None
 
 
