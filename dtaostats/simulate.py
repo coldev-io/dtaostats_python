@@ -42,9 +42,6 @@ def step(cs, actors: Actors, record=None):
         alpha_out_i = block_emission_for_issuance(iss)
         price = current_alpha_price(s.mechanism, s.quote_weight, s.alpha_in, s.tao)
         t = TT.subnet_terms(tao_em[s.netuid], alpha_out_i, price, cs.root_tao, cs.tao_weight, iss)
-        if record is not None:
-            record[s.netuid] = {"tao_in": t["tao_in_rao"], "alpha_in": t["alpha_in_rao"],
-                                "alpha_out": t["alpha_out_rao"], "excess": t["excess_rao"]}
         # --- chain-buy (excess TAO -> protocol alpha) on capped subnets
         if t["excess_rao"] > 0:
             bought = buy_alpha_for_tao(s.quote_weight, s.alpha_in, s.tao, t["excess_rao"])
@@ -59,6 +56,10 @@ def step(cs, actors: Actors, record=None):
         s.tao_reservoir, s.alpha_reservoir = rtao, ralpha
         s.alpha_in += pa_alpha
         s.tao += pa_tao
+        if record is not None:
+            # SubnetTaoInEmission = price_active_tao, SubnetAlphaInEmission = price_active_alpha
+            record[s.netuid] = {"tao_in": pa_tao, "alpha_in": pa_alpha,
+                                "alpha_out": t["alpha_out_rao"], "excess": t["excess_rao"]}
         # --- alpha_out mint + per-block recycles (issuance evolution)
         s.alpha_out += alpha_out_i
         _bw, rw, _ow, vw, mw = s.emission_weights
