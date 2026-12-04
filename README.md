@@ -38,8 +38,8 @@ the public endpoint `wss://entrypoint-finney.opentensor.ai:443` is used.
 ```
 
 `./data/dtaostats.json` is rewritten (atomically) on every new finalized
-block (checked every 12 s). The container runs as uid 1000; if `./data`
-belongs to another user, `chown 1000 data` or set `DTAOSTATS_UID=$(id -u)`.
+block (checked every 12 s). The tool runs as uid 1000 (`DTAOSTATS_UID`)
+when it can write `./data`, otherwise as root, so `./data` needs no setup.
 
 To serve it with the frontend, point the backend at the frontend's data
 directory:
