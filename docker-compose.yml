@@ -41,7 +41,7 @@ services:
       RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"
       CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"
       HORIZONS: "${HORIZONS-7200,50400,201600}"
-      FORECAST_STEP: "${FORECAST_STEP-1800}"
+      FORECAST_STEP: "${FORECAST_STEP-360}"
       SIM_WORKERS: "${SIM_WORKERS-3}"
       LOG_LEVEL:
       # the eight modelling choices (README, Modelling choices): each passes through when set; unset, the default

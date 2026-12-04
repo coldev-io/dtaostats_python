@@ -347,7 +347,7 @@ def main_on_the_golden_node(monkeypatch, tmp_path, argv, url=URL, **env):
 def test_once_and_block_n_write_one_block_and_run_no_forecast(tmp_path, monkeypatch, argv):
     """--once and --block N keep today's behaviour: one block, written at once, and no forecast. No forecast handle
     is made and no forecast function runs (each would raise here); the file shows no forecast (meta.forecast null,
-    "sim" pending, no row has a sim group), with FORECAST_STEP at its default 1800."""
+    "sim" pending, no row has a sim group), with FORECAST_STEP at its default."""
     def no_forecast(*args, **kwargs):
         raise AssertionError("--once and --block N run no forecast")
 

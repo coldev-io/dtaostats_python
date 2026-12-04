@@ -18,7 +18,7 @@ NODE_FORMS = ", ".join(f"{scheme}://" for scheme in (*NODE_SCHEMES, *WS_SCHEMES)
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 MAX_SECONDS = 60.0  # the most REQUEST_SPACING and POLL_SECONDS may be
 MAX_CATCH_UP = 7200  # the most CATCH_UP_BLOCKS may be: one day of blocks
-DEFAULT_FORECAST_STEP = 1800  # FORECAST_STEP's default: blocks per forecast step (1 = the exact engine)
+DEFAULT_FORECAST_STEP = 360  # FORECAST_STEP's default: blocks per forecast step (1 = the exact engine)
 DEFAULTS = {
     "REQUEST_SPACING": "0.0",  # seconds per JSON-RPC request; rpc.PUBLIC_SPACING is the floor on a public endpoint
     "POLL_SECONDS": "1.0",  # the wait before the next look at the finalized head when it has not moved
