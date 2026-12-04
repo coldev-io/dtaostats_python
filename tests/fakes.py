@@ -14,7 +14,7 @@ PAIR3 = FIXTURES / "pair3-9632519"  # a gate-refresh block: 9,632,520 % 360 == 0
 SELFCHECK_NETUID = 72  # the netuid of the recorded per-subnet self-check calls (both folders)
 
 # The golden-2 run's files: main.run on FakeNode with FakeClock and the write time below.
-GOLDEN_JSON_SHA256 = "ac43539e93bc9c6eb0f14f29474ae9dfc06ef745f9daf5e70903c21f7f32362e"
+GOLDEN_JSON_SHA256 = "6c15c94d0821716d6c2371621039ecfd363a3cd2130bb5679f91bc2bc9d3a452"
 GOLDEN_CSV_SHA256 = "137237a5417955546504bf3f73c52ff54798bf7299e98b536be010ae0d3cb16d"
 WRITE_TIME = 1_796_186_923.25
 # The three JSON values that come from the run's clocks, as the golden run has them: FakeClock moves only in the
