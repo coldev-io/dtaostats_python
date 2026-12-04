@@ -11,6 +11,7 @@ from .fixed import I64_MAX, Q32, U64_MAX, U128_MAX, udiv, umul, whole_rao
 from .gamma import _fill, _flow, _transfer, _Refused
 from .phases import END
 from .sim import PENDINGS, _pool, _unpack, advance_block
+from .step import advance_step
 
 
 HORIZONS = (7200, 50400, 201600)
@@ -21,6 +22,10 @@ ASSUMPTIONS = (
     "All local/root/owner budgets assignable, no flush recycle. Unread opening gamma arrears and deposits start empty.",
     "Gamma uses funded plain pots, one present author and associated source owner hotkeys. Oracle held at H feed, refreshed after each hook.",
     "Each root claim sells its gross epoch credit. Liquid miner sales follow root. No other discretionary trades.",
+)
+STEP_ASSUMPTIONS = (
+    "k-block steps: per-block flows held at the step start; one epoch call per subnet per step at its last real "
+    "epoch block, draining everything pending; EMAs advanced in closed form on the step-start spot.",
 )
 
 
@@ -252,14 +257,103 @@ def _audit_block(step, journal):
                 unassigned_split_rao=residual_total, subnet_blocks=len(rows) - 1)
 
 
+def _audit_step(step):
+    """_audit_block's inventory checks over one k-block step: alpha conservation per subnet and type bounds."""
+    state = step["next_state"]
+    rows = state["subnets"]
+    height = step["block"]
+    totals = dict(minted=0, credited=0, burned=0, recycled=0, unassigned_split_rao=step["unassigned_split_rao"],
+                  subnet_blocks=(len(rows) - 1) * step["blocks"])
+    for n, end in rows.items():
+        _check_bounds(end, height, n)
+        if not n:
+            continue
+        old = step["opening"][n]
+        minted = step["minted"].get(n, 0)
+        rec = end["AlphaRecycled"] - old["AlphaRecycled"]
+        burn = end["AlphaBurned"] - old["AlphaBurned"]
+        credit = _inventory(end) - _inventory(old)
+        if credit + rec + burn != minted or end["TotalAlphaIssuance"] - old["TotalAlphaIssuance"] != minted - rec:
+            raise ArithmeticError(f"alpha conservation in the step ending {height} SN{n}")
+        for key, amount in (("minted", minted), ("credited", credit), ("burned", burn), ("recycled", rec)):
+            totals[key] += amount
+    ctx = state["gamma_context"]
+    if (any(not 0 <= state["globals"][k] <= U64_MAX for k in ("TotalStake", "TotalIssuance", "Balances.TotalIssuance"))
+            or not 0 <= state["globals"]["EmissionGateBar"] <= U128_MAX
+            or any(v is not None and not 0 <= v <= U64_MAX for v in ctx["free_rao"].values())):
+        raise ArithmeticError(f"network ledger outside type bounds at {height}")
+    return totals
+
+
+def _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates, funding, checkpoint):
+    """run_scenario's trajectory in k-block steps (step.advance_step). Horizons fall on step ends: the step
+    before a horizon is shortened. Sales run at each subnet's one epoch call per step, on its real block."""
+    earned = dict.fromkeys(listed, 0)
+    root_unsold = dict.fromkeys(state["subnets"], 0)
+    miner_unsold = dict.fromkeys(state["subnets"], 0)
+    snapshots = {n: {} for n in listed}
+    root_sales_rao = 0
+    mean_sales = {}
+    audit = dict(minted=0, credited=0, burned=0, recycled=0, unassigned_split_rao=0, subnet_blocks=0,
+                 rejected_lots=0, unassigned_epoch_rao=0, blocks=max(horizons), step_k=step_k, steps=0,
+                 epoch_calls=0, real_epochs=0, deferrals=0)
+
+    def sell(height, n, gross, legs, live):
+        remainder = gross - sum(legs[k] for k in ("server_paid_rao", "validator_paid_rao", "root_paid_rao",
+                                                  "owner_paid_rao", "recycled_rao", "burned_rao"))
+        if remainder:
+            raise ArithmeticError(f"epoch payout imbalance at {height} SN{n}")
+        audit["epoch_calls"] += 1
+        if n in earned:
+            earned[n] += legs["validator_paid_rao"]
+        if scenario != "none":
+            root_unsold[n], count = _sale(height - 1, live, n, root_unsold[n] + legs["root_paid_rao"], True)
+            audit["rejected_lots"] += count
+        if scenario == "root_miner":
+            miner_unsold[n], _ = _sale(height - 1, live, n, miner_unsold[n] + legs["server_paid_rao"], False)
+
+    stops = sorted(set(horizons))
+    offset = 0
+    while offset < stops[-1]:
+        blocks = min(step_k, next(h for h in stops if h > offset) - offset)
+        step = advance_step(state, blocks, funding=funding, on_epoch=sell)
+        state = step["next_state"]
+        rows = state["subnets"]
+        offset += blocks
+        if sum(step["spent"].values()) + step["recycled"] != step["credit"]:
+            raise ArithmeticError(f"TAO credit imbalance in the step ending {step['block']}")
+        for key, amount in _audit_step(step).items():
+            audit[key] += amount
+        audit["steps"] += 1
+        audit["real_epochs"] += sum(len(h) for h in step["epochs"].values())
+        audit["deferrals"] += step["deferrals"]
+        if scenario == "root":
+            root_sales_rao += sum(row["SubnetRootSellTao"] for row in rows.values())
+        if offset in horizons:
+            if scenario == "root":
+                mean_sales[str(offset)] = float(Fraction(root_sales_rao, offset * 10**9))
+            for n in listed:
+                price = spot(rows[n]["SubnetMechanism"], _pool(rows[n]))
+                snapshots[n][str(offset)] = _metrics(earned[n], held[n], price, initial[n],
+                                                      rates[n].get("yield_per_4week"), scenario, offset)
+            if checkpoint is not None:
+                checkpoint(offset, {n: dict(snapshots[n][str(offset)]) for n in listed},
+                           mean_sales.get(str(offset)))
+    return snapshots, audit, mean_sales
+
+
 def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=None, gamma_arrears=None,
-                 label_undefined=False, opening_escrow=None, checkpoint=None):
+                 label_undefined=False, opening_escrow=None, checkpoint=None, step_k=1):
     """coinbase/block_step.rs:13-38. Checkpoints share one trajectory, starting at H+1.
 
     checkpoint: called at each horizon as checkpoint(horizon, {netuid: that horizon's cells}, root's mean sale
-    or None), as soon as the pass reaches it. It only reads: the result is the same with it or without it."""
+    or None), as soon as the pass reaches it. It only reads: the result is the same with it or without it.
+    step_k: 1 (default) is the exact per-block engine below. k > 1 advances in k-block steps (step.advance_step,
+    FF-SPEC r0 section 3 with epoch rule M); it takes no explicit epoch outcomes or opening escrow."""
     if scenario not in SCENARIOS or not horizons or any(type(h) != int or h < 1 for h in horizons):
         raise ValueError("invalid scenario or block horizon")
+    if type(step_k) is not int or step_k < 1 or step_k > 1 and (epoch_outcomes or opening_escrow):
+        raise ValueError("step_k is a positive integer; k > 1 takes no epoch outcomes or opening escrow")
     state = _opening(parent, pot_free, gamma_arrears)
     rows = state["subnets"]
     listed = [n for n, r in rows.items() if n and r["NetworksAdded"]
@@ -290,6 +384,13 @@ def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=No
     escrow_verified = False
     audit = dict(minted=0, credited=0, burned=0, recycled=0, unassigned_split_rao=0, subnet_blocks=0,
                  rejected_lots=0, unassigned_epoch_rao=0, blocks=max(horizons))
+    if step_k != 1:
+        snapshots, audit, mean_sales = _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates,
+                                                  funding, checkpoint)
+        return dict(block=parent["number"], phase="SIMULATED", scenario=scenario, horizons=snapshots,
+                    yield_base=bases, observed={n: {k: float(v) for k, v in values.items()} for n, values in rates.items()},
+                    audit=audit, assumptions=ASSUMPTIONS + STEP_ASSUMPTIONS, mean_sales=mean_sales,
+                    escrow_verified=False)
     for offset in range(1, max(horizons) + 1):
         b = state["number"]
         step = advance_block(state, funding=funding, refund_dust_rao=0, flush_recycled={}, no_late_writes=True,
