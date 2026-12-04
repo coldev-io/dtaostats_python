@@ -41,35 +41,46 @@ def cmd_once(a, rpc):
 
 
 def cmd_serve(a, rpc):
+    import threading, copy
+    yields = {"base": {}, "out": {}}
+    lock = threading.Lock()
+    cs_box = {"cs": None, "block": -1}
+
+    def forecaster():
+        while a.horizons:
+            with lock:
+                cs = copy.deepcopy(cs_box["cs"]) if cs_box["cs"] is not None else None
+            if cs is None:
+                time.sleep(2.0); continue
+            base, out = simulate_fast.forecast_from(cs, a.horizons, Actors())
+            with lock:
+                yields["base"], yields["out"] = base, out
+            time.sleep(max(a.forecast_interval, 1))
+
+    if a.horizons:
+        threading.Thread(target=forecaster, daemon=True).start()
+
     cs = None
     last = -1
-    yields = ({}, {})
-    yblock = -10**9
+    loaded_at = -10**9
     while True:
-        hh = rpc.finalized_hash()
-        n = rpc.header_number(hh)
+        n = rpc.header_number(rpc.finalized_hash())
         if n == last:
-            time.sleep(a.poll)
-            continue
+            time.sleep(a.poll); continue
         h = rpc.block_hash(n)
-        if cs is None or (n - cs_loaded[0]) >= a.reload:
-            cs = load(rpc, h, n + 1)
-            cs_loaded[0] = n
+        if cs is None or (n - loaded_at) >= a.reload:
+            cs = load(rpc, h, n + 1); loaded_at = n
         else:
             refresh(rpc, h, cs, n + 1)
-        if a.horizons and (n - yblock) >= a.forecast_interval:
-            import copy
-            yields = simulate_fast.forecast_from(copy.deepcopy(cs), a.horizons, Actors())
-            yblock = n
-        doc = output.build_document(cs, yields[0], yields[1], a.horizons or [], time.time())
+        with lock:
+            cs_box["cs"], cs_box["block"] = cs, n
+            base, out = dict(yields["base"]), dict(yields["out"])
+        doc = output.build_document(cs, base, out, a.horizons or [], time.time())
         doc["block"] = n
         _write(doc, a.out, False)
-        sys.stderr.write(f"block {n} written\n")
+        sys.stderr.write(f"block {n} written ({len([k for k in doc if k.startswith('sn')])} subnets)\n")
         last = n
         time.sleep(a.poll)
-
-
-cs_loaded = [-10**9]
 
 
 def cmd_verify(a, rpc):

@@ -3,6 +3,8 @@ Talks HTTP(S) JSON-RPC to a subtensor node (the owner's local archive node, or a
 from __future__ import annotations
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from .xxh import twox64, twox128
 
@@ -10,20 +12,33 @@ DEFAULT_URL = os.environ.get("DTAOSTATS_RPC_URL", "https://archive.chain.openten
 
 
 class Rpc:
-    def __init__(self, url: str = DEFAULT_URL, timeout: int = 60):
+    def __init__(self, url: str = DEFAULT_URL, timeout: int = 60, retries: int = 5):
         self.url = url
         self.timeout = timeout
+        self.retries = retries
         self._id = 0
 
     def call(self, method: str, params):
         self._id += 1
         body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}).encode()
-        req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:   # noqa: S310 - operator-configured RPC URL
-            d = json.loads(r.read())
-        if "error" in d:
-            raise RuntimeError(f"{method}: {d['error']}")
-        return d["result"]
+        delay = 1.0
+        for attempt in range(self.retries):
+            try:
+                req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:  # noqa: S310 - operator-configured RPC URL
+                    d = json.loads(r.read())
+                if "error" in d:
+                    raise RuntimeError(f"{method}: {d['error']}")
+                return d["result"]
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503, 504) and attempt < self.retries - 1:
+                    time.sleep(delay); delay = min(delay * 2, 30); continue
+                raise
+            except (urllib.error.URLError, TimeoutError) as e:
+                if attempt < self.retries - 1:
+                    time.sleep(delay); delay = min(delay * 2, 30); continue
+                raise RuntimeError(f"{method}: {e}")
+        raise RuntimeError(f"{method}: retries exhausted")
 
     # --- chain ---
     def finalized_hash(self):
