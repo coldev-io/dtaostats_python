@@ -64,7 +64,7 @@ class FastState:
         s.moving_alpha = cs.moving_alpha / 2**32
         s.root_tao = float(cs.root_tao)
 
-    def step(s, actors):
+    def step(s, actors, miners_sell=False):
         el = s.eligible
         mp = np.where(s.mech == 1, s.mp, 1.0)
         mp_el = np.where(el, mp, 0.0)
@@ -139,6 +139,18 @@ class FastState:
         epoch = (s.block - s.last_epoch) >= s.tempo
         if actors.freeze_miner_burn:
             s.alpha_out = s.alpha_out - np.where(epoch & el, s.pending_server * s.miner_burned, 0.0)
+        if miners_sell:
+            # Miners sell their emitted alpha on the pool at epoch (alpha in, tao out -> price drops):
+            # current dtaostats' other extreme vs holders-hold. Root selling stays on in both.
+            sell = np.where(epoch & el & (s.mech == 1), s.pending_server, 0.0)
+            w1 = PERQUINTILL - s.quote
+            w2 = s.quote
+            with np.errstate(divide="ignore", invalid="ignore"):
+                e = np.power(np.where(s.alpha_in + sell > 0, s.alpha_in / (s.alpha_in + sell), 1.0), w1 / w2)
+            tao_out = np.where(sell > 0, s.tao * (1.0 - e), 0.0)
+            s.alpha_out = np.maximum(s.alpha_out - sell, 0.0)   # leaves holders' stake
+            s.alpha_in = s.alpha_in + sell                       # enters the pool (swap)
+            s.tao = np.maximum(s.tao - tao_out, 1.0)             # tao paid out, price drops
         s.pending_server = np.where(epoch, 0.0, s.pending_server)
         s.last_epoch = np.where(epoch, float(s.block), s.last_epoch)
         s.total_issuance += be_tao
@@ -150,18 +162,27 @@ class FastState:
                 "tao": s.tao[i], "spot": price[i], "moving": s.mp[i]} for i in range(len(s.nu))}
 
 
-def forecast(cs, horizons, actors):
+def forecast(cs, horizons, actors, miners_sell=False):
     fs = FastState(cs)
     base = fs.snapshot()
     targets = sorted(set(horizons))
     out = {}
     for i in range(targets[-1]):
-        fs.step(actors)
+        fs.step(actors, miners_sell=miners_sell)
         if (i + 1) in targets:
             out[i + 1] = fs.snapshot()
     return base, out
 
 
+def forecast_scenarios(cs, horizons, actors):
+    """Both yield extremes the current dtaostats reports: holders hold vs miners sell their
+    emission. Root selling follows the chain's rule in both. -> {'hold':(base,out),
+    'miners_sell':(base,out)}."""
+    import copy
+    return {"hold": forecast(copy.deepcopy(cs), horizons, actors, miners_sell=False),
+            "miners_sell": forecast(copy.deepcopy(cs), horizons, actors, miners_sell=True)}
+
+
 def forecast_from(cs, horizons, actors):
-    """Same as forecast() but named for the CLI; cs may be a deepcopy the caller owns."""
-    return forecast(cs, horizons, actors)
+    """CLI entry: both scenarios (hold + miners_sell)."""
+    return forecast_scenarios(cs, horizons, actors)

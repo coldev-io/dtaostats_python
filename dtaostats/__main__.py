@@ -12,8 +12,8 @@ from . import simulate_fast, output
 
 
 def _document(cs, horizons, actors):
-    base, fo = simulate_fast.forecast_from(cs, horizons, actors) if horizons else ({}, {})
-    return output.build_document(cs, base, fo, horizons or [], time.time())
+    scenarios = simulate_fast.forecast_from(cs, horizons, actors) if horizons else {}
+    return output.build_document(cs, scenarios, horizons or [], time.time())
 
 
 def _write(doc, out_dir, stdout):
@@ -42,7 +42,7 @@ def cmd_once(a, rpc):
 
 def cmd_serve(a, rpc):
     import threading, copy
-    yields = {"base": {}, "out": {}}
+    scenarios_cache = {"v": {}}
     lock = threading.Lock()
     cs_box = {"cs": None, "block": -1}
 
@@ -52,9 +52,9 @@ def cmd_serve(a, rpc):
                 cs = copy.deepcopy(cs_box["cs"]) if cs_box["cs"] is not None else None
             if cs is None:
                 time.sleep(2.0); continue
-            base, out = simulate_fast.forecast_from(cs, a.horizons, Actors())
+            sc = simulate_fast.forecast_from(cs, a.horizons, Actors())
             with lock:
-                yields["base"], yields["out"] = base, out
+                scenarios_cache["v"] = sc
             time.sleep(max(a.forecast_interval, 1))
 
     if a.horizons:
@@ -74,8 +74,8 @@ def cmd_serve(a, rpc):
             refresh(rpc, h, cs, n + 1)
         with lock:
             cs_box["cs"], cs_box["block"] = cs, n
-            base, out = dict(yields["base"]), dict(yields["out"])
-        doc = output.build_document(cs, base, out, a.horizons or [], time.time())
+            scenarios = dict(scenarios_cache["v"])
+        doc = output.build_document(cs, scenarios, a.horizons or [], time.time())
         doc["block"] = n
         _write(doc, a.out, False)
         sys.stderr.write(f"block {n} written ({len([k for k in doc if k.startswith('sn')])} subnets)\n")

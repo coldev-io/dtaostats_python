@@ -3,7 +3,7 @@ from dtaostats.actors import Actors
 
 def test_document_schema(fixture):
     data, cs = fixture
-    doc = output.build_document(cs, {}, {}, [], 1700000000.0)
+    doc = output.build_document(cs, {}, [], 1700000000.0)
     assert doc["spec_version"] == 498 and doc["schema"] == 2 and "block" in doc
     sn = next(v for k, v in doc.items() if k.startswith("sn"))
     for key in ("price", "trading_price", "moving_price", "tao_in", "alpha_in", "alpha_out",

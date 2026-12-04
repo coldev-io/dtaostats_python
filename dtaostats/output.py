@@ -26,10 +26,15 @@ def current_emission(cs):
     return rec
 
 
-def build_document(cs, forecast_base, forecast_out, horizons, timestamp):
+def build_document(cs, scenarios, horizons, timestamp):
+    """scenarios = {'hold': (base, out), 'miners_sell': (base, out)} from
+    simulate_fast.forecast_scenarios, or {} for a current-state-only document.
+    yield_* / price_* come from the holders-hold run; est_yield_* / est_price_* from miners-sell."""
     rec = current_emission(cs)
     doc = {"time": timestamp, "block": cs.block, "spec_version": 498, "schema": 2}
     hmap = {h: lbl for h, lbl in zip(sorted(horizons), ("1d", "1w", "4w"))}
+    hold_base, hold_out = scenarios.get("hold", ({}, {}))
+    sell_base, sell_out = scenarios.get("miners_sell", ({}, {}))
     for nu, s in sorted(cs.subnets.items()):
         price = current_alpha_price(s.mechanism, s.quote_weight, s.alpha_in, s.tao)
         price_f = price / 2**64
@@ -55,23 +60,33 @@ def build_document(cs, forecast_base, forecast_out, horizons, timestamp):
             "alpha_out_emission": _rao_to_tao(em.get("alpha_out", 0)),
             "chain_buy": _rao_to_tao(em.get("excess", 0)),
         }
-        base = forecast_base.get(nu)
+        hb = hold_base.get(nu)
+        sb = sell_base.get(nu)
         for h, lbl in hmap.items():
-            fo = forecast_out.get(h, {}).get(nu)
-            if fo and base and base["alpha_out"]:
-                row[f"yield_{lbl}pct"] = (fo["alpha_out"] - base["alpha_out"]) / base["alpha_out"] * 100
-                row[f"price_{lbl}"] = fo["spot"]
+            ho = hold_out.get(h, {}).get(nu)
+            so = sell_out.get(h, {}).get(nu)
+            if ho and hb and hb["alpha_out"]:
+                row[f"yield_{lbl}pct"] = (ho["alpha_out"] - hb["alpha_out"]) / hb["alpha_out"] * 100
+                row[f"price_{lbl}"] = ho["spot"]
             else:
                 row[f"yield_{lbl}pct"] = None
                 row[f"price_{lbl}"] = None
+            if so and sb and sb["alpha_out"]:
+                row[f"est_yield_{lbl}pct"] = (so["alpha_out"] - sb["alpha_out"]) / sb["alpha_out"] * 100
+                row[f"est_price_{lbl}"] = so["spot"]
+            else:
+                row[f"est_yield_{lbl}pct"] = None
+                row[f"est_price_{lbl}"] = None
         doc[f"sn{nu}"] = row
     return doc
 
 
 # Legacy CSV column order (subset kept for bw-compat) + new columns.
 CSV_COLUMNS = ["sn", "price", "trading_price", "moving_price", "tao_in", "alpha_in", "alpha_out",
-               "root_prop", "burnpct", "chain_buy", "tao_in_emission", "alpha_out_emission",
-               "yield_1dpct", "yield_1wpct", "yield_4wpct"]
+               "root_prop", "burnpct", "chain_buy", "tao_in_emission", "alpha_in_emission",
+               "alpha_out_emission", "yield_1dpct", "yield_1wpct", "yield_4wpct",
+               "est_yield_1dpct", "est_yield_1wpct", "est_yield_4wpct",
+               "price_4w", "est_price_4w", "mechanism", "eligible"]
 
 
 def to_csv(doc) -> str:
