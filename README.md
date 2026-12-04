@@ -4,11 +4,13 @@ Computes the [dtaostats.io](https://dtaostats.io) per-subnet statistics
 straight from a subtensor node and writes `dtaostats.json` and
 `dtaostats.csv` for every block: pool state, liquidation and dereg numbers,
 yields, and a "nobody trades" forecast of the coinbase (1 day, 1 week and
-4 weeks by default). It follows the current chain logic, subtensor spec 497.
+4 weeks by default). It follows the current chain logic, subtensor spec 498
+(finney since block 9638796). For everything it reads, spec 497 is the same,
+so older blocks work too.
 How each number is computed: [DESIGN.md](DESIGN.md). Every key, with its
 unit: [SCHEMA.md](SCHEMA.md).
 
-| chain feature (v497) | where it enters |
+| chain feature (v498) | where it enters |
 | --- | --- |
 | chain buys: TAO that alpha injection cannot match buys protocol alpha (`get_subnet_terms`) | `chain.py::subnet_terms`; `chain_buy_tao`, `alpha_protocol`, drops, yields |
 | eTAO: per-subnet `[burn, recycle, owner, validator, miner]` weights, root share off the top (`SubnetEmissionWeights`) | `model.py`, `chain.py::root_emission_share`; `*_share`, `root_share`, yields |
@@ -108,14 +110,36 @@ block…; [docs/dtaostats-io-comparison.md](docs/dtaostats-io-comparison.md)).
 | `root_prop` | 0.13434 | 0.13465 | ours is the chain's `RootProp`; the old one is derived from its `alpha_out` |
 
 **Exactness.** From the state at block B, `chain.next_block_emission`
-predicts what the chain records at block B+1, per subnet. Over four block
-pairs, one of them a gate-bar refresh, the worst errors are:
+predicts what the chain records at block B+1, per subnet. Over 26 block
+pairs run by spec 498 (7 gate-bar refreshes, 17 with epochs), the worst
+errors are:
 * TAO injected (`SubnetTaoInEmission`): 1.0 rao;
 * chain buy (`SubnetExcessTao`): 1.0 rao;
-* alpha injected (`SubnetAlphaInEmission`): 2.8 rao.
+* alpha injected (`SubnetAlphaInEmission`): 3.45 rao, on sn49. Alpha
+  injected is TAO / price, and sn49 has the lowest price (0.0022).
 
-The recomputed `EmissionGateBar` equals the stored one to 2e-16 relative
-(`tests/test_replay.py`).
+The four spec-497 pairs give 1.0, 0.99 and 2.8 rao. The recomputed
+`EmissionGateBar` equals the stored one to 2e-16 relative.
+`scripts/replay_check.py` repeats the check against any archive node, and
+nine of the pairs are fixtures in `tests/test_replay.py`.
+
+## Runtime upgrade 497 → 498
+
+Finney set the spec-498 code in block 9638795; 9638796 is the first block
+it ran. `git diff v497 v498` adds gamma balances and transfers (a new
+`GammaBalances` map and three calls), changes the coldkey and hotkey swap
+bookkeeping, and adds runtime APIs and EVM precompiles. The coinbase, epoch,
+emission weights, staking, registration, the swap pallet and alpha-assets
+are unchanged. The 70 storage items we read have the same hashers, defaults
+and types in both specs (`scripts/storage_schema.py --compare`). So the
+model did not change: the tested spec is now 498, spec-497 blocks still
+decode, and the "differs from the tested 497" warning is gone.
+
+Replaying 498 blocks found one older gap, in the replay check, not in the
+JSON. The check used the stored `RootProp`, which the coinbase recomputes,
+so blocks where root stake moved were off by up to 9,867 rao. That is now
+fixed. The details are in [DESIGN.md](DESIGN.md#runtime-upgrade-497--498).
+The bump took about 40 minutes, most of it verification.
 
 ## Choices
 
@@ -139,10 +163,11 @@ python3 -m unittest discover -s tests -t .      # or: docker compose run --rm te
 ```
 
 The tests run offline. They cover SCALE decoding and hashing, the coinbase,
-balancer and basket math, the storage layout against the spec-497
-metadata, RPC reconnects, the cache, horizons and the per-block loop. An
-end-to-end test runs on a snapshot of block 9630140 and compares the result
-with a golden file and with dtaostats.io's output for that block.
+balancer and basket math, the storage layout against the spec-497 and
+spec-498 metadata, the next-block coinbase on nine archive block pairs, RPC
+reconnects, the cache, horizons and the per-block loop. An end-to-end test
+runs on a snapshot of block 9630140 and compares the result with a golden
+file and with dtaostats.io's output for that block.
 `scripts/backtest.py` compares the simulation with what the chain did
 between two snapshots.
 

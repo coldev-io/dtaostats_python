@@ -19,7 +19,10 @@ log = logging.getLogger("dtaostats")
 
 DEFAULT_URL = "wss://entrypoint-finney.opentensor.ai:443"
 DEFAULT_ARCHIVE_URL = "wss://archive.chain.opentensor.ai:443"
-TESTED_SPEC_VERSION = 497   # subtensor v497; storage layout and logic mirrored from this tag
+TESTED_SPEC_VERSION = 498   # subtensor v498; storage layout and logic mirrored from this tag
+# 497 runs finney up to block 9638795 and equals 498 in every storage item and code path read
+# here (DESIGN.md "Runtime upgrade 497 -> 498"), so past blocks need no warning either
+TESTED_SPEC_VERSIONS = (497, TESTED_SPEC_VERSION)
 
 
 def parse_args(argv=None):
@@ -210,9 +213,9 @@ async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache |
     js, cs, timings = await generate(source, block, block_hash, spec, args, cache, forecaster)
     if timings["spec"] != _last_spec:      # first run, or a runtime upgrade
         log.info("reading %s at block %d (spec %d)", redact_url(rpc.url), block, timings["spec"])
-        if timings["spec"] != TESTED_SPEC_VERSION:
-            log.warning("runtime spec %d differs from the tested %d: check storage/logic "
-                        "changes", timings["spec"], TESTED_SPEC_VERSION)
+        if timings["spec"] not in TESTED_SPEC_VERSIONS:
+            log.warning("runtime spec %d differs from the tested %s: check storage/logic "
+                        "changes", timings["spec"], "/".join(map(str, TESTED_SPEC_VERSIONS)))
         _last_spec = timings["spec"]
     write_outputs(args, block, js, cs)
     if args.save_snapshot:

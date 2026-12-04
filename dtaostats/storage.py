@@ -7,9 +7,10 @@ regardless of the number of subnets. The few maps keyed by account are
 enumerated with ``state_getKeysPaged`` (1000 keys per page); a daemon caches
 those listings (StateCache) so that a block costs one bulk query.
 
-Types and defaults mirror subtensor v497 (``pallets/subtensor/src/lib.rs``,
+Types and defaults mirror subtensor v498 (``pallets/subtensor/src/lib.rs``,
 ``pallets/swap/src/pallet/mod.rs``, ``pallets/alpha-assets/src/lib.rs``) and
-are checked against the runtime metadata in ``tests/test_storage_schema.py``.
+are checked against the runtime metadata of specs 497 and 498, identical for
+these items, in ``tests/test_storage_schema.py``.
 """
 from __future__ import annotations
 

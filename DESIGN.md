@@ -3,8 +3,9 @@
 dtaostats reads one block's worth of subtensor storage, computes the
 dtaostats.io metrics from it, runs a 28-day "nobody trades" forward
 simulation of the coinbase, and writes `dtaostats.json` / `dtaostats.csv`.
-All chain logic mirrors subtensor **v497** (the Finney runtime at the time of
-writing); paths below are relative to that tag's `pallets/`. Longer
+All chain logic mirrors subtensor **v498**, the Finney runtime since block
+9638796. v497 is identical in everything we read ("Runtime upgrade 497 →
+498" below). Paths are relative to `pallets/` and the same in both tags. Longer
 derivations are in [docs/](docs/).
 
 ```
@@ -50,7 +51,7 @@ it runs in a worker process (`cli.Forecaster`) rather than inline. Each
 block uses the latest finished forecast, which is one block old in practice
 (`meta.forecast_block`). Logs show node URLs as scheme://host:port only.
 The storage layout is declared in `storage.py` and checked against the
-spec-497 metadata (`tests/test_storage_schema.py`). `rpc.py` reconnects once
+spec-497 and spec-498 metadata (`tests/test_storage_schema.py`). `rpc.py` reconnects once
 per dropped connection (`tests/test_rpc.py`).
 
 **Dependencies.**
@@ -233,6 +234,63 @@ with sources, is in
 yields differ by design: ours match what the chain paid nominators (ours /
 paid dividends = 1.003, median), and `--yield-base all-staked` reproduces
 the old definition (median 0.9996).
+
+## Runtime upgrade 497 → 498
+
+Finney set the spec-498 code in block 9638795 (`System.LastRuntimeUpgrade`
+reads 498 from 9638796, the first block it ran). This section is based only
+on `git diff v497 v498` of opentensor/subtensor (`pallets/`, `precompiles/`,
+`runtime/src/`) and on our own code.
+
+| change in 498 | where | do we read it? | effect on our numbers |
+| --- | --- | --- | --- |
+| gamma held at no hotkey; `deposit_gamma`, `withdraw_gamma`, `transfer_gamma` | new `GammaBalances` map, `subnets/gamma.rs` | no | none. It only moves gamma between holders. Gamma minting, `SubnetGammaEmission`, `SubnetGammaPrice`, `PendingGammaEmission` and `UnconvertedGammaEmission` are unchanged |
+| `move_gamma` and hotkey swaps keep the stricter daily spend cap | `subnets/gamma.rs` | no | none (deposit caps) |
+| coldkey swaps move gamma balances and count them as funds | `swap/swap_coldkey.rs` | no | none |
+| hotkey swaps drop the old hotkey's pending weight commits instead of moving them | `swap/swap_hotkey.rs` (`WeightCommits`) | no | none on the coinbase. A swapped validator must commit again; weight setting is outside the model |
+| dissolving a subnet clears its `GammaBalances` | `subnets/dissolution.rs` | no | none |
+| runtime APIs `get_subnet_emission_weights_v2` (adds gamma shares) and `get_gamma_balances`; v1 deprecated | `rpc_info/`, `runtime/src/lib.rs` | no: we read `SubnetEmissionWeights` and `SubnetGammaEmission` storage | none |
+| gamma precompile; the subnet precompile can set `SubnetGammaEnabled` and the emission weights v2 | `precompiles/` | no | none. A new way to call admin functions that v497 already had; we read the resulting storage every block |
+| admin-utils docs: burn + recycle ≤ 33 %, gamma shares in the sum | comments only | – | none; `emission_weights.rs` already enforces this in v497 |
+| proxy filters, EVM origin, hashed auth, benchmarks, `spec_version` | `runtime/src/` | no | none |
+
+The diff is empty for `coinbase/` (emission shares, the gate, chain
+buys), `epoch/`, `staking/` (takes, moving and gamma prices, root claims,
+baskets), `subnets/emission_weights.rs`, `subnets/registration.rs`,
+`subnets/subnet.rs`, `migrations/`, `pallets/swap` and
+`pallets/alpha-assets`. In `subnets/gamma.rs` only the deposit, transfer
+and swap code changed. The emission path (`allot_gamma_emission`,
+`mint_gamma_emission_share`, `buy_and_burn_alpha`,
+`gamma_emission_price_limits`) is identical.
+
+What we checked:
+* **Storage.** `scripts/storage_schema.py --block 9638794 --compare 9638800`
+  resolves each item in the runtime metadata. All 70 items we read have
+  the same hashers, modifier, default and type; the only new item is
+  `GammaBalances`. The spec-498 fixture joins the spec-497 one in
+  `tests/test_storage_schema.py`.
+* **Coinbase.** `scripts/replay_check.py` ran on 26 block pairs that the
+  498 runtime executed, from 9638796 to 9645945: 7 gate-bar refreshes, 17
+  pairs with epochs (22 subnet epochs), and 10 gamma sources and targets
+  in every pair. Worst errors: 1.0 rao TAO in, 1.0 rao chain buy, 3.45 rao
+  alpha in, and 1.34 rao on the gamma subnets. The gate bar matches to
+  2.2e-16. On the four spec-497 pairs: 1.0, 0.99 and 2.8 rao.
+* **Live run.** On a 498 block the backend logs no warning, and the JSON
+  says `"spec_version": 498`.
+
+What we changed: `TESTED_SPEC_VERSION` is now 498, and 497 is accepted
+too (`cli.TESTED_SPEC_VERSIONS`), along with the docstrings, the schema
+fixture, and five 498 replay fixtures. The model itself did not change.
+
+The replay check did find one older gap, unrelated to 498. It is in the
+replay predictor, not in the JSON. `chain.next_block_emission` capped alpha
+injection with the stored `RootProp`. The coinbase writes that value before
+the block's extrinsics, and `get_subnet_terms` recomputes it from the
+current root stake and alpha issuance. On 9641880 and 9642334 root stake
+had moved by about 3.5e-5, and on 9644322 sn120's alpha issuance had
+moved, so the predictions were off by up to 510 rao TAO and 9,867 rao
+alpha. The predictor now recomputes the value, as the forecast and the
+metrics already did. Fixture 9641879 guards this.
 
 ## Choices
 

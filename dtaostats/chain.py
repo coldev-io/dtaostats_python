@@ -1,4 +1,5 @@
-"""Pure-float mirrors of the subtensor coinbase/swap arithmetic (spec 497).
+"""Pure-float mirrors of the subtensor coinbase/swap arithmetic (spec 498; the code
+mirrored here is identical in spec 497).
 
 Every function names the Rust function it mirrors. Inputs are plain floats or
 numpy arrays (vectorised over subnets); balances are in TAO / alpha units, not
@@ -148,8 +149,8 @@ def next_block_emission(sn, block: int):
 
     Mirrors run_coinbase.rs (get_shares -> get_subnet_block_emissions -> get_subnet_terms),
     including the 360-block gate-bar refresh. The pool price is truncated to U96F32 and the
-    root proportion recomputed, as in get_subnet_terms. tests/test_replay.py checks it against the values the chain
-    recorded at the next block.
+    root proportion recomputed, as in get_subnet_terms. tests/test_replay.py checks it
+    against the values the chain recorded at the next block.
     """
     mp = np.where(sn.emit, sn.moving_price, 0.0)
     pre_gate = scale_by_miner_burn(price_shares(mp), np.where(sn.emit, sn.miner_burned, 1.0))
