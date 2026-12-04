@@ -38,6 +38,8 @@ class DefaultNodeTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DTAOSTATS_URL": ""}, clear=True):
             self.assertEqual(cli.parse_args([]).url, "ws://127.0.0.1:9944")
 
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "docker-compose.yml")),
+                         "not in the image")
     def test_compose_points_at_the_host_node(self):
         with open(os.path.join(ROOT, "docker-compose.yml")) as f:
             compose = f.read()
@@ -47,7 +49,8 @@ class DefaultNodeTest(unittest.TestCase):
 
     def test_no_public_endpoint_in_the_runtime(self):
         """Only the node is ever contacted: no URL of a remote host in code, image or compose."""
-        files = [os.path.join(ROOT, "Dockerfile"), os.path.join(ROOT, "docker-compose.yml")]
+        files = [p for p in (os.path.join(ROOT, "Dockerfile"),
+                             os.path.join(ROOT, "docker-compose.yml")) if os.path.exists(p)]
         pkg = os.path.join(ROOT, "dtaostats")
         files += [os.path.join(pkg, f) for f in os.listdir(pkg) if f.endswith(".py")]
         for path in files:
