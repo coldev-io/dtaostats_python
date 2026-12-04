@@ -276,7 +276,9 @@ What we checked:
   alpha in, and 1.34 rao on the gamma subnets. The gate bar matches to
   2.2e-16. On the four spec-497 pairs: 1.0, 0.99 and 2.8 rao.
 * **Live run.** On a 498 block the backend logs no warning, and the JSON
-  says `"spec_version": 498`.
+  says `"spec_version": 498`. The same holds in the Docker image in
+  `--loop` (3 RPC calls per block after the first), and the container
+  reports healthy.
 
 What we changed: `TESTED_SPEC_VERSION` is now 498, and 497 is accepted
 too (`cli.TESTED_SPEC_VERSIONS`), along with the docstrings, the schema

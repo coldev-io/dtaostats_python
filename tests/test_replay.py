@@ -4,10 +4,10 @@ scripts/replay_check.py --save).
 
 Covered: SubnetTaoInEmission (TAO injected), SubnetExcessTao (the chain buy) and
 SubnetAlphaInEmission (alpha injected), on nine block pairs: four of spec 497 and five of
-spec 498, starting with 9638796, the first block the 498 runtime executed. Three of them refresh the emission
-gate bar (block % 360 == 0); there the recomputed EmissionGateBar must equal the stored
-one. 9641879 and 9644321 had extrinsics that moved root stake or a subnet's alpha
-issuance after RootProp was stored; 9645888 ran two epochs.
+spec 498, starting with 9638796, the first block the 498 runtime executed. Three of them
+refresh the emission gate bar (block % 360 == 0); there the recomputed EmissionGateBar
+must equal the stored one. 9641879 and 9644321 had extrinsics that moved root stake or a
+subnet's alpha issuance after RootProp was stored; 9645888 ran two epochs.
 """
 import asyncio
 import json
