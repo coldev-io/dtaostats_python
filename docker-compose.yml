@@ -1,0 +1,14 @@
+services:
+  backend:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Subtensor node RPC. host.docker.internal is the machine running Docker.
+      DTAOSTATS_NODE: "${DTAOSTATS_NODE:-http://host.docker.internal:9944}"
+      DTAOSTATS_HISTORY: "${DTAOSTATS_HISTORY:-0}"
+      DTAOSTATS_ROOT_CLAIM: "${DTAOSTATS_ROOT_CLAIM:-1.0}"
+      DTAOSTATS_LOG_LEVEL: "${DTAOSTATS_LOG_LEVEL:-INFO}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${DATA_DIR:-./data}:/data
