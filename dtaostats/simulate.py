@@ -21,10 +21,11 @@ see docs/model.md for the derivation and source references):
 7. Moving price EMA (clamped at 1 τ/α, on the I96F32 grid).
 
 Within a step, amounts are applied as single swaps of the step total. Epoch
-timing is smoothed: withheld miner incentive, gamma conversions and (in the
-``sell_pressure`` scenario) sales flow every step instead of in bursts at each
-subnet's epoch. In ``no_trade`` root dividends are not sold: they go to
-validators' baskets and nothing sells them without a user claim.
+timing is smoothed: withheld miner incentive, gamma conversions and sales
+flow every step instead of in bursts at each subnet's epoch. In both
+scenarios root dividends, while root is paid, are claimed and sold as they
+accrue (``root_sell_share``) and the TAO is restaked on root, as on the
+current site; ``miners_sell`` also sells the miners' liquid incentive.
 """
 
 from __future__ import annotations
@@ -46,10 +47,11 @@ from .chain import (
 
 GRID = 2.0**32  # SubnetMovingPrice is I96F32: 32 fractional bits
 
-# no_trade: nobody trades; only the chain moves pools (chain buys, gamma).
-# sell_pressure: in addition, miners sell all their incentive and root
-# dividends are claimed and sold as they accrue (the old site's assumption).
-SCENARIOS = ("no_trade", "sell_pressure")
+# Both scenarios: no user trades; the chain moves pools (chain buys, gamma)
+# and root dividends are claimed and sold as they accrue.
+# miners_hold: miners keep their incentive (the site's price drops).
+# miners_sell: miners also sell all their liquid incentive (the site's 4w est).
+SCENARIOS = ("miners_hold", "miners_sell")
 
 
 def halving_emission(issuance, supply: float, base: float = 1.0):
@@ -174,7 +176,7 @@ class Simulator:
     # ------------------------------------------------------------------ run --
 
     def run(self, horizon: int, step: int = 20, samples: tuple[int, ...] = (),
-            scenario: str = "no_trade", root_sell_share: float = 1.0) -> tuple[Trace, FirstBlock]:
+            scenario: str = "miners_hold", root_sell_share: float = 1.0) -> tuple[Trace, FirstBlock]:
         if scenario not in SCENARIOS:
             raise ValueError(f"unknown scenario {scenario!r}")
         snap = self.snap
@@ -272,11 +274,13 @@ class Simulator:
             withheld = ae * self.w_miner * self.miner_burned
             ao -= np.where(self.recycle_owner, withheld * k, 0.0)
             burned += np.where(self.recycle_owner, 0.0, withheld * k)
-            if scenario == "sell_pressure":
-                # Miners sell their liquid incentive; root dividends are
-                # claimed and sold, and the TAO is restaked on root.
-                root_sold = root_a * k * root_sell_share if root_paid else 0.0
-                sold = ae * self.w_miner * (1 - self.miner_burned) * k + root_sold
+            # Root dividends are claimed and sold, and the TAO is restaked on
+            # root; in miners_sell miners also sell their liquid incentive.
+            root_sold = root_a * k * root_sell_share if root_paid else np.zeros_like(root_a)
+            sold = root_sold
+            if scenario == "miners_sell":
+                sold = sold + ae * self.w_miner * (1 - self.miner_burned) * k
+            if np.any(sold > 0):
                 out = sell(y, x, wq, sold)
                 with np.errstate(divide="ignore", invalid="ignore"):
                     root_tao = np.where(sold > 0, out * root_sold / sold, 0.0)

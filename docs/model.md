@@ -24,10 +24,11 @@ not just the code:
 | gamma | — | a subnet can route up to 10 % of its alpha per target to buy-and-burn other subnets' alpha at each epoch (`subnets/gamma.rs`); live on finney (e.g. sn3, 76, 81, 91, 93, 97, 120 → mostly sn51) |
 | dissolution | one rule | subnets registered after `TaoInRefundDeploymentBlock` (8,334,450) pay holders `y/(x + H)`, older ones `y/H` |
 
-Consequence: with nobody trading, prices only move through chain buys (up)
-and gamma conversions (down for sources, up for targets). The price drop
-columns of the current site were driven by automatic root selling, which no
-longer exists; that risk is now in the *sell pressure* scenario (section 4).
+Consequence: the chain itself moves prices only through chain buys (up) and
+gamma conversions (down for sources, up for targets). Root dividends are no
+longer sold automatically; they reach root stakers, who claim and sell them.
+Both scenarios (section 4) sell them as they accrue, as the current site's
+price drops assume.
 
 ## 2. Inputs
 
@@ -101,12 +102,16 @@ with `python -m tests.record_fixture <block>`.
 
 ## 4. Scenarios
 
-- `no_trade`: nobody trades. This is the chain's own drift.
-- `sell_pressure`: additionally every miner sells its incentive and root
-  dividends are claimed and sold as they accrue (`--root-sell-share`, default
-  1.0); the claimed TAO is restaked on root, which raises every root
-  proportion a little. This reproduces the risk the current site shows
-  through its (then automatic) root selling.
+No user trades in either scenario, and in both, root dividends (while root
+is paid: the moving prices sum to more than 1) are claimed and sold as they
+accrue (`--root-sell-share`, default 1.0); the claimed TAO is restaked on
+root, which raises every root proportion a little. The two scenarios are the
+two ends of what miners do, as on the current site:
+
+- `miners_hold`: miners keep their incentive. Gives the price drops and the
+  net yield (the site's drop columns and 4w yld).
+- `miners_sell`: miners also sell all their liquid incentive (what the owner
+  does not withhold). Gives `4w est`.
 
 ## 5. Output fields
 
@@ -126,9 +131,9 @@ and TAO in the pool.
 | `root_prop` | `RootProp` |
 | `tao_emission`, `chain_buy`, `alpha_emission` | per-block flows of the next block |
 | `yield.*` | growth of one staked alpha over 1/7/28 days, compounding, dividends shared over all non-protocol held alpha (before validator take); `year` = 4-week × 365.25/28 |
-| `price_drop.*` | `1 − p(t)/p(0)` in `no_trade` (negative = price rises) |
-| `net_yield_4w` | `(1 + yield)(1 − drop) − 1` for 4 weeks, `no_trade` |
-| `est_yield_4w` | same with the `sell_pressure` price |
+| `price_drop.*` | `1 − p(t)/p(0)` in `miners_hold` (negative = price rises) |
+| `net_yield_4w` | `(1 + yield)(1 − drop) − 1` for 4 weeks, `miners_hold` |
+| `est_yield_4w` | same with the `miners_sell` price (`price_drop_sell_pressure_4w`) |
 | `miner_burn` | `MinerBurned` (% of miner incentive withheld by the owner) |
 | `dereg` | `status`: `unfavorable` (newer dissolution rule) or `young` (< 1 year, no ownership takeover yet); `next`: the subnet a new registration would prune now (lowest moving price among non-immune subnets) |
 
@@ -139,7 +144,7 @@ Totals: `emission_per_block`, `chain_buys_per_block`,
 
 ## 6. What the projection keeps going, and what it holds constant
 
-"Nobody trades" excludes trading, not the chain's other actors. The model
+"No user trades" excludes trading, not the chain's other actors. The model
 assumes they keep doing what they did at the snapshot:
 
 | actor | assumption | why, and the trade-off |
@@ -148,7 +153,7 @@ assumes they keep doing what they did at the snapshot:
 | validators | keep setting the same weights | so the owner's `MinerBurned` and each subnet's emission weights stay as they are; they scale the emission shares. If validators stopped, they would fall past the activity cutoff within about a day and incentive would be paid differently, an artifact of the simulation rather than a forecast. |
 | owners | change nothing (weights, burn, gamma shares, emission split) | owner decisions cannot be projected; holding them is the neutral choice. |
 | registrations, dissolutions | none during the projection | they depend on users; dissolution follows the prune order shown in `dereg`. |
-| root stakers | do not claim (`no_trade`) or claim and sell as dividends accrue (`sell_pressure`) | the two bounds of what root's dividends do to prices. |
+| root stakers | claim and sell their dividends as they accrue, in both scenarios (`--root-sell-share` scales it) | root selling is the main sell pressure on most subnets and what the current site's price drops show; miners are the scenario axis. |
 
 Smoothed rather than modelled exactly: epochs (their timing is spread over
 every step), the per-block epoch cap, gamma's 2 % sale floor and purchase

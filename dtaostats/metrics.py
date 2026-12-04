@@ -167,8 +167,8 @@ def _pct(v: float) -> float | None:
 
 def compute(snap: Snapshot, sim: Simulator, traces: dict[str, Trace],
             first: FirstBlock, horizons: dict[str, int] = HORIZONS) -> Results:
-    base = traces["no_trade"]
-    pressure = traces["sell_pressure"]
+    base = traces["miners_hold"]
+    pressure = traces["miners_sell"]
     at = {b: i for i, b in enumerate(base.blocks)}
     prune = next_to_prune(snap)
     rows = []

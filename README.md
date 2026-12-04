@@ -70,7 +70,7 @@ python -m dtaostats --node ws://127.0.0.1:9944 --out data --loop   # keep updati
 | `--interval` | `DTAOSTATS_INTERVAL` | `12` | seconds between checks for a new finalized block |
 | `--step` | `DTAOSTATS_STEP` | `20` | blocks per simulation step (`1` = exact block by block) |
 | `--horizons` | `DTAOSTATS_HORIZONS` | `1,7,28` | projection horizons in days (1, 7 and 28 fill the page's columns; others appear as `yield.<n>d`, `price_drop.<n>d`) |
-| `--root-sell-share` | `DTAOSTATS_ROOT_SELL_SHARE` | `1.0` | share of root dividends sold in the sell-pressure scenario |
+| `--root-sell-share` | `DTAOSTATS_ROOT_SELL_SHARE` | `1.0` | share of root dividends claimed and sold as they accrue (both scenarios) |
 | `--legacy` | `DTAOSTATS_LEGACY=1` | off (on in compose) | also write `legacy/dtaostats.json` and `legacy/dtaostats.csv` |
 | `--block` | | finalized head | snapshot at an older block (archive node) |
 | `--verify N` | | | check N one-block predictions against the chain and exit |

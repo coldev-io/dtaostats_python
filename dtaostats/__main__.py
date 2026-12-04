@@ -41,7 +41,7 @@ def parse_args(argv=None) -> argparse.Namespace:
                    "page's columns)")
     p.add_argument("--root-sell-share", type=float,
                    default=float(env("DTAOSTATS_ROOT_SELL_SHARE", "1.0")),
-                   help="share of root dividends sold in the sell_pressure scenario")
+                   help="share of root dividends claimed and sold as they accrue (both scenarios)")
     p.add_argument("--legacy", action="store_true", default=env("DTAOSTATS_LEGACY") == "1",
                    help="also write the legacy dtaostats.json/csv to OUT/legacy/")
     p.add_argument("--loop", action="store_true", default=env("DTAOSTATS_LOOP") == "1",
@@ -77,7 +77,7 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     traces, first = {}, None
     for scenario in SCENARIOS:
         traces[scenario], f = sim.run(horizon, args.step, samples, scenario, args.root_sell_share)
-        if scenario == "no_trade":
+        if scenario == "miners_hold":
             first = f
     sim_s = time.monotonic() - t
 

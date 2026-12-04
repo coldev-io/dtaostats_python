@@ -62,7 +62,9 @@ class SimulationTest(unittest.TestCase):
         self.assertFalse(first.root_paid)
         self.assertTrue(np.all(first.burned_alpha >= first.root_alpha))
 
-    def test_no_trade_prices_only_rise_without_gamma_sources(self):
+    def test_prices_only_rise_without_gamma_sources_while_root_is_not_paid(self):
+        # The fixture's moving prices sum to 1 or less: root is not paid, so
+        # there are no root dividends to sell.
         s = sim.Simulator(self.snap)
         trace, first = s.run(7200, 20, (0, 7200))
         p0, p1 = trace.price
@@ -86,18 +88,24 @@ class SimulationTest(unittest.TestCase):
         np.testing.assert_allclose(coarse.price[0], fine.price[0], rtol=1e-4)
         np.testing.assert_allclose(coarse.staker_growth[0], fine.staker_growth[0], rtol=1e-3)
 
-    def test_sell_pressure_lowers_prices(self):
+    def test_root_and_miner_selling_lower_prices(self):
         # Root dividends are only paid (and so can be sold) when the moving
         # prices of the emitting subnets sum to more than 1.
         for n, m in {1: 0.6, 2: 0.4, 3: 0.2, 4: 0.1}.items():
             self.snap.subnets[n].moving_price = m
         s = sim.Simulator(self.snap)
-        calm, _ = s.run(7200, 20, (7200,), "no_trade")
-        sold, _ = s.run(7200, 20, (7200,), "sell_pressure")
-        less, _ = s.run(7200, 20, (7200,), "sell_pressure", root_sell_share=0.0)
+        nobody, _ = s.run(7200, 20, (7200,), "miners_hold", root_sell_share=0.0)
+        root, _ = s.run(7200, 20, (7200,), "miners_hold")
+        both, _ = s.run(7200, 20, (7200,), "miners_sell")
+        miners, _ = s.run(7200, 20, (7200,), "miners_sell", root_sell_share=0.0)
         i = s.index[1]
-        self.assertLess(sold.price[0][i], less.price[0][i])
-        self.assertLess(less.price[0][i], calm.price[0][i])
+        self.assertLess(root.price[0][i], nobody.price[0][i])
+        self.assertLess(both.price[0][i], root.price[0][i])
+        self.assertLess(both.price[0][i], miners.price[0][i])
+
+    def test_unknown_scenario_is_refused(self):
+        with self.assertRaises(ValueError):
+            sim.Simulator(self.snap).run(20, 20, (20,), "no_trade")
 
     def test_run_does_not_mutate_initial_state(self):
         s = sim.Simulator(self.snap)
