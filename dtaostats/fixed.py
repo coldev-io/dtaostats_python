@@ -92,6 +92,6 @@ def block_emission_for_issuance(issuance: int) -> int:
 # ---- U64F64 helpers (emission gate / shares) ----
 
 def u64f64(numer: int, denom: int) -> int:
-    """(numer/denom) as U64F64 bits, truncated — matches saturating_from_num on an exact ratio
+    """(numer/denom) as U64F64 bits, truncated  -  matches saturating_from_num on an exact ratio
     only when used deliberately; prefer explicit mul/div below."""
     return (numer << FRAC_U64F64) // denom

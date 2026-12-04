@@ -1,4 +1,4 @@
-# dtaostats Part 2 backend — one well-known trusted base image, numpy the only runtime dep.
+# dtaostats Part 2 backend  -  one well-known trusted base image, numpy the only runtime dep.
 FROM python:3.12-slim
 
 # Non-root, read-only-friendly: app code owned by root, data written to a mounted volume.
