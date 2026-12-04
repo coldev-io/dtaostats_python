@@ -25,9 +25,9 @@ STATE = ("state", "loop.json")  # the loop's resume point, {"block": N}, in the 
 PAST = "past"  # --block N writes its two files to <OUT_DIR>/past/<N>/, never the loop's files
 # joined, so the package names no URL (tests/test_network.py)
 NODE_HINT = "set NODE_URL to your subtensor node's RPC, for example " + "://".join(("http", "<host>:9944"))
-# meta.spec_warning, and the WARN line once per new spec version, when the runtime is not reads.SPEC_VERSION
-SPEC_WARNING = ("runtime spec {spec} is not spec {known}, the one this program's storage layouts are written for: the "
-                "files go on; a layout that no longer decodes stops a block with one ERROR line and keeps the last files")
+# meta.spec_warning, and the WARN line once per new spec version, when the runtime is not in reads.KNOWN_SPEC_VERSIONS
+SPEC_WARNING = ("runtime spec {spec} is not one this program reads ({known}): the files go on; a layout that no "
+                "longer decodes stops a block with one ERROR line and keeps the last files")
 
 log = logging.getLogger("dtaostats")
 
@@ -97,7 +97,8 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     newest finished run, and a new forecast run may start from this block once it is written; when no finished run
     fits this block (a cold start), the files wait for one (runner.Forecast.complete; a set `stop` ends that wait
     with rpc.Stopped and no file); without sim the files show no forecast. A runtime spec version other than
-    reads.SPEC_VERSION is written on: meta.spec_warning says so, with one WARN line per new version (state.warned).
+    reads.KNOWN_SPEC_VERSIONS is written on: meta.spec_warning says so, with one WARN line per new version
+    (state.warned).
     An answer that does not decode raises DecodeError."""
     before = client.counters()
     started = client.clock()
@@ -113,7 +114,8 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
         answers = reads.fetch(client, head, state.netuids, netuid)
         stages.done("read")
         spec = answers.runtime_version["specVersion"]
-        spec_warning = None if spec == reads.SPEC_VERSION else SPEC_WARNING.format(spec=spec, known=reads.SPEC_VERSION)
+        spec_warning = None if spec in reads.KNOWN_SPEC_VERSIONS else SPEC_WARNING.format(
+            spec=spec, known=", ".join(map(str, reads.KNOWN_SPEC_VERSIONS)))
         if spec_warning is not None and spec not in state.warned:
             state.warned.add(spec)
             log.warning("%s", spec_warning)

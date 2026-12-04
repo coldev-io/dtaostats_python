@@ -13,6 +13,9 @@ from typing import Any, Callable, NamedTuple
 from .decode import Reader, ScaleError, decode, identity, storage_key, twox64concat
 
 SPEC_VERSION = 497  # the runtime the layouts below are written from
+# The runtime spec versions read without a warning (main.SPEC_WARNING). 498 is read as 497: the block-hook code is
+# identical (v497 -> v498 changed only user gamma calls and runtime APIs).
+KNOWN_SPEC_VERSIONS = (SPEC_VERSION, 498)
 QUERY_CHUNK = 2048  # keys per state_queryStorageAt
 KEYS_PAGE = 1000
 SELFCHECK_AMOUNT = 10**9  # the sim_swap amount: 1 TAO, or 1 alpha, in rao

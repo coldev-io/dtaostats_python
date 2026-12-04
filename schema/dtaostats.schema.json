@@ -719,7 +719,7 @@
             "string",
             "null"
           ],
-          "description": "P2 addition: set when the runtime spec version at H is not the one the program's storage layouts are written for; the file is written on. null otherwise. sell_scenario: none."
+          "description": "P2 addition: set when the runtime spec version at H is not one the program reads (497, and 498 read as 497); the file is written on. null otherwise. sell_scenario: none."
         },
         "calls": {
           "type": "integer",

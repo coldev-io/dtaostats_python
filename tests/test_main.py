@@ -233,14 +233,16 @@ def test_a_spec_change_is_logged_and_the_run_goes_on(client, tmp_path, caplog):
 
 def test_an_unknown_spec_version_never_blanks_a_file_one_warn_line_per_new_version(node, client, tmp_path, caplog,
                                                                                     capsys):
-    """M6: the golden node answering runtime spec 498, 498, 499, 497, 499 in turn: every run writes its whole pair
-    (128 rows), meta.spec_warning names an unknown version and is null at the known one (reads.SPEC_VERSION), and
-    each unknown version gets one WARN line, the first time only."""
+    """M6: the golden node answering runtime spec 498, 499, 499, 497, 500, 498 in turn: every run writes its whole
+    pair (128 rows); 497 and 498 are known (reads.KNOWN_SPEC_VERSIONS: 498 is read as 497), with no WARN line and a
+    null meta.spec_warning; an unknown version (499, 500) is named in meta.spec_warning and gets one WARN line, the
+    first time only."""
     caplog.set_level(logging.INFO)
     key = ("state_getRuntimeVersion",)
     assert node.calls[key]["specVersion"] == reads.SPEC_VERSION
+    assert reads.KNOWN_SPEC_VERSIONS == (reads.SPEC_VERSION, 498) and reads.SPEC_VERSION == 497
     state, found = main.State(), []
-    specs = (498, 498, 499, reads.SPEC_VERSION, 499)
+    specs = (498, 499, 499, 497, 500, 498)
     for spec in specs:
         node.calls[key] = {**node.calls[key], "specVersion": spec}
         (tmp_path / "dtaostats.json").unlink(missing_ok=True)
@@ -249,9 +251,10 @@ def test_an_unknown_spec_version_never_blanks_a_file_one_warn_line_per_new_versi
         assert doc["meta"]["spec_version"] == spec and len([k for k in doc if k.startswith("sn")]) == 128
         assert len((tmp_path / "dtaostats.csv").read_text().splitlines()) == 1 + 128
         found.append(doc["meta"]["spec_warning"])
-    text = {spec: main.SPEC_WARNING.format(spec=spec, known=reads.SPEC_VERSION) for spec in (498, 499)}
-    assert found == [text[498], text[498], text[499], None, text[499]]
-    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [text[498], text[499]]
+    text = {spec: main.SPEC_WARNING.format(spec=spec, known="497, 498") for spec in (499, 500)}
+    assert text[499].startswith("runtime spec 499 is not one this program reads (497, 498): the files go on")
+    assert found == [None, text[499], text[499], None, text[500], None]
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [text[499], text[500]]
     capsys.readouterr()
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
 

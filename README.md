@@ -251,6 +251,10 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
 | `PORT`, `P1_CONTEXT` | `8080`, `./web` | `web`'s published port and build context (Running) |
 
+Runtime spec versions 497 and 498 are read with no warning: spec 498 is read as 497: the block-hook code is
+identical (v497 -> v498 changed only user gamma calls and runtime APIs). Any other version is written on, with one
+WARN line per new version and `meta.spec_warning` naming it.
+
 The code has no default node: a missing or empty `NODE_URL`, any other form, or any bad value, exits 2 with one line
 before any request; the one default is compose's `NODE_URL` line (`${NAME-default}`: set but empty is refused). Each
 run records its settings in `meta.settings`, the node as scheme://host:port only (no user, password, path or query).
