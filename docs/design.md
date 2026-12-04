@@ -180,6 +180,8 @@ scenarios give it directly. The CSV writes these columns with 4 decimals, as tod
 
 ## Speed and memory
 
+The numbers below are the exact engine's (`FORECAST_STEP=1`) with three scenarios, from before the step engine; the default step's are in the README (The forecast, Resources).
+
 Measured on golden block 2 with the defaults (`HORIZONS=7200,50400,201600`, `SIM_WORKERS=3`): the three scenarios
 in parallel, 4 cores allowed on a shared 12-core host.
 

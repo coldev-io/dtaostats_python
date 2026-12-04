@@ -27,21 +27,31 @@ Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration)
 `<host>:9944` (for example `0:9944`) work too. Another port for the page: `PORT=8081 docker compose up -d`.
 `docker compose down` stops all reads.
 
+What `up` needs and does, as measured on 12-04 (Docker 27.3.1, the writer pinned to 4 CPUs, a stand-in node with the golden-2 answers on port 9944):
+- Network at install: only Docker Hub, for the two base images (`registry-1.docker.io`, `auth.docker.io`, `docker.io`, `production.cloudfront.docker.com`). The build steps fetch nothing: both images also build with the network cut.
+- Network at run time: only `NODE_URL`. With the node on this machine, the writer sent 0 packets off the host.
+- Ports: the page on 8080 (`PORT`); the writer listens on none.
+- The first files: 64 s after the start (median of 3: 64, 63, 65 s), when the first forecast run has finished. Until then the writer logs one INFO line a block and writes no file.
+- With no node at 9944 the writer stays up, logs an ERROR line naming `NODE_URL` with its next try, retries, and writes no file.
+
+To see it run:
+
+    docker compose logs --tail 3 backend
+
 ## At a glance
 
 What you see, and when, after `docker compose up -d`:
 
 | when | what |
 |---|---|
-| at start | no file until the first forecast run has finished (The forecast) |
+| at start | no file until the first forecast run has finished: 64 s after the start, measured as above (The forecast) |
 | then every block (one every 12 s) | the current columns, read and computed fresh for each finalized block, and every forecast cell from the newest finished run |
 
-Why the forecast takes this long: it runs the chain forward every block with the chain's own integer arithmetic, exact
-to the rao, and Cross-check measures how closely a second implementation agrees with it.
+The forecast runs the chain forward with the chain's own integer arithmetic, 360 blocks a step by default (`FORECAST_STEP`; 1 is the exact engine, block by block). From golden block 2, over 4 weeks and on all 128 subnets (the Null-consensus ones included), its prices stay within 0.15 percentage points of the exact engine's and its yields within 0.652 % (p90, relative): The forecast has the table.
 
 | | measured on golden block 2 (Resources) |
 |---|---|
-| update frequency | Every finalized block: its fields take 0.1 s of computing after the reads. The forecast is its own cycle, one run at a time from the newest block written, and a file keeps the last finished run whole until the next one reaches its last horizon. For faster refreshes, set fewer horizons: `HORIZONS=7200` gives a new 1-day forecast about every 200 s, `HORIZONS=7200,50400` a new 1-day and 1-week one about every 23 minutes, and the forecast columns of the horizons left out stay empty. |
+| update frequency | Every finalized block: its fields take 0.1 s of computing after the reads. The forecast is its own cycle, one run at a time from the newest block written: a run to 4 weeks takes 42.5 s (miners_hold) and 57.1 s (miners_sell) on one core, side by side; in the measured start the first run took 61 s. A file keeps the last finished run whole until the next one has finished. |
 | node use | The default node is the one on this machine, `http://127.0.0.1:9944` (compose; the code itself has no default). A block is 3 POSTs (16 requests, 0.628 MB received), all read at that block's hash, so no file mixes two blocks. `REQUEST_SPACING` paces them: 0 s by default on your own node, at least 2 s on the public endpoints. |
 | install | `docker compose up -d` builds two images: the writer on `python:3.12-slim` and the page on `nginx:1.30.8-alpine-slim`, both pinned by digest. The writer uses the Python standard library only, with 0 packages to install; the tests add pytest 9.2.0 and its 4 dependencies, all hash-pinned (Tests). |
 | logging | One INFO line per block: the block number, the POSTs and requests, MB received, the read, compute and total seconds, the forecast's age, the rows, the self-check result and the count of undefined values (Logs). docs/design.md lists every WARN and ERROR line. |
@@ -51,7 +61,7 @@ to the rao, and Cross-check measures how closely a second implementation agrees 
 | the owners' words (their answers to our questions, 2026-12-02) | where it is met |
 |---|---|
 | "Scheme is free eventually, feel free. This is just a starting point; bw compatibility helps." | today's 15 JSON keys and 48 CSV columns in today's order, new keys beside them, the modelling choices as settings |
-| "Current live release is target. Dtaostats as it runs does not take them into account." | built for runtime 497 (`spec=497` in the start line); another version is detected and logged |
+| "Current live release is target. Dtaostats as it runs does not take them into account." | built for runtime 497; 498 is read as 497 (the block-hook code is identical, Configuration), checked live on 12-04 at blocks 9,650,159, 9,650,313 and 9,650,348; any other version is detected and logged |
 | "Current dtaostats does 1 day, 1 week and 4 weeks. Ideally these are just config params." | `HORIZONS`, default `7200,50400,201600` (The forecast) |
 | "Our own local archive node. Next to my own node, same machine as long as it can handle it, or a machine next to it connected with 1 gbit." | `NODE_URL`, by default the node on this machine; Resources gives what a block costs |
 | "Loop by itself ideally. We want native also for speed. One json per block would be perfect." | the loop, one JSON per block in `blocks/`, and the forecast in child processes beside it |
@@ -179,6 +189,18 @@ cell is null. The CSV carries the same cells under the same paths, then `block` 
 miners_hold, the estimate and `yield_4wpct` from miners_sell (from miners_hold with `MINER_SELL=none`). The chain's
 third scenario, none, is not run.
 
+The step: the forecast advances `FORECAST_STEP` blocks at a time (default 360). Inside a step each subnet's epoch runs once, at its last due block in the step, on all that is pending (one drain, one root sale, one miners' sale), and the flows are taken at the step's start; with 1 it is the exact engine, block by block. Epochs are scheduled as the exact engine schedules them (`chain/sim.py`, `schedule_and_settle`): at most `MaxEpochsPerBlock` a block in `NetworksAdded` order, the rest a block later. When a subnet whose `SubnetEpochConsensus` is Null is due by its stored count, the first such subnet takes that block alone, the others due wait a block, and a Null epoch keeps `LastYumaStepBlock`. A value other than Yuma or Null is never run as Yuma: that subnet's cells, and those of every subnet due beside it at that block, stay empty with the reason in `undefined`. On golden block 2, 7 subnets are Null by the key's value (SN24, SN37, SN42, SN57, SN58, SN116, SN120); 6 of them have started (SN24, SN37, SN42, SN58, SN116, SN120; SN57 has not); none has another value.
+
+Measured against the exact engine from golden block 2 (block 9,631,888, recorded 12-02) as the loop reads it (`SubnetEpochConsensus` included), at 4 weeks, on all 128 subnets and on the 6 started Null subnets (each cell: miners_hold; miners_sell). The exact engine itself takes 4,037 s and 4,258 s to 4 weeks on one core.
+
+| step | time to 4 weeks, one core | `price_drop_pct` error, p90 / max, percentage points | `alpha_yield_pct` error, p90, relative | `net_yield_pct`; `est_yield_pct` error, p90, relative | the started Null subnets: `price_drop_pct` max, percentage points; yield max, relative | within the bar |
+|---|---|---|---|---|---|---|
+| 360 (default) | 42.5 s / 57.1 s | 0.00679 / 0.0843; 0.0321 / 0.15 | 0.00148 %; 0.0239 % | 0.0564 %; 0.652 % | 0.0391; 0.0147 pp, 0.298 %; 0.252 % | yes |
+| 1800 | 8.73 s / 11.2 s | 0.0495 / 0.545; 0.165 / 0.761 | 0.00575 %; 0.127 % | 0.481 %; 3.45 % | 0.254; 0.135 pp, 1.53 %; 1.32 % | no: miners_sell |
+| 7200 | 2.23 s / 2.89 s | 0.278 / 8.12; 0.749 / 3.03 | 0.0245 %; 0.538 % | 2.27 %; 14.6 % | 1.18; 0.749 pp, 4.91 %; 5.66 % | no: miners_hold, miners_sell |
+
+The bar, over all subnets: `price_drop_pct` p90 at most 0.5 and max at most 2 percentage points, the yields' p90 relative error at most 1 %. The bar limits the p90, not the maximum, so the default step is not within 1 % everywhere: its worst single cell is miners_sell's `est_yield_pct` on SN83, 10.07 % relative (its p90 over the 128 subnets is 0.652 %). Epoch timing: a test (`tests/test_forecast_step.py`, `test_k36_epoch_heights_and_bookkeeping_match_exact`) checks on golden block 2 that at step 36 every subnet runs the same epochs at the same heights as the exact engine over 720 and 7,200 blocks, with the bookkeeping equal at the end. Over 4 weeks the epochs are not compared one by one: steps 360, 1,800 and 7,200 each run the same 73,436 epochs, 0 of them deferred. At 1 day and 1 week the errors are smaller: `price_drop_pct` max 0.0152 and 0.131 percentage points, `alpha_yield_pct` max 0.019 % and 0.117 % relative. The runs and the comparison tools are in `tools/ff/`.
+
 A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
 at most 21,600 blocks old and was made with the same `HORIZONS` and `FORECAST_STEP`. At a fresh start the loop writes
 no file until its first run has finished, so its first file has every forecast cell. `--once` and `--block N` show
@@ -187,7 +209,7 @@ no forecast. Its limits:
   and 2.42x at 4 weeks after the 5,000-block activity cutoff at tempo 360; the forecast does not model that.
 - On a null-consensus subnet with no staked UID, the chain gives the validator share to miners and recycles root's
   share. The forecast counts it as paid. Those rows carry `drain_note`.
-- left out: the add-on and the escrow; on the golden block they change 0 of 512 root_miner cells over 7,200 blocks
+- left out: the add-on and the escrow; on the golden block they change 0 of 512 root_miner cells over 7,200 blocks (1 day); their effect over 4 weeks is UNMEASURED
 
 ## Data
 
@@ -241,7 +263,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
 | `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
 | `HORIZONS` | `7200,50400,201600` | the forecast horizons in blocks, strictly increasing; today's forecast columns read 7200, 50400 and 201600 |
-| `FORECAST_STEP` | `1800` | blocks per forecast step, 1 or more; 1 = the exact engine. A step other than 1 needs a forecast engine whose `run_scenario` takes `step_k` |
+| `FORECAST_STEP` | `360` | blocks per forecast step, 1 or more; 1 = the exact engine, block by block (67 and 71 minutes per scenario to 4 weeks on one core). On golden block 2: 360 keeps every 4-week error within the bar; 1800 does not; 7200 does not (The forecast) |
 | `SIM_WORKERS` | `3` | the forecast's child processes, 1 to 3: its two scenarios run this many at a time |
 | `ALPHA_OUT` .. `MINER_SELL` | Modelling choices | the eight modelling choices; compose passes each through when it is set |
 | `OUT_DIR` | `/data` | an existing folder for the files |
@@ -269,7 +291,7 @@ compose file is left out, so no second data source comes with it. A sibling clon
 `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user on the host's
-network with 1 GB and no CPU cap (the block loop and the forecast's three scenarios use up to 4 cores), healthy
+network with 1 GB and no CPU cap (the block loop and the forecast's two scenarios), healthy
 while `dtaostats.json` is
 younger than 300 s. A stop gives it 90 s: after SIGTERM it sends no new request or retry, every wait ends, the
 forecast's children stop, a request in flight ends within its 60 s timeout, a block whose answers are all in is
@@ -284,26 +306,25 @@ last `smoke` matters: without it `up` starts `backend` and `web` too.
 
 ## Resources
 
-Measured on golden block 2 with the defaults on a shared build host (12 cores, 62 GB); the image is 178 MB (`docker
-image ls`); the loop and the forecast in their container (then capped at 4 CPUs, 1 GB) on a stand-in node growing a
-block every 12 s.
+Measured on golden block 2 with the defaults on 12-04 (J3 above): the loop and the forecast in their container pinned to 4 CPUs (1 GB), on the stand-in node.
 
 | what | measured |
 |---|---|
 | a block | 3 POSTs, 16 HTTP requests, 0.628 MB received, 0.1 s computing (the INFO line below; recorded answers on loopback) |
-| disk | a block's JSON is 281,832 B without the forecast's cells and 334,188 B with the 1-day cells: the 7,200 in `blocks/` take 2.03 to 2.41 GB; the latest pair adds the JSON and a CSV of about 152,000 B |
-| CPU and memory | while the forecast runs, 3.0 to 3.1 cores (docker stats every 20 s: 300.4% min, 301.9% median, 313.9% max of the 400% allowed), one for each scenario; the container's peak 94.3 MiB, 9.2% of its 1 GB limit, with the loop and all three scenarios running (cgroup memory.peak); peak resident (VmHWM): the writer 39 MB, each scenario 24.5 to 24.7 MB at 1 day (about 35 MB at 1 week in a timing run), the resource tracker 17 MB |
-| the forecast's time | its three scenarios on 4 cores: the 1-day cells after 172 s on a quiet host and 254 s under a load of about 10; the 1-week cells after 1,365 s; the 4-week cells after about 91 minutes (estimated from the measured 1-week time) |
+| disk | a block's JSON with every forecast cell is 370,285 B, so the 7,200 in `blocks/` take about 2.67 GB; the latest pair adds the JSON and a CSV of 194,618 B |
+| CPU and memory | after the first file, as the next run went on: 200.36% CPU at 77.11MiB and 200.33% CPU at 77.41MiB (docker stats); the container's peak 83.9 MiB of its 1 GB (cgroup memory.peak). Before this release, with the exact engine and three scenarios: 3.0 to 3.1 cores (docker stats every 20 s: 300.4% min, 301.9% median, 313.9% max of the 400% allowed), one for each scenario; the container's peak 94.3 MiB, 9.2% of its 1 GB limit, with the loop and all three scenarios running (cgroup memory.peak); peak resident (VmHWM): the writer 39 MB, each scenario 24.5 to 24.7 MB at 1 day (about 35 MB at 1 week in a timing run), the resource tracker 17 MB |
+| the forecast's time | at the default step, to 4 weeks: 42.5 s and 57.1 s per scenario on one core; the first file 64 s after the start (median of 3) |
 
 ## Logs
 
-The loop on the recorded golden-2 answers (`tests/golden_node.py`), with a resume point 888 blocks back, then stopped:
+The loop on the recorded golden-2 answers (`tests/golden_node.py`; it answers the per-subnet self-check for SN72 only, hence `--selfcheck-netuid 72`), then stopped:
 
-    2026-12-02T15:42:15Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=3 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 OUT_DIR=out LOG_LEVEL=INFO spec=497
-    2026-12-02T15:42:15Z INFO forecast start block=9631888 scenarios=none,root,root_miner workers=3 horizons=7200,50400,201600
-    2026-12-02T15:42:17Z INFO block=9631888 calls=3/16 mb_down=0.628 read_s=0.0 compute_s=0.1 total_s=2.5 forecast_age=none rows=128 selfcheck=ok undefined=0
-    2026-12-02T15:42:17Z WARNING jumped from block 9631000 to the finalized head 9631888: 887 blocks skipped (9631001..9631887), more than the catch-up bound of 100
-    2026-12-02T15:42:34Z INFO stopped: the last files stay
+    2026-12-04T19:20:36Z INFO dtaostats 0.1.0 loop: NODE_URL=http://127.0.0.1:8765 REQUEST_SPACING=0.0 POLL_SECONDS=1.0 RETENTION_BLOCKS=7200 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 FORECAST_STEP=360 OUT_DIR=/root/out/p2-sample-r2 LOG_LEVEL=INFO spec=497
+    2026-12-04T19:20:36Z INFO no finished forecast fits block 9631888: its files wait for a run to finish
+    2026-12-04T19:20:36Z INFO forecast start block=9631888 scenarios=root,root_miner workers=3 horizons=7200,50400,201600 step=360
+    2026-12-04T19:22:31Z INFO forecast done block=9631888 scenarios=root,root_miner s=114.4
+    2026-12-04T19:22:31Z INFO block=9631888 calls=3/16 mb_down=0.628 read_s=0.0 compute_s=114.5 total_s=114.8 forecast_age=0 rows=128 selfcheck=ok undefined=0
+    2026-12-04T19:24:36Z INFO stopped: the last files stay
 
 docs/design.md explains the fields of these lines and lists every WARN and ERROR line.
 
@@ -319,13 +340,15 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
 
-`628 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
-golden-2 run (`tests/test_main.py`): the JSON `f82439ca9add...` as `json.dumps(doc, allow_nan=False)` writes it
-(separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `e6baa2ac0c45...` as `csv.writer`
+`699 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
+golden-2 run (`tests/fakes.py`, checked in `tests/test_main.py`): the JSON `6c15c94d0821...` as `json.dumps(doc, allow_nan=False)` writes it
+(separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `137237a54179...` as `csv.writer`
 with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own
 capture on 128 of 128 rows in every column computed the same way; docs/design.md lists what each test proves.
 
 ## Cross-check
+
+This compares the exact engine (`FORECAST_STEP=1`); the step's error against it is in The forecast.
 
 The forecast's none scenario (`sim.none`) from golden block 2 (the recorded fixture): no user calls, and root's and
 the miners' alpha unsold, the chain's own rule (only a staker's `claim_root` sells root's alpha), so every
@@ -351,6 +374,7 @@ The differences fall into two classes:
 
 ## Known limits
 
+- The page's optional forecast view (the frontend's `?sim`) looks up `sim.none`, `sim.root` and `sim.root_miner`. This release writes `sim.miners_hold` and `sim.miners_sell` and runs no none scenario, so that view finds no forecast cells [read from the page's code, not run in a browser]. The page's default view reads today's columns, which this release fills.
 - 9 CSV-only columns (F, gain, gain100 ... gain140000) stay empty: F has no known formula; gain = tao_in x (1 - F).
 - TH is a site constant ("3000" on 128 of 128 rows of both captures; TH0f = TH / tao_in); its meaning is open.
 - Gamma conversion is not built, so `gamma_sell_alpha` is not written. System.Events is not read.
