@@ -15,8 +15,9 @@ current site).
   within 1 ulp, for all subnets.
 - **Light on the node**: one snapshot is about 12 RPC calls (0.6 MB), all
   storage read in a single batched request.
-- **Fast**: about 9 s per update (0.5 s fetch, 8 s for two 4-week scenarios
-  at 20-block steps), so it keeps up with the chain: one JSON per block.
+- **Fast**: about 3 s per update (0.5 s fetch, about 2.5 s for two 4-week
+  scenarios: 20-block steps over the first day, 100-block steps after it),
+  so it keeps up with the chain: one complete JSON (and CSV) per block.
 - **Small**: standard library + numpy.
 
 ## Quick start
@@ -68,7 +69,8 @@ python -m dtaostats --node ws://127.0.0.1:9944 --out data --loop   # keep updati
 | `--out` | `DTAOSTATS_OUT` | `data` | output directory |
 | `--loop` | `DTAOSTATS_LOOP=1` | off | update on every new finalized block |
 | `--interval` | `DTAOSTATS_INTERVAL` | `12` | seconds between checks for a new finalized block |
-| `--step` | `DTAOSTATS_STEP` | `20` | blocks per simulation step (`1` = exact block by block) |
+| `--step` | `DTAOSTATS_STEP` | `20` | blocks per simulation step over the first day (`1` = block by block) |
+| `--step-long` | `DTAOSTATS_STEP_LONG` | `100` | blocks per simulation step after the first day |
 | `--horizons` | `DTAOSTATS_HORIZONS` | `1,7,28` | projection horizons in days (1, 7 and 28 fill the page's columns; others appear as `yield.<n>d`, `price_drop.<n>d`) |
 | `--root-sell-share` | `DTAOSTATS_ROOT_SELL_SHARE` | `1.0` | share of root dividends claimed and sold as they accrue (both scenarios) |
 | `--legacy` | `DTAOSTATS_LEGACY=1` | off (on in compose) | also write `legacy/dtaostats.json` and `legacy/dtaostats.csv` |

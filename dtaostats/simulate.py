@@ -176,9 +176,14 @@ class Simulator:
     # ------------------------------------------------------------------ run --
 
     def run(self, horizon: int, step: int = 20, samples: tuple[int, ...] = (),
-            scenario: str = "miners_hold", root_sell_share: float = 1.0) -> tuple[Trace, FirstBlock]:
+            scenario: str = "miners_hold", root_sell_share: float = 1.0,
+            step_long: int | None = None) -> tuple[Trace, FirstBlock]:
+        """Project ``horizon`` blocks in steps of ``step`` blocks for the first
+        day and of ``step_long`` (default: ``step``) after it; sample points are
+        always hit exactly."""
         if scenario not in SCENARIOS:
             raise ValueError(f"unknown scenario {scenario!r}")
+        step_long = step if step_long is None else step_long
         snap = self.snap
         st = {k: v.copy() for k, v in self.state0.items()}
         y, x, ao, prot, burned = st["y"], st["x"], st["ao"], st["prot"], st["burned"]
@@ -208,7 +213,8 @@ class Simulator:
         done = 0
         block = snap.block
         while done < horizon:
-            k = min(step, horizon - done)
+            k = min(step, BLOCKS_PER_DAY - done) if done < BLOCKS_PER_DAY else step_long
+            k = min([k, horizon - done] + [s - done for s in wanted if s > done])
             # 1. TAO emission
             E = float(halving_emission(issuance, TOTAL_SUPPLY))
             issuance += E * k

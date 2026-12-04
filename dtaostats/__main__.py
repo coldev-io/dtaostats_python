@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import __version__, chain, metrics, output, verify
+from .chain import BLOCKS_PER_DAY
 from .rpc import Rpc, RpcError
 from .simulate import SCENARIOS, Simulator, horizons
 
@@ -35,7 +36,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--block", type=int, help="snapshot block (default: finalized head; "
                    "older blocks need an archive node)")
     p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "20")),
-                   help="simulation step in blocks")
+                   help="simulation step in blocks over the first day")
+    p.add_argument("--step-long", type=int, default=int(env("DTAOSTATS_STEP_LONG", "100")),
+                   help="simulation step in blocks after the first day")
     p.add_argument("--horizons", default=env("DTAOSTATS_HORIZONS", "1,7,28"),
                    help="projection horizons in days, comma separated (1, 7 and 28 fill the "
                    "page's columns)")
@@ -59,9 +62,14 @@ def parse_args(argv=None) -> argparse.Namespace:
         p.error("--horizons takes whole days, e.g. 1,7,28")
     if not args.horizons:
         p.error("--horizons needs at least one horizon of a day or more")
-    if args.step < 1:
-        p.error("--step must be >= 1")
+    if args.step < 1 or args.step_long < 1:
+        p.error("--step and --step-long must be >= 1")
     return args
+
+
+def n_steps(horizon: int, step: int, step_long: int) -> int:
+    day = min(horizon, BLOCKS_PER_DAY)
+    return -(-day // step) + -(-(horizon - day) // step_long)
 
 
 def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> int:
@@ -76,7 +84,8 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     t = time.monotonic()
     traces, first = {}, None
     for scenario in SCENARIOS:
-        traces[scenario], f = sim.run(horizon, args.step, samples, scenario, args.root_sell_share)
+        traces[scenario], f = sim.run(horizon, args.step, samples, scenario,
+                                      args.root_sell_share, args.step_long)
         if scenario == "miners_hold":
             first = f
     sim_s = time.monotonic() - t
@@ -84,6 +93,7 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     results = metrics.compute(snap, sim, traces, first, args.horizons)
     simulation = {
         "step_blocks": args.step,
+        "step_blocks_after_day": args.step_long,
         "horizon_blocks": horizon,
         "horizons": args.horizons,
         "scenarios": list(SCENARIOS),
@@ -95,7 +105,7 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     log.info("block %d: %d subnets | fetch %.1f s (%d RPC calls) | simulate %.1f s "
              "(%d steps x %d scenarios) | wrote %s",
              snap.block, len(snap.subnets), fetch_s, rpc.stats.calls - calls_before, sim_s,
-             -(-horizon // args.step), len(SCENARIOS), ", ".join(str(p) for p in written))
+             n_steps(horizon, args.step, args.step_long), len(SCENARIOS), ", ".join(str(p) for p in written))
     return snap.block
 
 

@@ -107,6 +107,17 @@ class SimulationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             sim.Simulator(self.snap).run(20, 20, (20,), "no_trade")
 
+    def test_longer_steps_after_the_first_day_hit_every_sample(self):
+        s = sim.Simulator(self.snap)
+        fine, _ = s.run(50400, 20, (0, 7200, 50400))
+        mixed, _ = s.run(50400, 20, (0, 7200, 50400), step_long=100)
+        self.assertEqual(mixed.blocks, [0, 7200, 50400])
+        np.testing.assert_array_equal(mixed.price[1], fine.price[1])  # first day unchanged
+        # the fixture's pools are tiny, so coarse steps show more than on mainnet
+        np.testing.assert_allclose(mixed.price[2], fine.price[2], rtol=3e-3)
+        odd, _ = s.run(10000, 20, (0, 9999), step_long=700)
+        self.assertEqual(odd.blocks, [0, 9999])
+
     def test_run_does_not_mutate_initial_state(self):
         s = sim.Simulator(self.snap)
         before = {k: v.copy() for k, v in s.state0.items()}

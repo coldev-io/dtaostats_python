@@ -71,10 +71,13 @@ Per block, in runtime order (`C/block_step.rs`):
 8. Moving price: `m += a·(min(p, 1) − m)`, `a = SubnetMovingAlpha·b/(b + H)`,
    kept on the I96F32 grid (2⁻³²).
 
-`--step N` applies N blocks per step (default 20, as the current site).
-Within a step amounts are applied as one swap; epoch payouts are spread
-evenly instead of arriving every `tempo` blocks. Step 20 and step 5 give the
-same 4-week prices to 1e-7 (see `tests/test_simulate.py`).
+`--step N` applies N blocks per step over the first day (default 20, as the
+current site) and `--step-long M` after it (default 100), so the four-week
+scenarios take about 2.5 s instead of about 10 s. Within a step amounts are
+applied as one swap; epoch payouts are spread evenly instead of arriving
+every `tempo` blocks. Against 20-block steps throughout, the 100-block steps
+after the first day move week and four-week price drops by at most 0.015
+percentage points (mainnet, block 9,650,4xx); day drops are unchanged.
 
 ### Verification against the chain
 
