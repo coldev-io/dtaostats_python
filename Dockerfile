@@ -10,7 +10,9 @@ COPY dtaostats ./dtaostats
 USER dtaostats
 
 # Point at the owner's archive node (ws/http JSON-RPC) via DTAOSTATS_RPC_URL.
-ENV DTAOSTATS_RPC_URL=https://archive.chain.opentensor.ai:443
+# Archive node JSON-RPC (HTTP on :9944). Override for a different address; a public
+# archive endpoint also works for a standalone run.
+ENV DTAOSTATS_RPC_URL=http://host.docker.internal:9944
 VOLUME ["/data"]
 # One JSON/CSV per finalized block, with 1d/1w/4w yield projections refreshed periodically.
 ENTRYPOINT ["python", "-m", "dtaostats"]

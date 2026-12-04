@@ -36,3 +36,12 @@ python -m pytest                                  # offline tests (frozen fixtur
 
 Output schema and columns: `SCHEMA.md`. Runtime math and verification: `SPEC.md`.
 `DTAOSTATS_RPC_URL` points at the subtensor JSON-RPC endpoint (defaults to a public archive).
+
+## Running next to your archive node
+- **Archive node:** the backend talks JSON-RPC over HTTP to the node. `docker compose up -d` assumes
+  it at `host.docker.internal:9944` (subtensor serves HTTP and WS on 9944); set `DTAOSTATS_RPC_URL`
+  for any other address. No ports are published — this backend only writes `dtaostats.json`/`.csv`
+  to the `./data` volume (Part 1 serves them).
+- **Build-time domains to whitelist:** the image `pip install`s numpy from PyPI, so the build needs
+  `pypi.org` and `files.pythonhosted.org`. At runtime it reaches only the archive node (no external
+  domains).
