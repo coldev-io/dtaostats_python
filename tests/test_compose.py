@@ -32,7 +32,7 @@ SMOKE_DOWN = "docker compose -p coldev-p2-smoke --profile smoke down -v"
 KEYS = {
     "x-web": ["build", "read_only", "tmpfs", "cap_drop", "security_opt", "healthcheck"],
     "backend": ["build", "network_mode", "environment", "volumes", "read_only", "healthcheck", "stop_grace_period",
-                "cpus", "mem_limit", "restart"],
+                "mem_limit", "restart"],
     "web": ["<<", "volumes", "ports", "restart"],
     "node-standin": ["profiles", "image", "user", "read_only", "working_dir", "environment", "volumes", "command",
                      "healthcheck", "networks"],

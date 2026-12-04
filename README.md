@@ -23,7 +23,9 @@ writes every finalized block in order, one INFO line a block, into the shared vo
     state/loop.json                  the newest block written, {"block": N}: a restart resumes after it
     state/forecast.json              the newest finished forecast: a restart shows it at once
 
-Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration). `docker compose down` stops all reads.
+Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration); `ws://`, `wss://` and a bare
+`<host>:9944` (for example `0:9944`) work too. Another port for the page: `PORT=8081 docker compose up -d`.
+`docker compose down` stops all reads.
 
 ## At a glance
 
@@ -232,7 +234,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 
 | setting | default | meaning |
 |---|---|---|
-| `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC, http:// or https://; direct (`*_proxy` ignored), no redirects |
+| `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC: http://, https://, ws:// or wss:// (read as http:// and https://, one INFO line), or a bare host:port (read as http://); direct (`*_proxy` ignored), no redirects |
 | `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60; the two public endpoints in `rpc.PUBLIC_ENDPOINTS` get at least 2 s |
 | `POLL_SECONDS` | `1.0` | the wait before the next look at an unmoved finalized head, above 0 to 60 |
 | `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
@@ -247,7 +249,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
 | `PORT`, `P1_CONTEXT` | `8080`, `./web` | `web`'s published port and build context (Running) |
 
-The code has no default node: a missing, empty or non-http(s) `NODE_URL`, or any bad value, exits 2 with one line
+The code has no default node: a missing or empty `NODE_URL`, any other form, or any bad value, exits 2 with one line
 before any request; the one default is compose's `NODE_URL` line (`${NAME-default}`: set but empty is refused). Each
 run records its settings in `meta.settings`, the node as scheme://host:port only (no user, password, path or query).
 
@@ -261,7 +263,8 @@ compose file is left out, so no second data source comes with it. A sibling clon
 `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user on the host's
-network with 4 CPUs (the block loop and the forecast's three scenarios) and 1 GB, healthy while `dtaostats.json` is
+network with 1 GB and no CPU cap (the block loop and the forecast's three scenarios use up to 4 cores), healthy
+while `dtaostats.json` is
 younger than 300 s. A stop gives it 90 s: after SIGTERM it sends no new request or retry, every wait ends, the
 forecast's children stop, a request in flight ends within its 60 s timeout, a block whose answers are all in is
 written, then it exits 0. The page keeps the frontend's hardening (`/tmp` in memory, no capabilities, `/healthz`).
@@ -276,7 +279,8 @@ last `smoke` matters: without it `up` starts `backend` and `web` too.
 ## Resources
 
 Measured on golden block 2 with the defaults on a shared build host (12 cores, 62 GB); the image is 178 MB (`docker
-image ls`); the loop and the forecast in their container (4 CPUs, 1 GB) on a stand-in node growing a block every 12 s.
+image ls`); the loop and the forecast in their container (then capped at 4 CPUs, 1 GB) on a stand-in node growing a
+block every 12 s.
 
 | what | measured |
 |---|---|

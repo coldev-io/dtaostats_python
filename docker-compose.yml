@@ -32,7 +32,8 @@ services:
     network_mode: host
     environment:
       # The one deploy default of the node: the code has none, so nothing reaches a node by accident. "-", not ":-":
-      # a value set but empty stays empty, and the program refuses it (exit 2). A node next door: set NODE_URL.
+      # a value set but empty stays empty, and the program refuses it (exit 2). A node next door: set NODE_URL
+      # (http://, https://, ws://, wss:// or host:port such as 0:9944).
       # LOG_LEVEL passes through when set (default INFO).
       NODE_URL: "${NODE_URL-http://127.0.0.1:9944}"
       REQUEST_SPACING: "${REQUEST_SPACING-0.0}"
@@ -62,8 +63,6 @@ services:
       start_period: 300s
       retries: 3
     stop_grace_period: 90s  # after SIGTERM no request, retry or wait; a request in flight ends within its 60 s timeout
-    # one core for the block loop, one for each of the forecast's three scenarios (SIM_WORKERS)
-    cpus: 4
     mem_limit: 1g
     restart: unless-stopped
 
@@ -73,6 +72,7 @@ services:
     <<: *web
     volumes:
       - data:/srv/data:ro
+    # CHANGE THE PORT HERE, or PORT=8081 docker compose up -d: the host port of the page (8080 inside)
     ports:
       - "${PORT:-8080}:8080"
     restart: unless-stopped

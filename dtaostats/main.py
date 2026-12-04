@@ -370,6 +370,9 @@ def main(argv=None):
     client = Client(settings.node_url, spacing=settings.request_spacing, stop=stop)  # the one client of this process
     once = args.once or args.block is not None
     log.info("%s", start_line(settings, client, "loop" if not once else "once" if args.once else f"block {args.block}"))
+    read_as = config.read_as(os.environ.get("NODE_URL"))
+    if read_as:  # ws://, wss:// or a bare host:port: the one line that says how the node is read
+        log.info("NODE_URL is read %s: %s", read_as, config.shown(settings.node_url))
     for retired in config.RETIRED:
         if retired in os.environ:
             log.warning("%s is retired and ignored: every finalized block is written", retired)

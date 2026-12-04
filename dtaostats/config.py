@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 NODE_SCHEMES = ("http", "https")
+WS_SCHEMES = {"ws": "http", "wss": "https"}  # the node's one RPC port answers HTTP JSON-RPC as well
+BARE_NODE = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}")  # host:port, no scheme: 0:9944
+NODE_FORMS = ", ".join(f"{scheme}://" for scheme in (*NODE_SCHEMES, *WS_SCHEMES)) + " or host:port"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 MAX_SECONDS = 60.0  # the most REQUEST_SPACING and POLL_SECONDS may be
 MAX_CATCH_UP = 7200  # the most CATCH_UP_BLOCKS may be: one day of blocks
@@ -46,9 +49,27 @@ class Config:
 
 
 def node_url(value):
-    """NODE_URL as given when it names an http or https node, else None (unset, empty, blank, other schemes)."""
-    scheme, sep, rest = (value or "").partition("://")
-    return value if scheme in NODE_SCHEMES and sep and rest and value.split() == [value] else None
+    """NODE_URL as the program reads it, else None (unset, empty, blank, white space, other schemes). The schemes
+    in NODE_SCHEMES stand as given; ws and wss read as their WS_SCHEMES partner; a bare host:port (0:9944,
+    127.0.0.1:9944, [::1]:9944) reads with the first of NODE_SCHEMES."""
+    value = value or ""
+    if value.split() != [value]:
+        return None
+    scheme, sep, rest = value.partition("://")
+    if not sep:
+        port = value.rpartition(":")[2]
+        return f"{NODE_SCHEMES[0]}://{value}" if BARE_NODE.fullmatch(value) and 0 < int(port) < 65536 else None
+    scheme = WS_SCHEMES.get(scheme, scheme)
+    return f"{scheme}://{rest}" if scheme in NODE_SCHEMES and rest else None
+
+
+def read_as(value):
+    """Why NODE_URL is read in another form than given (a ws scheme, or a bare host:port), else None."""
+    url = node_url(value)
+    if url is None or url == value:
+        return None
+    given = value.partition("://")[0] + "://" if "://" in value else "host:port"
+    return f"{given} as {url.partition('://')[0]}://"
 
 
 def shown(url):
@@ -97,8 +118,7 @@ def load(environ=os.environ):
     value, not the default (docker-compose.yml passes "-" defaults, so only an unset name takes the default)."""
     url = node_url(environ.get("NODE_URL"))
     if url is None:  # the value is not echoed: a node URL may carry a key
-        schemes = " or ".join(f"{scheme}://" for scheme in NODE_SCHEMES)
-        raise ConfigError(f"NODE_URL must name a subtensor node, {schemes}; the program has no default")
+        raise ConfigError(f"NODE_URL must name a subtensor node, {NODE_FORMS}; the program has no default")
     value = {name: environ.get(name, default) for name, default in DEFAULTS.items()}
     out_dir = value["OUT_DIR"]
     if not out_dir or not os.path.isdir(out_dir):

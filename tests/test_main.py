@@ -227,8 +227,8 @@ def no_client(url, spacing=None):
     raise AssertionError("no client may be made")
 
 
-@pytest.mark.parametrize("value", [None, "", "  ", "ws://x", "http://", "node.invalid:443", " http://node.invalid",
-                                   "http://node.invalid "])
+@pytest.mark.parametrize("value", [None, "", "  ", "ftp://x", "http://", "ws://", "node.invalid", "0:99999",
+                                   "0:9944/x", " http://node.invalid", "http://node.invalid ", " 0:9944"])
 def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value):
     """The code has no default node, so no test or run reaches one by accident. Unset, empty, blank, another
     scheme, or white space around a URL:
@@ -243,8 +243,9 @@ def test_no_node_url_fails_before_any_client_is_made(monkeypatch, capsys, value)
         main.main(["--once"])
     assert stop.value.code == 2
     err = capsys.readouterr().err
-    assert "NODE_URL must name a subtensor node, http:// or https://; the program has no default" in err
-    if value and value.strip() not in ("", "http://"):  # "http://" is part of the message itself
+    assert ("NODE_URL must name a subtensor node, http://, https://, ws://, wss:// or host:port; the program has "
+            "no default") in err
+    if value and value.strip() not in ("", "http://", "ws://"):  # both are part of the message itself
         assert value.strip() not in err
     assert not hasattr(main, "DEFAULT_NODE_URL")
 
@@ -368,6 +369,24 @@ def test_the_start_line_and_meta_name_every_setting_and_the_node_as_scheme_host_
     assert json.loads(written)["meta"]["settings"]["node"] == shown
     for secret in ("user:", "secret", "key123", "k=v"):
         assert secret not in caplog.text and secret not in written
+
+
+@pytest.mark.parametrize("url, line", [
+    ("ws://node.invalid", "NODE_URL is read ws:// as http://: http://node.invalid"),
+    ("node.invalid:9944", "NODE_URL is read host:port as http://: http://node.invalid:9944"),
+    (URL, None),
+])
+def test_a_ws_or_bare_node_url_is_read_as_http_with_one_info_line(tmp_path, monkeypatch, caplog, url, line):
+    """ws:// and a bare host:port reach the same node over http://, and one INFO line says so; http:// says
+    nothing. The start line and meta name the node as it is read."""
+    caplog.set_level(logging.INFO)
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, ["--once", "--selfcheck-netuid", "72"], url=url)
+    assert code == 0
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("NODE_URL is read")]
+    assert lines == ([] if line is None else [line])
+    read = "http://node.invalid" + (":9944" if url.endswith(":9944") else "")
+    assert f"NODE_URL={read} " in caplog.records[0].getMessage()
+    assert json.loads((tmp_path / "dtaostats.json").read_text())["meta"]["settings"]["node"] == read
 
 
 def test_run_every_blocks_is_retired_with_one_warn_line(tmp_path, monkeypatch, caplog):

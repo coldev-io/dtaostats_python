@@ -187,7 +187,8 @@ in parallel, 4 cores allowed on a shared 12-core host.
   after 172.1 s and 50,400 blocks after 1,364.5 s. The 201,600-block cells were not timed whole; at the 1-week pace
   they come after about 5,458 s (91 min, four times the 1-week time). Peak resident memory (VmHWM) in that run: each
   child 34.6 to 34.8 MB, the parent 37.9 MB, the resource tracker 17 MB.
-- The program itself in its loop, in a container with compose's limits (4 CPUs, 1 GB), on a stand-in node that grows
+- The program itself in its loop, in a container with compose's limits then (4 CPUs, 1 GB), on a stand-in node that
+  grows
   a block every 12 s with the golden-2 answers, under a host load of about 10: the forecast started from the first
   block written, and the first file with every row's 7,200-block cells in all three scenarios came 276 s after the
   start (`meta.sim_s` 253.6, the run's own time to 7,200). docker stats every 20 s: 300.4% to 313.9% CPU (median

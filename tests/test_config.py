@@ -102,6 +102,30 @@ def no_client(url, spacing=None):
     raise AssertionError("no client may be made")
 
 
+@pytest.mark.parametrize("given, read, why", [
+    ("http://127.0.0.1:9944", "http://127.0.0.1:9944", None),
+    ("https://node.example:443/rpc", "https://node.example:443/rpc", None),
+    ("ws://127.0.0.1:9944", "http://127.0.0.1:9944", "ws:// as http://"),
+    ("wss://node.example:443", "https://node.example:443", "wss:// as https://"),
+    ("0:9944", "http://0:9944", "host:port as http://"),
+    ("127.0.0.1:9944", "http://127.0.0.1:9944", "host:port as http://"),
+    ("localhost:9944", "http://localhost:9944", "host:port as http://"),
+    ("[::1]:9944", "http://[::1]:9944", "host:port as http://"),
+    ("0:65535", "http://0:65535", "host:port as http://"),
+])
+def test_node_url_reads_http_ws_and_a_bare_host_port(given, read, why):
+    assert config.node_url(given) == read
+    assert config.read_as(given) == why
+
+
+@pytest.mark.parametrize("given", [None, "", " ", "ftp://x", "WS://x", "ws://", "wss://", "http:/x", ":9944",
+                                   "0:", "0:0", "0:65536", "0:9944/x", "0:9944 ", "0 :9944", "node", "[::1]",
+                                   "user@0:9944"])
+def test_node_url_refuses_every_other_form(given):
+    assert config.node_url(given) is None
+    assert config.read_as(given) is None
+
+
 def test_node_url_has_no_default_and_is_checked_first(tmp_path):
     with pytest.raises(config.ConfigError, match="NODE_URL must name a subtensor node"):
         config.load({"OUT_DIR": "", "HORIZONS": "x"})
