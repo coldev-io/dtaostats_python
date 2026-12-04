@@ -1,1 +1,176 @@
-Coldev dtaostats python repo
+# dtaostats python backend
+
+Computes the [dtaostats.io](https://dtaostats.io) per-subnet statistics
+straight from a subtensor node and writes `dtaostats.json` and
+`dtaostats.csv` for every block: pool state, liquidation and dereg numbers,
+yields, and a "nobody trades" forecast of the coinbase (1 day, 1 week and
+4 weeks by default). It follows the current chain logic, subtensor spec 498
+(finney since block 9638796). For everything it reads, spec 497 is the same,
+so older blocks work too.
+How each number is computed: [DESIGN.md](DESIGN.md). Every key, with its
+unit: [SCHEMA.md](SCHEMA.md).
+
+| chain feature (v498) | where it enters |
+| --- | --- |
+| chain buys: TAO that alpha injection cannot match buys protocol alpha (`get_subnet_terms`) | `chain.py::subnet_terms`; `chain_buy_tao`, `alpha_protocol`, drops, yields |
+| eTAO: per-subnet `[burn, recycle, owner, validator, miner]` weights, root share off the top (`SubnetEmissionWeights`) | `model.py`, `chain.py::root_emission_share`; `*_share`, `root_share`, yields |
+| gamma tokens: up to 10 % of alpha emission sold to buy and burn a target's alpha (`SubnetGammaEmission`) | `simulate.py::_gamma`; `gamma_share`, drops |
+| emission gate: Hill function of price share against a bar (`EmissionGateBar`) | `chain.py::apply_emission_gate`; `tao_emission` |
+
+## Node
+
+Set `DTAOSTATS_URL` (or `--url`) to your own node, e.g. a local archive
+node at `ws://127.0.0.1:9944`. The fallback is the public entrypoint, which
+`--loop` warns about.
+
+## Run with Docker
+
+```sh
+DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) DTAOSTATS_URL=ws://host.docker.internal:9944 \
+  docker compose up -d
+```
+
+This builds a small image on `python:3.12-slim`. It rewrites
+`./out/dtaostats.{json,csv}` atomically on every finalized block. The
+UID/GID make the container run as you, so `./out` is writable even in a
+clone owned by root. If it is not, the backend says so once and waits.
+The container counts as unhealthy when `dtaostats.json` is more than
+2 minutes old.
+
+`host.docker.internal` is the docker host, so start the node with
+`--rpc-external`. Alternatively, use `network_mode: host` and
+`ws://127.0.0.1:9944` (see `docker-compose.yml`). `--profile web` also
+serves `./out` with CORS on http://localhost:8082. The frontend can read
+`./out` directly.
+
+| variable (`.env` works too) | default | meaning |
+| --- | --- | --- |
+| `DTAOSTATS_URL` | public entrypoint | subtensor websocket endpoint |
+| `DTAOSTATS_EVERY` | `1` | blocks between outputs |
+| `DTAOSTATS_HORIZONS` | `1d,7d,28d` | forecast horizons (units b, m, h, d, w) |
+| `DTAOSTATS_FORECAST_EVERY` | `1` | start a new forecast when the last is this many blocks old |
+| `DTAOSTATS_PER_BLOCK_DIR` | off | e.g. `/out/blocks`: also keep `<block>.json` per block |
+| `DTAOSTATS_PER_BLOCK_KEEP` | `7200` | per-block files kept (one day) |
+| `DTAOSTATS_OUT`, `DTAOSTATS_PORT` | `./out`, `8082` | host output directory, web port |
+| `DTAOSTATS_UID`, `DTAOSTATS_GID` | `1000` | user the container runs as |
+| `DTAOSTATS_JSON_EXTRAS` | `0` | `1`: every per-subnet key in the JSON |
+
+## Run without Docker
+
+Python 3.10 or newer (3.12+ gets numpy 2.5, older ones numpy 2.2.6):
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+python3 -m dtaostats --url ws://127.0.0.1:9944                # latest finalized block
+python3 -m dtaostats --block 9631100                          # a past block
+python3 -m dtaostats --loop --out-dir out --per-block-dir out/blocks   # every block
+python3 -m dtaostats --save-snapshot s.json.gz; python3 -m dtaostats --from-snapshot s.json.gz
+```
+
+`-h` lists all options. A typical per-block log line, measured over the
+public archive endpoint: `block 9633916 done in 1.05s: 3 RPC calls,
+1.26 MB (read 0.87s, compute 0.01s, forecast of block 9633914)`. That is
+one bulk read per block (DESIGN.md "Node usage"); logs show the node URL as
+scheme://host:port only, and `meta.settings` lists the run's settings. The 28-day
+simulation takes ~7 s, so `--loop` runs it in a worker process, and each
+block carries the latest finished forecast (`meta.forecast_block`).
+
+## Output
+
+`dtaostats.json` keeps the keys of the original file and adds its own
+(36 per subnet by default, ~140 KB):
+
+```json
+{"time": 1796165748.0, "block": 9630140, "chain_buy_per_block": 0.323, "...": "...",
+ "sn1": {"price": 0.0053, "tao_in": 20717.6, "alpha_held": 1526427.6, "liq_price": 0.01357,
+         "yield_per_day": 0.159, "price_drop_one_day": 0.0163, "dereg_rank": 71, "...": "..."},
+ "meta": {"block_hash": "0x86cc...", "spec_version": 497, "forecast_block": 9630140, "...": "..."}}
+```
+
+The CSV has the original columns in their order (only `F` and the `gain`
+columns are missing), then every other key. Percentage columns keep their
+`%` suffix (`yield_per_day%` = `yield_per_day`).
+
+## Differences from today's dtaostats
+
+Same block (9630140), subnet 1. Columns not listed agree to ≤ 1e-6
+relative (price, tao_in, alpha_in, liq_price, tao_dereg_excess, the takeover
+block…; [docs/dtaostats-io-comparison.md](docs/dtaostats-io-comparison.md)).
+
+| column | dtaostats.io | ours | why |
+| --- | --- | --- | --- |
+| `yield_per_day%` | 0.1693 | 0.1588 | ours is what nominators receive. The validator take (~9 %) is withheld, and dividends are shared over the stake that earned them. It matches the dividends the chain paid at the last epoch to 0.3 % (median of 128 subnets), and the native runtime's forecast to 1.000. `--yield-base all-staked` gives the old definition: 0.1693 |
+| `yield_per_4week%` | 4.7413 | 4.4467 | the same, compounded (`all-staked`: 4.7489) |
+| `price_drop_four_weeks%` | −1.3607 | 0.5109 | the old simulation has no emission gate, chain buys, miner-burn scaling or baskets |
+| `net_yield_per_4week%` | 6.1665 | 3.9131 | from the two above |
+| `est_yield_per_4week%` = `yield_4wpct` | 3.6382 | 1.8083 | also miners selling (only what lands on their own hotkey) |
+| `alpha_out` | 2,581,752.8 | 2,564,279.8 | the old value adds 17,473 α on netuids 1-64; ours is `SubnetAlphaOut` as stored |
+| `alpha_burned` | 1,055,461.0 | 1,037,852.2 | follows from `alpha_out` and pending alpha |
+| `alpha_held` | 1,526,291.8 | 1,526,427.6 | includes alpha emitted but not yet staked (`--alpha-held staked-only` = old) |
+| `root_prop` | 0.13434 | 0.13465 | ours is the chain's `RootProp`; the old one is derived from its `alpha_out` |
+
+**Exactness.** From the state at block B, `chain.next_block_emission`
+predicts what the chain records at block B+1, per subnet. Over 26 block
+pairs run by spec 498 (7 gate-bar refreshes, 17 with epochs), the worst
+errors are:
+* TAO injected (`SubnetTaoInEmission`): 1.0 rao;
+* chain buy (`SubnetExcessTao`): 1.0 rao;
+* alpha injected (`SubnetAlphaInEmission`): 3.45 rao, on sn49. Alpha
+  injected is TAO / price, and sn49 has the lowest price (0.0022).
+
+The four spec-497 pairs give 1.0, 0.99 and 2.8 rao. The recomputed
+`EmissionGateBar` equals the stored one to 2e-16 relative.
+`scripts/replay_check.py` repeats the check against any archive node, and
+nine of the pairs are fixtures in `tests/test_replay.py`.
+
+## Runtime upgrade 497 → 498
+
+Finney set the spec-498 code in block 9638795; 9638796 is the first block
+it ran. `git diff v497 v498` adds gamma balances and transfers (a new
+`GammaBalances` map and three calls), changes the coldkey and hotkey swap
+bookkeeping, and adds runtime APIs and EVM precompiles. The coinbase, epoch,
+emission weights, staking, registration, the swap pallet and alpha-assets
+are unchanged. The 70 storage items we read have the same hashers, defaults
+and types in both specs (`scripts/storage_schema.py --compare`). So the
+model did not change: the tested spec is now 498, spec-497 blocks still
+decode, and the "differs from the tested 497" warning is gone.
+
+Replaying 498 blocks found one older gap, in the replay check, not in the
+JSON. The check used the stored `RootProp`, which the coinbase recomputes,
+so blocks where root stake moved were off by up to 9,867 rao. That is now
+fixed. The details are in [DESIGN.md](DESIGN.md#runtime-upgrade-497--498).
+The bump took about 40 minutes, most of it verification.
+
+## Choices
+
+Where the chain does not settle a number, there is a default and an option.
+The values used are recorded in `meta.choices`; background is in
+[DESIGN.md](DESIGN.md#choices).
+
+| option (env `DTAOSTATS_…`) | default | alternative |
+| --- | --- | --- |
+| `--root-sell F` | `1`: every root dividend reaching a basket is claimed and sold | any fraction |
+| `--miner-sell` | `own-hotkey`: miners sell what lands on their hotkey | `all` (original) |
+| `--alpha-held` | `with-pending`: also count emitted, not yet staked alpha | `staked-only` (original) |
+| `--alpha-burned` | `conservation`: alpha_out − held | `counter`: `AlphaBurned` |
+| `--yield-base` | `dividend-stake`: earners' stake, net of take | `all-staked` (original) |
+| `--takeover-tao T` | `3000` | budget TH of the takeover columns |
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests -t .      # or: docker compose run --rm test
+```
+
+The tests run offline. They cover SCALE decoding and hashing, the coinbase,
+balancer and basket math, the storage layout against the spec-497 and
+spec-498 metadata, the next-block coinbase on nine archive block pairs, RPC
+reconnects, the cache, horizons and the per-block loop. An end-to-end test
+runs on a snapshot of block 9630140 and compares the result with a golden
+file and with dtaostats.io's output for that block.
+`scripts/backtest.py` compares the simulation with what the chain did
+between two snapshots.
+
+## License
+
+See [LICENSE](LICENSE).
