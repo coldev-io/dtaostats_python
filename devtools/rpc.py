@@ -54,3 +54,24 @@ def u64le(hexv):
         return 0
     b = bytes.fromhex(hexv[2:])
     return int.from_bytes(b[:8], "little")
+
+def swap_map_entries(item, at_hash, nbytes):
+    """Twox64Concat NetUid map under the Swap pallet -> {netuid:int -> int value}.
+    Key layout: prefix + twox64(netuid_le2) + netuid_le2, so the netuid is the trailing 2 bytes."""
+    pfx = "0x" + prefix("Swap", item).hex()
+    out = {}
+    start = None
+    while True:
+        keys = rpc("state_getKeysPaged", [pfx, 500, start, at_hash])
+        if not keys:
+            break
+        changes = rpc("state_queryStorageAt", [keys, at_hash])[0]["changes"]
+        vmap = {k: v for k, v in changes}
+        for k in keys:
+            nu = int.from_bytes(bytes.fromhex(k[-4:]), "little")   # trailing 2 bytes = netuid
+            v = vmap.get(k)
+            out[nu] = 0 if v is None else int.from_bytes(bytes.fromhex(v[2:])[:nbytes], "little")
+        if len(keys) < 500:
+            break
+        start = keys[-1]
+    return out

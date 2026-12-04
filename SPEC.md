@@ -18,13 +18,15 @@ Recorded coinbase items reproduced from end-of-(N-1) state (devtools/verify_*.py
 - [x] **SubnetExcessTao** 0 rao, 131/131 incl. all capped subnets.
 - [x] **SubnetAlphaInEmission** 0 rao on 130-131/131; residual ≤1 ULP on ≤1 subnet/block (sub-rao
       boundary in alpha_in = tao_emission/price), rel err ~1e-9 — beats competitors' 1-3 rao; hardening TODO.
+- [x] **SubnetMovingPrice** 0 rao, 131/131 incl. all 43 capped (buy-swap) subnets, on 2 blocks.
 - [x] Emit-eligibility filter (FirstEmissionBlockNumber ∧ SubtokenEnabled ∧ NetworkRegistrationAllowed).
 - [x] Share pipeline (shares.py): price-EMA shares → (1-MinerBurned) reweight → emission gate
       (Hill, h=3, rank-48 bar) with exact I32F32 ln/exp safe_pow (transcendental.py); 360-block bar recompute.
 - [x] Balancer spot price (balancer.py): matches dtaostats.io trading_price to 0.00000% on sampled subnets.
 - [x] get_subnet_terms (terms.py): price_i, root_proportion cap → tao_in / alpha_in / excess.
-- [ ] Moving-price EMA (post-injection spot): needs adjust_protocol_liquidity reserve delta.
-- [ ] Full inject_and_maybe_swap (balancer weight update + pow_ratio_scaled buy swap) for reservoir cases.
+- [x] Moving-price EMA (moving.py): post-injection spot via adjust_protocol_liquidity + buy swap.
+- [x] inject_and_maybe_swap: balancer weight update (adjust_protocol_liquidity) + pow_ratio_scaled
+      buy swap (safe_bigmath.py) — all exact; reservoir 3-try fallback ported.
 - [ ] Horizon simulation (1d/1w/4w), actors model, JSON/CSV output, serve loop, docker.
 
 ### Fixed-point rounding rules (locked from source, critical for 0 rao)
