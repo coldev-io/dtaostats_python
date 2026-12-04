@@ -52,8 +52,9 @@ measured.
   after block H but the scenario's sellers, and the chain's own integer arithmetic and production configuration. No
   observed number depends on these.
 - Each field's schema description names the selling scenario it assumes (`sell_scenario`): the four legacy yields
-  and every new field assume none; the price drops and the net 4-week yield follow `ROOT_SELL`; `yield_4wpct` and the
-  estimated 4-week yield follow `ROOT_SELL` and `MINER_SELL` (root_miner by default; `meta.sell_scenario`).
+  and every new field assume none, except the `sim` cells (`miners_hold`: root, `miners_sell`: root_miner) and
+  `totals.root_sell_tao_per_block` (root); the price drops and the net 4-week yield follow `ROOT_SELL`; `yield_4wpct`
+  and the estimated 4-week yield follow `ROOT_SELL` and `MINER_SELL` (root_miner by default; `meta.sell_scenario`).
 
 **Exact checks.** Bit-equal, at spec 497 at both ends with no migration in between:
 
@@ -62,7 +63,7 @@ measured.
 | function 1 vs the chain's get_all_dynamic_info | 9,631,888 | 128 of 128 | test_fields |
 | spot price vs current_alpha_price_all, floored | 9,631,888 | 132 of 132 | test_selfcheck |
 | 12 per-subnet coinbase counters + EmissionGateBar, H -> H+1, when every buy and injection resolves | 9,632,036 -> 9,632,037 | 132 of 132 each | test_golden |
-| the forecast's first block: PendingValidatorEmission | 9,631,888 -> 9,631,889 | 132 of 132 | test_sim_adapter |
+| the forecast's first block, exact engine (`FORECAST_STEP=1`): PendingValidatorEmission | 9,631,888 -> 9,631,889 | 132 of 132 | test_sim_adapter |
 
 **The runtime-change ledger.** The v497 runtime changes by number (37 rows), as the README's differ table cites them:
 
@@ -75,28 +76,51 @@ measured.
 
 ## The forecast model
 
-`dtaostats/chain/forecast.py` runs the chain forward block by block from one base block B (`meta.sim_block`), with
-the chain's own integer arithmetic: ports of the v497 block-start hook, the epoch drains and the pool swaps
-(`dtaostats/chain/`). After B nobody acts on the chain but the sellers of the scenario: no stake moves, no
-registrations, no weight sets; the price oracle is kept fed. Three selling scenarios:
+`dtaostats/chain/forecast.py` runs the chain forward from one base block B (`meta.sim_block`), `FORECAST_STEP` blocks
+a step (default 360; 1 is the exact engine, block by block: The step, below), with the chain's own integer
+arithmetic: ports of the v497 block-start hook, the epoch drains and the pool swaps (`dtaostats/chain/`). After B
+nobody acts on the chain but the sellers of the scenario: no stake moves, no registrations, no weight sets; the price
+oracle is kept fed. The engine has three selling scenarios; the loop runs two and publishes each under its own name
+(`dtaostats/forecast/publish.py`):
 
-| scenario | who sells |
-|---|---|
-| `none` | nobody |
-| `root` | the root alpha paid at each epoch drain is sold in that block, as one claim per subnet |
-| `root_miner` | as `root`, and the miners sell their pay too |
+| scenario | published as | who sells |
+|---|---|---|
+| `none` | not run by the loop (`tools/cross_check.py` runs it, block by block) | nobody |
+| `root` | `miners_hold` | the root alpha paid at each epoch drain is sold in that block, as one claim per subnet |
+| `root_miner` | `miners_sell` | as `root`, and the miners sell their pay too |
 
-For each subnet and each horizon h of `HORIZONS` (blocks after B), `sn<netuid>.sim.<scenario>.<h>` holds:
+For each subnet and each horizon h of `HORIZONS` (blocks after B), `sn<netuid>.sim.<name>.<h>` holds, where
+`<name>` is the published name (`miners_hold` or `miners_sell`):
 
 - `alpha_yield_pct` = 100 x A / S0. A is the validator alpha paid at the drains in (B, B+h], after root's share; S0
   is the staked alpha base at B (README, Data).
 - `price_drop_pct` = 100 x (1 - p(B+h) / p(B)), p the pool's spot price; a positive value is a drop.
-- at 201,600 only: `net_yield_pct` (root) and `est_yield_pct` (root_miner) = (100 + y) x p(B+201600) / p(B) - 100,
-  where y is the forecast's own observed 4-week yield at B and p the price at the end of that scenario.
+- at 201,600 only: `net_yield_pct` (miners_hold) and `est_yield_pct` (miners_sell) = (100 + y) x p(B+201600) /
+  p(B) - 100, where y is the forecast's own observed 4-week yield at B and p the price at the end of that scenario.
 
 The root scenario also gives root's mean sale over the first 7,200 blocks (`totals.root_sell_tao_per_block`, TAO a
-block). Each scenario is one pass over the longest horizon that reports every shorter horizon on the way, so the
-1-day and 1-week cells come long before the 4-week ones.
+block; null when 7,200 is not one of `HORIZONS`). Each scenario is one pass over the longest horizon that reports
+every shorter horizon on the way; a file shows a run only once every scenario has finished (What a block file shows).
+
+## The step
+
+`dtaostats/chain/step.py`. The forecast advances `FORECAST_STEP` blocks at a time (default 360); 1 is the exact
+engine, block by block (`sim.advance_block`). Inside a larger step:
+
+- The per-block flows (the block credit, the gate and the awards, the injection terms) come once from the step's first
+  state and are applied for its blocks in closed form; the gate bar refreshes if a refresh height falls in the step.
+  The moving prices advance in closed form at the step's end, on the step's opening spot; the oracle moves block by
+  block.
+- Epochs are scheduled as the exact engine schedules them (`MaxEpochsPerBlock` a block in `NetworksAdded` order, the
+  rest a block later; a due Null subnet takes its block alone), and the bookkeeping counts every one. But a subnet's
+  epochs in one step are one call, at its last epoch block in the step: one drain, one payout and the scenario's
+  sales, on all that is pending.
+- The step before a horizon is shortened, so each horizon ends a step.
+- A `SubnetEpochConsensus` other than Yuma or Null is never run as Yuma: that subnet's cells, and those of every
+  subnet due beside it at that height, are null and named in `meta.sim_labels.undefined`.
+
+`meta.step` and `meta.forecast` (`step_k`, and `mode`: `exact` or `fast`) name the step; `meta.sim_labels.assumptions`
+has one more line for it. Its error against the exact engine on golden block 2 is in the README (The forecast).
 
 ## Its input
 
@@ -116,35 +140,47 @@ input is byte-equal to the forecast on the recorded block, in each scenario (`te
 
 ## The runner
 
-`dtaostats/forecast/runner.py`. The block loop never waits for the forecast.
+`dtaostats/forecast/runner.py`. The block loop waits for the forecast only when no finished run fits the block it is
+about to write (`Forecast.complete`): at a start with no saved run that fits (none, unreadable, or made with other
+`HORIZONS` or another `FORECAST_STEP`), or when the newest finished run is more than 21,600 blocks old. Then it logs
+one INFO line, starts a run from that block (unless one is going) and looks every 0.2 s until a run has finished; a
+failed run is retried after 300 s, and a stop ends the wait with no file written. So the loop's first file has every
+forecast cell.
 
-- One run at a time. When none is running, the next starts from the newest block written.
-- Each scenario runs in its own child process (`spawn`), `SIM_WORKERS` (default 3) at a time, at nice 10, so the
-  block loop is served first. A child sends each horizon's cells as it reaches them; the loop reads them without
-  waiting on every pass.
+- One run at a time. When none is running, the next starts from the newest block written, or, while the files wait,
+  from the block they wait for.
+- Each of the run's two scenarios (`root`, `root_miner`) runs in its own child process (`spawn`), `SIM_WORKERS`
+  (default 3) at a time, at nice 10, so the block loop is served first; each child runs `FORECAST_STEP` blocks a
+  step. A child sends each horizon's cells as it reaches them; the loop reads them without waiting on every pass and
+  shows them only once the whole run has finished.
 - One INFO line when a run starts and one when it finishes; each block's INFO line gives `forecast_age` (the file's
   block less the shown run's base block, `none` with no run shown). A horizon every scenario has reached is a DEBUG
   line.
 - A failed run is one ERROR line; the next starts 300 s later. At a stop each child is told to end and gets 5 s.
-- The newest finished run is saved to `OUT_DIR/state/forecast.json` (a temp file and a rename) and read back at
-  start, so a restart shows it at once while it is fresh and was made with the same `HORIZONS`.
+- The newest finished run is saved to `OUT_DIR/state/forecast.json` (a temp file and a rename) with its step, and
+  read back at start, so a restart shows it at once while it is fresh and was made with the same `HORIZONS` and
+  `FORECAST_STEP`. A saved run in the older format (state version 1) is not read: one WARN line.
 
 ## What a block file shows
 
 `dtaostats/forecast/publish.py`, a pure function of the runs and the block. A file shows one run or none:
 
-1. the newest finished run while its age (`meta.sim_age_blocks` = the file's block less `meta.sim_block`) is at most
-   21,600 blocks (three days): every row and every horizon from that one run. A new run replaces it only once the
-   new run has finished, so no file mixes two runs;
-2. else the run in progress, once every scenario has reached its first horizon (a cold start): each horizon every
-   scenario has reached, the others null;
-3. else none: no row has a `sim` group, `meta.sim_block` is null.
+1. the newest finished run, when it was made with the file's `HORIZONS` and `FORECAST_STEP` and its age
+   (`meta.sim_age_blocks` = the file's block less `meta.sim_block`) is at most 21,600 blocks (three days): every row
+   and every horizon from that one run, which `meta.forecast` names. A new run replaces it only once the new run has
+   finished, so no file mixes two runs;
+2. else none: no row has a `sim` group, `meta.sim_block` and `meta.forecast` are null. The loop writes no such file
+   (it waits: The runner); `--once` and `--block N` always do.
 
-`meta.model_pending` lists `sim` until every horizon is shown, `yield_4wpct` while any row's `yield_4wpct` is null
-(until the 4-week cells are shown; for the whole run when a netuid was registered after its base block; as long as a
-row's base is not positive, below), and `root_sell_tao_per_block` while the 1-day cells are not. A row's cells are
-shown only when its netuid has the same `NetworkRegisteredAt` as at the run's base block: a netuid registered again
-is another subnet, and its cells are null. A cell whose base is not positive (S0 <= 0, or a zero opening price) is
+A run in progress is never shown.
+
+`meta.model_pending` lists `sim` while the file shows no run, `yield_4wpct` while any row's `yield_4wpct` is null
+(with no run shown; when 201,600 is not the longest of `HORIZONS`; for a netuid the run does not have: registered
+after its base block or again since, or not started at it; as long as a row's base is not positive, below; on the
+rows a step leaves null, see The step), and `root_sell_tao_per_block` while `totals.root_sell_tao_per_block` is null
+(no run shown, or 7,200 not one of `HORIZONS`). A row's cells are shown only when its netuid has the same
+`NetworkRegisteredAt` as at the run's base block: a netuid registered again is another subnet, and its cells are
+null; the row's `sim_undefined` names why. A cell whose base is not positive (S0 <= 0, or a zero opening price) is
 null and named in `meta.sim_labels.undefined`. `--once` and `--block N` write one block and show no forecast.
 
 ## Today's forecast columns
@@ -168,20 +204,23 @@ net 4-week yield directly. The CSV writes these columns with 4 decimals, as toda
   modelled: the live chain's validators keep setting weights.
 - On a null-consensus subnet with no staked UID, the chain gives the validator share to miners and recycles root's
   share. The forecast counts it as paid, on the same S0 as a Yuma subnet. Those rows carry `drain_note`.
-- Root sells one lump per subnet at each epoch drain (every tempo + 1 blocks, 361 at tempo 360); the site sells root's
-  dividends every block. The same alpha over a long window, but lumpier, and the undrained tail at h is unsold.
-- One forecast block equals the chain: from golden block 2, the first block's `PendingValidatorEmission` equals the
-  chain's stored value at 9,631,889 on 132 of 132 subnets, in each scenario. The forecast's observed rate (the y of
-  the net yields) takes root's share from the `RootProp` stored at B, which the chain updates in the next block: per
-  block it is 89 to 592 rao of alpha below the chain's validator alpha on the 128 rows, about 0.02% (relative).
+- Root sells one lump per subnet at each epoch drain (every tempo + 1 blocks, 361 at tempo 360); with a step above 1,
+  a subnet's drains inside one step are one drain and one sale, at its last epoch block in the step (The step). The
+  site sells root's dividends every block. The same alpha over a long window, but lumpier, and the undrained tail at
+  h is unsold.
+- One block of the exact engine (`FORECAST_STEP=1`) equals the chain: from golden block 2, the first block's
+  `PendingValidatorEmission` equals the chain's stored value at 9,631,889 on 132 of 132 subnets, in each scenario.
+  The forecast's observed rate (the y of the net yields) takes root's share from the `RootProp` stored at B, which the
+  chain updates in the next block: per block it is 89 to 592 rao of alpha below the chain's validator alpha on the
+  128 rows, about 0.02% (relative).
 - Inputs the run does not read are listed in `meta.sim_labels.uncaptured` (above).
 
 ## Speed and memory
 
 The numbers below are the exact engine's (`FORECAST_STEP=1`) with three scenarios, from before the step engine; the default step's are in the README (The forecast, Resources).
 
-Measured on golden block 2 with the defaults (`HORIZONS=7200,50400,201600`, `SIM_WORKERS=3`): the three scenarios
-in parallel, 4 cores allowed on a shared 12-core host.
+Measured on golden block 2 with the defaults of then (`HORIZONS=7200,50400,201600`, `SIM_WORKERS=3`, block by
+block): the three scenarios in parallel, 4 cores allowed on a shared 12-core host.
 
 - An earlier timing run of the three scenarios in parallel, on a quieter host: every scenario reached 7,200 blocks
   after 172.1 s and 50,400 blocks after 1,364.5 s. The 201,600-block cells were not timed whole; at the 1-week pace
@@ -196,8 +235,8 @@ in parallel, 4 cores allowed on a shared 12-core host.
   five processes running (the writer, three scenarios, the resource tracker). VmHWM: the writer 39.0 MB, each
   scenario 24.5 to 24.7 MB, the tracker 17.1 MB. That file passes `check_schema.py --p2`; its JSON is 334,188 B and
   its CSV 152,223 B. The image is 178 MB (`docker image ls`).
-- A block on the recorded answers over loopback: 3 POSTs, 16 requests, 0.628 MB, 0.1 s computing (README, Logs). Its
-  JSON is 281,832 B and its CSV 151,407 B without the forecast's cells.
+- A block on the recorded answers over loopback: 3 POSTs, 16 requests, 0.628 MB, 0.1 s computing (the 12-02 sample
+  under Log lines). Its JSON is 281,832 B and its CSV 151,407 B without the forecast's cells.
 
 The forecast's inner loops can run about twice as fast (1.9x to 2.0x measured on 7,200 blocks) with byte-equal
 outputs and the full test suite passing; this change is ready but not merged for this release. Reaching 3x would need
@@ -217,16 +256,21 @@ block and the error type, the traceback at DEBUG, the same backoff); HTTP 403 / 
 no reads); a bug (one traceback, the same backoff). After a pause, one INFO line when the node answers again. The last
 good files stay. INFO, once a wait: the node's head 2 or more blocks behind the last block written.
 
-The forecast: one INFO line when a run starts (`forecast start block=... scenarios=none,root,root_miner workers=...
-horizons=...`) and one when it is done (`forecast done block=... scenarios=... s=...`); a DEBUG line when every
-scenario has reached a horizon; one ERROR line when a run fails (`forecast failed block=... after ... s: ...; the last
-finished forecast stays; next run in 300 s`); one INFO line when the shown run is more than 21,600 blocks old and no
-longer shown; at start, one INFO line when the saved run is loaded (a WARN line when it is not readable, an INFO line
-when it was made with other `HORIZONS`); a fault in the forecast's own code is one traceback, and the block files go
-on.
+The forecast: one INFO line when a run starts (`forecast start block=... scenarios=root,root_miner workers=...
+horizons=... step=...`) and one when it is done (`forecast done block=... scenarios=... s=...`); a DEBUG line when
+every scenario has reached a horizon; one ERROR line when a run fails (`forecast failed block=... after ... s: ...; the
+last finished forecast stays; next run in 300 s`); one INFO line when the shown run is more than 21,600 blocks old and
+no longer shown; one INFO line when no finished run fits the block about to be written (`no finished forecast fits
+block N: its files wait for a run to finish`), and that block's line then counts the wait in its computing and total
+seconds; at start, one INFO line when the saved run is loaded (a WARN line when it is not readable, an older format
+included; an INFO line when it was made with other `HORIZONS` or another `FORECAST_STEP`); a fault in the forecast's
+own code is one traceback, and the block files go on.
 
-A node that answers 5 s late (the README's sample, then into a new folder, `tests/golden_node.py` started 5 s after
-the writer on port 8766), stopped by SIGTERM:
+A node that answers 5 s late, recorded on 12-02, before this release (the exact engine, three scenarios; the README's
+sample of that day, then into a new folder, `tests/golden_node.py` started 5 s after the writer on port 8766), stopped
+by SIGTERM. In this release the `forecast start` line reads `scenarios=root,root_miner` and ends with `step=...`, and
+at a fresh start the block line comes only once the first run has finished, after one `no finished forecast fits
+block ...` line:
 
     2026-12-02T15:42:35Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 2 s
     2026-12-02T15:42:37Z ERROR no usable answer from NODE_URL=http://127.0.0.1:8766 (ConnectionRefusedError: [Errno 111] Connection refused; gave up after 1 attempt); set NODE_URL to your subtensor node's RPC, for example http://<host>:9944; next try in 4 s
@@ -235,7 +279,7 @@ the writer on port 8766), stopped by SIGTERM:
     2026-12-02T15:42:44Z INFO block=9631888 calls=3/16 mb_down=0.628 read_s=0.0 compute_s=0.1 total_s=2.7 forecast_age=none rows=128 selfcheck=ok undefined=0
     2026-12-02T15:42:50Z INFO stopped: the last files stay
 
-Both samples, offline, from the repo root (one container, no network):
+Both 12-02 samples (the README's of that day and this one), offline, from the repo root (one container, no network):
 
     python -m tests.golden_node 8765 &
     mkdir -p out/state && printf '{"block": 9631000}\n' > out/state/loop.json
@@ -262,10 +306,11 @@ file and the smoke check. The forecast:
 | the adapter's input equals the recorded block; the forecast on it is byte-equal | `tests/test_sim_adapter.py` |
 | one forecast block equals the chain's next block (132 of 132) | `tests/test_sim_adapter.py` |
 | the forecast's checks of the gamma map, the add-on and the escrow | `tests/test_sim_adapter.py`, `tests/test_entry.py` |
-| the runner: children, nested horizons, the loop never waits, a restart shows the saved run | `tests/test_sim_runner.py` |
+| the runner: children, nested horizons, `FORECAST_STEP` handed to the forecast only when it is not 1, a cold start writes no file before its first run has finished, a restart shows the saved run | `tests/test_sim_runner.py` |
 | a whole loop run through main() with a stand-in forecast: every scenario and horizon, the shared checker passes | `tests/test_sim_runner.py` |
-| what a file shows: finished run, cold start, none, stale, registered again, the schema | `tests/test_sim_publish.py` |
+| what a file shows: a finished run whole, never a run in progress, none, stale, other `HORIZONS` or step, registered again, the schema | `tests/test_sim_publish.py` |
 | today's columns from the scenarios; the refused pair; the choices read at start | `tests/test_sim_publish.py`, `tests/test_run_choices.py` |
+| the step: a step of 1 is the exact engine byte for byte; at step 36 the epoch heights, deferrals and bookkeeping equal the exact engine's over 720 and 7,200 blocks; each step's TAO credit balances; a due Null subnet takes its block alone; another consensus value is labelled, never run as Yuma | `tests/test_forecast_step.py` |
 | the chain functions the forecast is built on | `tests/test_closure.py`, `tests/test_entry.py` and the other chain tests |
 
 The stack smoke's rule: the served JSON must re-serialize to itself and equal the golden pin once its 3 clock values
@@ -283,7 +328,7 @@ inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tes
     dtaostats/fields.py                function 1 (the direct fields) and function 14 (the site's derived fields)
     dtaostats/writer.py                the emission terms, the rows, both files, the atomic write
     dtaostats/chain/                   ports of the v497 chain code (emission, gate, buys, eTAO, swap, epoch, step)
-                                       and the forecast (forecast.py, sim.py)
+                                       and the forecast (forecast.py, sim.py; step.py: The step)
     dtaostats/forecast/                the forecast's input (adapter.py), its child processes (runner.py), what a file
                                        shows (publish.py), today's columns (legacy.py), the saved run (state.py)
     tests/                             pytest; conftest.py (the network guard), fakes.py (recorded node),

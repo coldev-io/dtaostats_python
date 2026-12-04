@@ -7,8 +7,7 @@ x-web: &web
   build:
     # The frontend at its final commit 4bd732b8300c, vendored byte for byte in web/ (README, Running): the page
     # builds with no network but its base image. The override stays, for a sibling clone
-    # (P1_CONTEXT=../dtaostats_frontend) or the frontend's repo at that sha:
-    # P1_CONTEXT=https://github.com/randy707-star/dtaostats_frontend.git#4bd732b8300c820d1cb486bc97460448a1f6efd9
+    # (P1_CONTEXT=../dtaostats_frontend).
     context: "${P1_CONTEXT-./web}"
   read_only: true
   tmpfs:
