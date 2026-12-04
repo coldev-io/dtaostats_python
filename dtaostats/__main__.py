@@ -99,6 +99,11 @@ def run_once(rpc: Rpc, args: argparse.Namespace, block: int | None = None) -> in
     return snap.block
 
 
+NODE_HINT = ("cannot use the node at %s. Point DTAOSTATS_NODE (or --node) at your subtensor "
+             "node, for example ws://host.docker.internal:9944 for a node on this host; the node "
+             "is the only thing contacted at runtime.")
+
+
 def loop(rpc: Rpc, args: argparse.Namespace) -> None:
     stop = False
 
@@ -122,6 +127,8 @@ def loop(rpc: Rpc, args: argparse.Namespace) -> None:
             raise
         except (RpcError, OSError, ValueError) as exc:
             log.error("update failed: %s", exc)
+            if last_block is None and isinstance(exc, (RpcError, OSError)):
+                log.error(NODE_HINT, rpc.url)
         wait = max(args.interval - (time.monotonic() - started), 1.0)
         while wait > 0 and not stop:
             time.sleep(min(wait, 1.0))
@@ -152,6 +159,7 @@ def main(argv=None) -> int:
             run_once(rpc, args, args.block)
     except RpcError as exc:
         log.error("%s", exc)
+        log.error(NODE_HINT, rpc.url)
         return 1
     except PermissionError as exc:
         log.error("cannot write output: %s. Make %s writable for uid %d "

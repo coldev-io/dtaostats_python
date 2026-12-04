@@ -3,7 +3,6 @@
 services:
   backend:
     build: .
-    image: dtaostats-backend:latest
     # Must be able to write to ./data (uid 1000 by default).
     user: "${DTAOSTATS_UID:-1000}:${DTAOSTATS_GID:-1000}"
     environment:

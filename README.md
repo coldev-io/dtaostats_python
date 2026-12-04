@@ -22,9 +22,15 @@ current site).
 ## Quick start
 
 ```sh
-docker compose up -d --build
+DTAOSTATS_NODE=ws://your-node:9944 docker compose up -d --build
 docker compose logs -f
 ```
+
+The node is the only thing the container contacts at runtime; it needs no
+other network access (building the image needs the `python:3.12-slim` base
+image and numpy from PyPI). For a node on the same host use
+`DTAOSTATS_NODE=ws://host.docker.internal:9944`; without `DTAOSTATS_NODE`
+the public endpoint `wss://entrypoint-finney.opentensor.ai:443` is used.
 
 ```
 2026-12-02 01:25:34 INFO dtaostats 0.1.0, node https://entrypoint-finney.opentensor.ai:443
