@@ -55,7 +55,8 @@ measured.
   and every new field assume none, except the `sim` cells (`miners_hold`: root, `miners_sell`: root_miner) and
   `totals.root_sell_tao_per_block` (root); the price drops and the net 4-week yield come from
   `miners_hold` (`ROOT_SELL=all` is the only accepted value); `yield_4wpct` and the estimated 4-week yield
-  follow `MINER_SELL` (root_miner by default; `meta.sell_scenario`).
+  follow `MINER_SELL` (root_miner by default, the scenario `meta.sell_scenario` names; `meta.choices` holds the
+  setting in effect).
 
 **Exact checks.** Bit-equal, at spec 497 at both ends with no migration in between:
 

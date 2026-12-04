@@ -50,7 +50,7 @@ def places(top, host=HOST):
 
 def test_the_public_entrypoint_is_named_once_in_the_pacing_floor_and_the_default_node_is_local():
     """The entrypoint is the one name in the public domain that any file holds: the domain rule covers the rest."""
-    for name in (HOST, "." + DOMAIN):
+    for name in (HOST, DOMAIN):
         assert places(REPO, name) == ["dtaostats/rpc.py"], name
     rpc_lines = (REPO / "dtaostats" / "rpc.py").read_text().splitlines()
     assert [line for line in rpc_lines if DOMAIN in line] == [PUBLIC_LINE]

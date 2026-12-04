@@ -253,7 +253,8 @@ Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1), and w
 abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is the pool's quote weight. When
 tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
 
-The contract is `schema/dtaostats.schema.json` (sha12 73ad66fc6f91; the frontend keeps its own wording of it; the schema and `tests/check_schema.py` still describe ROOT_SELL=none, which this program refuses at start):
+The contract is `schema/dtaostats.schema.json` (sha12 73ad66fc6f91; the frontend keeps its own wording of it;
+the schema and `tests/check_schema.py` still describe `ROOT_SELL=none`, which this program refuses at start):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9367 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
@@ -263,7 +264,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | setting | default | meaning |
 |---|---|---|
 | `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC: http://, https://, ws:// or wss:// (read as http:// and https://, one INFO line), or a bare host:port (read as http://); direct (`*_proxy` ignored), no redirects |
-| `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60; a public endpoint gets at least 2 s: the default public entrypoint's domain or a name under it (`rpc.public`) |
+| `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60; a public endpoint gets at least 2 s: the public entrypoint's domain or a name under it (`rpc.public`) |
 | `POLL_SECONDS` | `1.0` | the wait before the next look at an unmoved finalized head, above 0 to 60 |
 | `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
 | `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
@@ -346,7 +347,7 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
 loopback (`tests/conftest.py`); `tests/test_network.py` holds the public entrypoint and the default node to one place.
 
-`701 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
+`705 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
 golden-2 run (`tests/fakes.py`, checked in `tests/test_main.py`): the JSON `6c15c94d0821...` as `json.dumps(doc, allow_nan=False)` writes it
 (separators ", " and ": ", keys in insertion order, no trailing newline), the CSV `137237a54179...` as `csv.writer`
 with "\n" line ends. `tests/test_site.py` is the site parity: on block 9,631,888 our files equal the site's own

@@ -200,14 +200,14 @@ ARCHIVE = "archive-node-redacted." + DOMAIN
 
 
 def test_the_public_endpoints_are_the_entrypoint_domain_with_a_2_s_floor():
-    assert (rpc.PUBLIC_ENTRYPOINT, rpc.PUBLIC_DOMAIN) == (FINNEY, DOMAIN)
+    assert (rpc.PUBLIC_ENTRYPOINT, rpc.PUBLIC_DOMAIN) == (FINNEY, ".".join(("opentensor", "ai")))
     assert rpc.PUBLIC_SPACING == 2.0
 
 
 @pytest.mark.parametrize("url", [
     f"https://{FINNEY}", f"https://{FINNEY}:443", f"wss://{FINNEY}:443", f"HTTPS://{FINNEY.upper()}:443",
     f"http://{ARCHIVE}", f"https://{ARCHIVE}:443", f"https://{ARCHIVE.upper()}", f"https://{FINNEY}.:443/rpc?x=1",
-    f"https://{DOMAIN}", f"https://chain.{DOMAIN}", f"https://x.{FINNEY}", f"https://{ARCHIVE[1:]}",
+    f"https://{DOMAIN}", f"https://other.{DOMAIN}", f"https://x.{FINNEY}", f"https://{ARCHIVE[1:]}",
 ])
 def test_a_host_in_the_public_domain_gets_the_2_s_floor_at_any_port_and_case(url):
     assert rpc.public(url) is True
