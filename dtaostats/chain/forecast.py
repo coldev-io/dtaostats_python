@@ -353,8 +353,9 @@ def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=No
 
     checkpoint: called at each horizon as checkpoint(horizon, {netuid: that horizon's cells}, root's mean sale
     or None), as soon as the pass reaches it. It only reads: the result is the same with it or without it.
-    step_k: 1 (default) is the exact per-block engine below. k > 1 advances in k-block steps (step.advance_step,
-    FF-SPEC r0 section 3 with epoch rule M); it takes no explicit epoch outcomes or opening escrow."""
+    step_k: 1 (default) is the exact per-block engine below. k > 1 advances in k-block steps (step.advance_step:
+    in a step, each subnet's epoch runs once, at its last real epoch block in the step, on everything pending); it
+    takes no explicit epoch outcomes or opening escrow."""
     if scenario not in SCENARIOS or not horizons or any(type(h) != int or h < 1 for h in horizons):
         raise ValueError("invalid scenario or block horizon")
     if type(step_k) is not int or step_k < 1 or step_k > 1 and (epoch_outcomes or opening_escrow):

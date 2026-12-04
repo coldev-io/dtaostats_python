@@ -233,7 +233,7 @@ def test_a_spec_change_is_logged_and_the_run_goes_on(client, tmp_path, caplog):
 
 def test_an_unknown_spec_version_never_blanks_a_file_one_warn_line_per_new_version(node, client, tmp_path, caplog,
                                                                                     capsys):
-    """M6: the golden node answering runtime spec 498, 499, 499, 497, 500, 498 in turn: every run writes its whole
+    """The golden node answering runtime spec 498, 499, 499, 497, 500, 498 in turn: every run writes its whole
     pair (128 rows); 497 and 498 are known (reads.KNOWN_SPEC_VERSIONS: 498 is read as 497), with no WARN line and a
     null meta.spec_warning; an unknown version (499, 500) is named in meta.spec_warning and gets one WARN line, the
     first time only."""

@@ -127,12 +127,13 @@ class ForecastStepTests(unittest.TestCase):
             self.assertEqual({n: hs for n, hs in heights.items() if hs}, want)
             self.assertEqual(sum(c[3] for c in credits), sum(v for o, v in exact_deferrals.items() if o <= blocks))
             self.assertEqual(books, exact_books[blocks])
-            # k = 36 < every tempo but two: one call per real epoch, on that epoch's block (rule M otherwise).
+            # k = 36 < every tempo but two: one call per real epoch, on that epoch's block; a step holding more than
+            # one real epoch of a subnet calls it once, at the last of them.
             for n, hs in calls.items():
                 self.assertTrue(set(hs) <= set(heights[n]))
         self.assertGreater(len(exact_heights), 100)
 
-    def test_rule_m_k7200_drains_the_exact_alpha(self):
+    def test_k7200_drains_the_exact_alpha(self):
         """k = 7200 over 7,200 blocks: one epoch call per subnet at its last real epoch block, with every real
         epoch counted in the bookkeeping, drains the same gross alpha per subnet as k = 1, within
         DRAIN_RAO_PER_BLOCK rao per block."""

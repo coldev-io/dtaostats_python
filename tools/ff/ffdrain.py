@@ -1,5 +1,6 @@
-# FF build: gross alpha drained per subnet over 7,200 blocks, k = 7200 (rule M) against k = 1, with the helpers of
-# tests/test_forecast_step.py. Usage: python3 -I -B ffdrain.py <repo> <out.json>
+# FF build: gross alpha drained per subnet over 7,200 blocks, k = 7200 (one epoch call per subnet, at its last real
+# epoch block) against k = 1, with the helpers of tests/test_forecast_step.py.
+# Usage: python3 -I -B ffdrain.py <repo> <out.json>
 import json
 import sys
 

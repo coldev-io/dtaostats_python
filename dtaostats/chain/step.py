@@ -1,10 +1,10 @@
-"""k-block steps of the closed light forecast: FF-SPEC r0 section 3 with the lead's epoch rule M.
+"""k-block steps of the closed light forecast: in a step, each subnet's epoch runs once, at its last real epoch block.
 
 k = 1 is not here: run_scenario keeps sim.advance_block for it. Within a step every per-block flow is computed
 once from the step-start state and applied for the number of blocks in closed form. A subnet's accrual splits at
-its LAST real epoch block in the step (rule M): one drain, payout and sale there on everything pending, then the
-rest of the step accrues. Epoch heights, deferrals and the bookkeeping fields follow sim._due and
-schedule_and_settle exactly, as if every real epoch in the step had run.
+its LAST real epoch block in the step, where its one epoch of the step runs on everything pending (one drain,
+payout and sale), then the rest of the step accrues. Epoch heights, deferrals and the bookkeeping fields follow
+sim._due and schedule_and_settle exactly, as if every real epoch in the step had run.
 """
 
 from heapq import heappop, heappush
@@ -177,9 +177,10 @@ def advance_step(state, blocks, *, funding, on_epoch=None):
     Flows from the step-start state: block credit, gate and awards (the bar refreshes if a refresh height falls in
     the step), injection terms per block. Each subnet accrues those per-block amounts times the blocks it covers:
     buy, injection and the pending split in one _pool_branch and one _accrue per segment. Segments end at the
-    subnet's last real epoch block in the step (rule M) and where a gamma source's epoch needs the target pool.
-    on_epoch(height, netuid, gross, legs, state) runs right after each drain (and gamma conversion), on the live
-    state, for the scenario's sales. EMAs advance in closed form at the step end; the oracle drift loops per block.
+    subnet's last real epoch block in the step (where its one epoch of the step runs) and where a gamma source's
+    epoch needs the target pool. on_epoch(height, netuid, gross, legs, state) runs right after each drain (and
+    gamma conversion), on the live state, for the scenario's sales. EMAs advance in closed form at the step end;
+    the oracle drift loops per block.
     """
     t = state["number"]
     if state.get("phase") != END or type(blocks) is not int or blocks < 1:
