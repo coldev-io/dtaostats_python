@@ -33,8 +33,12 @@ Recorded coinbase items reproduced from end-of-(N-1) state (devtools/verify_*.py
 - [x] Perf: numpy float64 forecast (simulate_fast.py), ~1e-10 vs exact, 4w ~16 min; exact engine
       remains the source for current-block values.
 - [x] JSON/CSV output (output.py + SCHEMA.md): legacy keys + moving_price/chain_buy/_emission/yields.
-- [ ] serve loop (follow finalized heads, one doc/block), docker-compose, tests.
-- [ ] Cross-benchmark harness (R15), alpha_in <=1-ULP hardening, further perf (reduce np ops).
+- [x] CLI (dtaostats/__main__.py): once | serve | verify. serve follows finalized heads, volatile-field
+      refresh per block + periodic forecast; atomic JSON/CSV writes.
+- [x] Stdlib chain client (chain.py) + pure-python XXH64/twox128 (xxh.py) -> numpy-only runtime dep.
+- [x] docker-compose + Dockerfile (python:3.12-slim, non-root, read-only, numpy only).
+- [x] Offline tests (tests/, frozen fixture): 8 passing in 0.13s; CI workflow. verify reproduces chain.
+- [ ] Cross-benchmark harness (R15), alpha_in <=1-ULP hardening, further perf (reduce np ops), serve live-run burn-in.
 
 ### Fixed-point rounding rules (locked from source, critical for 0 rao)
 - fixed→fixed conversion TRUNCATES extra frac bits (not round-nearest).

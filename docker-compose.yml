@@ -1,0 +1,15 @@
+# Run next to the subtensor archive node. Set DTAOSTATS_RPC_URL to the node's JSON-RPC
+# (e.g. http://node:9933). The default public archive endpoint lets it run standalone.
+services:
+  dtaostats:
+    build: .
+    environment:
+      # Override with your local archive node for speed and to avoid overloading a public endpoint.
+      DTAOSTATS_RPC_URL: "${DTAOSTATS_RPC_URL:-https://archive.chain.opentensor.ai:443}"
+    command: ["serve", "--out", "/data", "--forecast-interval", "300"]
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp

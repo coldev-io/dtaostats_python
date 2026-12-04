@@ -1,0 +1,6 @@
+devtools/
+tests/
+docs/
+*.md
+.github/
+__pycache__/

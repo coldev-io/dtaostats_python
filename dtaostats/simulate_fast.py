@@ -160,3 +160,8 @@ def forecast(cs, horizons, actors):
         if (i + 1) in targets:
             out[i + 1] = fs.snapshot()
     return base, out
+
+
+def forecast_from(cs, horizons, actors):
+    """Same as forecast() but named for the CLI; cs may be a deepcopy the caller owns."""
+    return forecast(cs, horizons, actors)
