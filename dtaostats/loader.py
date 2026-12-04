@@ -48,75 +48,151 @@ def _bool(h, d):
     return d if h is None else bytes.fromhex(h[2:])[:1] == b"\x01"
 
 
-def load(rpc: Rpc, at_hash: str, sim_block: int) -> ChainState:
-    """Load end-of-block state at `at_hash`; `sim_block` is the block the coinbase will next run for."""
-    m = lambda item: rpc.map_entries("SubtensorModule", item, at_hash)
-    ain = m("SubnetAlphaIn"); tao = m("SubnetTAO"); aout = m("SubnetAlphaOut")
-    mech = m("SubnetMechanism"); mp = m("SubnetMovingPrice"); mb = m("MinerBurned")
-    en = m("SubnetEmissionEnabled"); first = m("FirstEmissionBlockNumber")
-    subtok = m("SubtokenEnabled"); regok = m("NetworkRegistrationAllowed")
-    halv = m("EMAPriceHalvingBlocks"); tempo = m("Tempo"); lastep = m("LastEpochBlock")
-    ew = m("SubnetEmissionWeights"); gamma = m("SubnetGammaEmission")
-    sbal = rpc.swap_map("SwapBalancer", at_hash, 8)
-    tresv = rpc.swap_map("BalancerTaoReservoir", at_hash, 8)
-    aresv = rpc.swap_map("BalancerAlphaReservoir", at_hash, 8)
+def _idkey(rpc, pallet, item, nu):
+    return "0x" + (rpc.prefix(pallet, item) + nu.to_bytes(2, "little")).hex()
 
+
+def _swapkey(rpc, item, nu):
+    from .xxh import twox64
+    return "0x" + (rpc.prefix("Swap", item) + twox64(nu.to_bytes(2, "little")) + nu.to_bytes(2, "little")).hex()
+
+
+_SUBT_MAPS = ["SubnetAlphaIn", "SubnetTAO", "SubnetAlphaOut", "SubnetMechanism", "SubnetMovingPrice",
+              "MinerBurned", "SubnetEmissionEnabled", "FirstEmissionBlockNumber", "SubtokenEnabled",
+              "NetworkRegistrationAllowed", "EMAPriceHalvingBlocks", "Tempo", "LastEpochBlock",
+              "SubnetEmissionWeights", "SubnetGammaEmission"]
+_SWAP_MAPS = ["SwapBalancer", "BalancerTaoReservoir", "BalancerAlphaReservoir"]
+_SCALARS = [("SubtensorModule", "TotalIssuance"), ("SubtensorModule", "TaoWeight"),
+            ("SubtensorModule", "EmissionGateBar"), ("SubtensorModule", "EmissionGateExponent"),
+            ("SubtensorModule", "EmissionBarRank"), ("SubtensorModule", "SubnetMovingAlpha")]
+
+
+def _netuids(rpc, at_hash):
+    pfx = "0x" + rpc.prefix("SubtensorModule", "SubnetAlphaIn").hex()
+    out, start = [], None
+    while True:
+        keys = rpc.call("state_getKeysPaged", [pfx, 1000, start, at_hash])
+        if not keys:
+            break
+        out += [int.from_bytes(bytes.fromhex(k[len(pfx):len(pfx)+4]), "little") for k in keys]
+        if len(keys) < 1000:
+            break
+        start = keys[-1]
+    return sorted(n for n in out if n != 0)
+
+
+def load(rpc: Rpc, at_hash: str, sim_block: int) -> ChainState:
+    """Load end-of-block state at `at_hash` in two RPC round-trips: the netuid list, then every
+    map value and scalar in one batched state_queryStorageAt. `sim_block` is the block the coinbase
+    will next run for."""
+    nus = _netuids(rpc, at_hash)
+    keys, meta = [], []
+    for item in _SUBT_MAPS:
+        for nu in nus:
+            keys.append(_idkey(rpc, "SubtensorModule", item, nu)); meta.append((item, nu))
+    for item in _SWAP_MAPS:
+        for nu in nus:
+            keys.append(_swapkey(rpc, item, nu)); meta.append((item, nu))
+    for pallet, item in _SCALARS:
+        keys.append("0x" + rpc.prefix(pallet, item).hex()); meta.append((item, None))
+    val = {}
+    CH = 2000
+    for i in range(0, len(keys), CH):
+        chunk = keys[i:i+CH]
+        changes = rpc.call("state_queryStorageAt", [chunk, at_hash])[0]["changes"]
+        vm = dict(changes)
+        for k in chunk:
+            val[k] = vm.get(k)
+    def g(item, nu):
+        return val.get(_idkey(rpc, "SubtensorModule", item, nu))
+    def gs(item, nu):
+        return val.get(_swapkey(rpc, item, nu))
+    def sc(item, n, signed=False):
+        v = val.get("0x" + rpc.prefix("SubtensorModule", item).hex())
+        return None if v is None else int.from_bytes(bytes.fromhex(v[2:])[:n], "little", signed=signed)
+    tao = {nu: u64le(g("SubnetTAO", nu)) for nu in nus}
     cs = ChainState(
         block=sim_block,
-        total_issuance=rpc.value("SubtensorModule", "TotalIssuance", at_hash, 8) or 0,
-        tao_weight=rpc.value("SubtensorModule", "TaoWeight", at_hash, 8) or 0,
-        gate_bar=rpc.value("SubtensorModule", "EmissionGateBar", at_hash, 16) or 0,
-        gate_exp=rpc.value("SubtensorModule", "EmissionGateExponent", at_hash, 16) or (3 << 64),
-        bar_rank=rpc.value("SubtensorModule", "EmissionBarRank", at_hash, 2) or 32,
-        moving_alpha=rpc.value("SubtensorModule", "SubnetMovingAlpha", at_hash, 16, signed=True) or 1288490,
-        root_tao=u64le(tao.get(0)),
+        total_issuance=sc("TotalIssuance", 8) or 0,
+        tao_weight=sc("TaoWeight", 8) or 0,
+        gate_bar=sc("EmissionGateBar", 16) or 0,
+        gate_exp=sc("EmissionGateExponent", 16) or (3 << 64),
+        bar_rank=sc("EmissionBarRank", 2) or 32,
+        moving_alpha=sc("SubnetMovingAlpha", 16, signed=True) or 1288490,
+        root_tao=u64le(val.get(_idkey(rpc, "SubtensorModule", "SubnetTAO", 0))) if 0 in nus else
+                 u64le(rpc.map_entries("SubtensorModule", "SubnetTAO", at_hash).get(0)),
     )
-    for nu in sorted(set(ain) | set(aout)):
-        if nu == 0:
-            continue
-        feb = first.get(nu)
+    # root_tao: SubnetTAO[0] (root). nus excludes 0; fetch it directly.
+    rt = val.get(_idkey(rpc, "SubtensorModule", "SubnetTAO", 0))
+    if rt is None:
+        rt = rpc.storage(_idkey(rpc, "SubtensorModule", "SubnetTAO", 0), at_hash)
+    cs.root_tao = u64le(rt)
+    for nu in nus:
+        feb = g("FirstEmissionBlockNumber", nu)
         first_block = int.from_bytes(bytes.fromhex(feb[2:])[:8], "little") if feb else None
         cs.subnets[nu] = SubnetState(
-            netuid=nu, mechanism=u64le(mech.get(nu)),
-            alpha_in=u64le(ain.get(nu)), tao=u64le(tao.get(nu)), alpha_out=u64le(aout.get(nu)),
-            alpha_reservoir=aresv.get(nu, 0), tao_reservoir=tresv.get(nu, 0),
-            quote_weight=sbal.get(nu) or (10**18 // 2),
-            moving_price=i128le(mp.get(nu), True),
-            emission_weights=_emission_weights(ew.get(nu)),
-            gamma_share=_gamma_share(gamma.get(nu)),
-            miner_burned=i128le(mb.get(nu), False),
-            tempo=u64le(tempo.get(nu)) or 360,
-            first_emission=first_block, halving=u64le(halv.get(nu)) or 201600,
-            enabled=_bool(en.get(nu), True),
-            eligible=(nu in first) and _bool(subtok.get(nu), False) and _bool(regok.get(nu), True),
-            last_epoch_block=u64le(lastep.get(nu)),
+            netuid=nu, mechanism=u64le(g("SubnetMechanism", nu)),
+            alpha_in=u64le(g("SubnetAlphaIn", nu)), tao=tao[nu], alpha_out=u64le(g("SubnetAlphaOut", nu)),
+            alpha_reservoir=(lambda v: 0 if v is None else int.from_bytes(bytes.fromhex(v[2:])[:8], "little"))(gs("BalancerAlphaReservoir", nu)),
+            tao_reservoir=(lambda v: 0 if v is None else int.from_bytes(bytes.fromhex(v[2:])[:8], "little"))(gs("BalancerTaoReservoir", nu)),
+            quote_weight=(lambda v: (10**18 // 2) if v is None else int.from_bytes(bytes.fromhex(v[2:])[:8], "little"))(gs("SwapBalancer", nu)),
+            moving_price=i128le(g("SubnetMovingPrice", nu), True),
+            emission_weights=_emission_weights(g("SubnetEmissionWeights", nu)),
+            gamma_share=_gamma_share(g("SubnetGammaEmission", nu)),
+            miner_burned=i128le(g("MinerBurned", nu), False),
+            tempo=u64le(g("Tempo", nu)) or 360,
+            first_emission=first_block, halving=u64le(g("EMAPriceHalvingBlocks", nu)) or 201600,
+            enabled=_bool(g("SubnetEmissionEnabled", nu), True),
+            eligible=(g("FirstEmissionBlockNumber", nu) is not None) and _bool(g("SubtokenEnabled", nu), False) and _bool(g("NetworkRegistrationAllowed", nu), True),
+            last_epoch_block=u64le(g("LastEpochBlock", nu)),
         )
     return cs
-
 
 _VOLATILE = [("SubnetAlphaIn", "alpha_in"), ("SubnetTAO", "tao"), ("SubnetAlphaOut", "alpha_out"),
              ("MinerBurned", None), ("SubnetMovingPrice", None), ("LastEpochBlock", "last_epoch_block")]
 
 
 def refresh(rpc: Rpc, at_hash: str, cs: ChainState, sim_block: int):
-    """Update only the volatile per-block fields on an existing ChainState (serve fast path)."""
-    ain = rpc.map_entries("SubtensorModule", "SubnetAlphaIn", at_hash)
-    tao = rpc.map_entries("SubtensorModule", "SubnetTAO", at_hash)
-    aout = rpc.map_entries("SubtensorModule", "SubnetAlphaOut", at_hash)
-    mb = rpc.map_entries("SubtensorModule", "MinerBurned", at_hash)
-    mp = rpc.map_entries("SubtensorModule", "SubnetMovingPrice", at_hash)
-    lastep = rpc.map_entries("SubtensorModule", "LastEpochBlock", at_hash)
-    sbal = rpc.swap_map("SwapBalancer", at_hash, 8)
-    tresv = rpc.swap_map("BalancerTaoReservoir", at_hash, 8)
-    aresv = rpc.swap_map("BalancerAlphaReservoir", at_hash, 8)
+    """Update only the volatile per-block fields on an existing ChainState (serve fast path),
+    in a single batched state_queryStorageAt over the cached netuid set."""
+    nus = list(cs.subnets.keys())
+    vol_id = ["SubnetAlphaIn", "SubnetTAO", "SubnetAlphaOut", "MinerBurned", "SubnetMovingPrice", "LastEpochBlock"]
+    vol_swap = ["SwapBalancer", "BalancerTaoReservoir", "BalancerAlphaReservoir"]
+    keys, meta = [], []
+    for item in vol_id:
+        for nu in nus:
+            keys.append(_idkey(rpc, "SubtensorModule", item, nu)); meta.append((item, nu, "id"))
+    for item in vol_swap:
+        for nu in nus:
+            keys.append(_swapkey(rpc, item, nu)); meta.append((item, nu, "swap"))
+    for item in ["TotalIssuance", "EmissionGateBar"]:
+        keys.append("0x" + rpc.prefix("SubtensorModule", item).hex()); meta.append((item, None, "sc"))
+    keys.append(_idkey(rpc, "SubtensorModule", "SubnetTAO", 0)); meta.append(("SubnetTAO", 0, "id"))
+    val = {}
+    CH = 2000
+    for i in range(0, len(keys), CH):
+        chunk = keys[i:i+CH]
+        changes = rpc.call("state_queryStorageAt", [chunk, at_hash])[0]["changes"]
+        vm = dict(changes)
+        for k in chunk:
+            val[k] = vm.get(k)
+    g = lambda item, nu: val.get(_idkey(rpc, "SubtensorModule", item, nu))
+    gs = lambda item, nu: val.get(_swapkey(rpc, item, nu))
+    u8 = lambda v: 0 if v is None else int.from_bytes(bytes.fromhex(v[2:])[:8], "little")
     cs.block = sim_block
-    cs.total_issuance = rpc.value("SubtensorModule", "TotalIssuance", at_hash, 8) or cs.total_issuance
-    cs.gate_bar = rpc.value("SubtensorModule", "EmissionGateBar", at_hash, 16) or cs.gate_bar
-    cs.root_tao = u64le(tao.get(0))
-    for nu, s in cs.subnets.items():
-        s.alpha_in = u64le(ain.get(nu)); s.tao = u64le(tao.get(nu)); s.alpha_out = u64le(aout.get(nu))
-        s.miner_burned = i128le(mb.get(nu), False); s.moving_price = i128le(mp.get(nu), True)
-        s.last_epoch_block = u64le(lastep.get(nu))
-        s.quote_weight = sbal.get(nu) or s.quote_weight
-        s.tao_reservoir = tresv.get(nu, 0); s.alpha_reservoir = aresv.get(nu, 0)
+    ti = val.get("0x" + rpc.prefix("SubtensorModule", "TotalIssuance").hex())
+    if ti is not None:
+        cs.total_issuance = int.from_bytes(bytes.fromhex(ti[2:])[:8], "little")
+    gb = val.get("0x" + rpc.prefix("SubtensorModule", "EmissionGateBar").hex())
+    if gb is not None:
+        cs.gate_bar = int.from_bytes(bytes.fromhex(gb[2:])[:16], "little")
+    cs.root_tao = u8(g("SubnetTAO", 0))
+    for nu, sstate in cs.subnets.items():
+        sstate.alpha_in = u8(g("SubnetAlphaIn", nu)); sstate.tao = u8(g("SubnetTAO", nu)); sstate.alpha_out = u8(g("SubnetAlphaOut", nu))
+        sstate.miner_burned = i128le(g("MinerBurned", nu), False); sstate.moving_price = i128le(g("SubnetMovingPrice", nu), True)
+        sstate.last_epoch_block = u8(g("LastEpochBlock", nu))
+        sb = gs("SwapBalancer", nu)
+        if sb is not None:
+            sstate.quote_weight = u8(sb)
+        sstate.tao_reservoir = u8(gs("BalancerTaoReservoir", nu)); sstate.alpha_reservoir = u8(gs("BalancerAlphaReservoir", nu))
     return cs
