@@ -15,7 +15,7 @@ from . import __version__, choices, config, reads, selfcheck, writer
 from .forecast import legacy, publish, runner
 from .rpc import PUBLIC_SPACING, Client, RateLimited, RpcError, Stopped, public
 
-RATE_LIMIT_PAUSE = 3600  # after HTTP 403 / 429 from a public endpoint (rpc.PUBLIC_ENDPOINTS): an hour of no reads
+RATE_LIMIT_PAUSE = 3600  # after HTTP 403 / 429 from a public endpoint (rpc.public): an hour of no reads
 BACKOFF = (2, 60)  # after a failed pass: 2, 4, 8 ... s, at most 60 s, until a pass works again
 RATE_LIMIT_CAP = 300  # after HTTP 403 / 429 from any other node: the same doubling, at most 5 minutes
 RUN_KEYS = ("calls", "requests", "bytes_up", "bytes_down", "http_seconds")

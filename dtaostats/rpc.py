@@ -12,9 +12,11 @@ from . import __version__
 
 USER_AGENT = f"dtaostats-python/{__version__}"
 TIMEOUT = 60
-# The pacing floor: the known public endpoints, by their exact URL host (any port, any case). Every other
-# host (loopback, private, a compose service name, any other name) is paced by the REQUEST_SPACING setting as given.
-PUBLIC_ENDPOINTS = ("entrypoint-finney.opentensor.ai", "archive.chain.opentensor.ai")
+# The pacing floor: the public endpoints, by one domain rule (any port, any case): the default public entrypoint's
+# own domain and every name under it, matched whole or after a dot. Every other host (loopback, private, a compose
+# service name, any other name) is paced by the REQUEST_SPACING setting as given.
+PUBLIC_ENTRYPOINT = "entrypoint-finney.opentensor.ai"
+PUBLIC_DOMAIN = PUBLIC_ENTRYPOINT.split(".", 1)[1]
 PUBLIC_SPACING = 2.0  # seconds per request at least on a public endpoint: at most 0.5 requests/s
 RETRY_DELAYS = (4, 8)  # capped exponential backoff: at most three attempts per POST
 
@@ -34,9 +36,10 @@ class Stopped(Exception):
 
 
 def public(url):
-    """True when the URL's host is one of PUBLIC_ENDPOINTS: the parsed host, lower case, one trailing dot cut (the
-    same name in DNS); never a substring."""
-    return (urlsplit(url).hostname or "").removesuffix(".") in PUBLIC_ENDPOINTS
+    """True when the URL's host is PUBLIC_DOMAIN or a name under it: the parsed host, lower case, one trailing dot
+    cut (the same name in DNS), matched whole or after a dot; never a bare suffix or a substring."""
+    host = (urlsplit(url).hostname or "").removesuffix(".")
+    return host == PUBLIC_DOMAIN or host.endswith("." + PUBLIC_DOMAIN)
 
 
 def effective_spacing(url, setting):

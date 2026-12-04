@@ -1,7 +1,7 @@
 """No code falls back to a node, and no test can reach one.
 
 The code has no default node: the one deploy default is the NODE_URL line of docker-compose.yml, the subtensor node
-on the same machine. The public endpoints are named in one place, the pacing floor's list in dtaostats/rpc.py, and
+on the same machine. The public entrypoint is named in one place, the pacing floor's rule in dtaostats/rpc.py, and
 never as a URL. Every Client the tests build has a fake transport or the loopback server, and the session guard in
 conftest.py stops any other connection on its first attempt. The suite also runs in a container with
 --network none.
@@ -23,14 +23,14 @@ REPO = Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
 # joined from parts: this file is no second place that names them
 HOST = ".".join(("entrypoint-finney", "opentensor", "ai"))
-ARCHIVE = ".".join(("archive", "chain", "opentensor", "ai"))
+DOMAIN = HOST.split(".", 1)[1]
 ADDRESS = f"https://{HOST}:443"
 LOCAL_NODE = "http://127.0.0.1:9944"  # the subtensor node's RPC port on the same machine
 GUARD_TEST = "test_a_client_with_the_real_post_stops_at_the_guard_on_its_first_post"
 
 
 COMPOSE_LINE = '      NODE_URL: "${NODE_URL-' + LOCAL_NODE + '}"'
-PUBLIC_LINE = f'PUBLIC_ENDPOINTS = ("{HOST}", "{ARCHIVE}")'
+PUBLIC_LINE = f'PUBLIC_ENTRYPOINT = "{HOST}"'
 # Never committed, so never scanned: skipped by these names only. Any other directory, a new committed
 # dot-directory (.github/, ...) included, is scanned.
 SKIP = frozenset({".git", ".deps", ".pytest_cache", ".tmp", "__pycache__"})
@@ -48,11 +48,12 @@ def places(top, host=HOST):
     return [path.relative_to(top).as_posix() for path in files(top) if host.encode() in path.read_bytes()]
 
 
-def test_the_public_hosts_are_named_once_in_the_pacing_floor_and_the_default_node_is_local():
-    for host in (HOST, ARCHIVE):
-        assert places(REPO, host) == ["dtaostats/rpc.py"], host
+def test_the_public_entrypoint_is_named_once_in_the_pacing_floor_and_the_default_node_is_local():
+    """The entrypoint is the one name in the public domain that any file holds: the domain rule covers the rest."""
+    for name in (HOST, "." + DOMAIN):
+        assert places(REPO, name) == ["dtaostats/rpc.py"], name
     rpc_lines = (REPO / "dtaostats" / "rpc.py").read_text().splitlines()
-    assert [line for line in rpc_lines if HOST in line or ARCHIVE in line] == [PUBLIC_LINE]
+    assert [line for line in rpc_lines if DOMAIN in line] == [PUBLIC_LINE]
     compose = (REPO / "docker-compose.yml").read_text().splitlines()
     assert [line for line in compose if "NODE_URL-" in line] == [COMPOSE_LINE]
 

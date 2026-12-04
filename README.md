@@ -263,7 +263,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | setting | default | meaning |
 |---|---|---|
 | `NODE_URL` | none in the code; compose: `http://127.0.0.1:9944` | the node's JSON-RPC: http://, https://, ws:// or wss:// (read as http:// and https://, one INFO line), or a bare host:port (read as http://); direct (`*_proxy` ignored), no redirects |
-| `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60; the two public endpoints in `rpc.PUBLIC_ENDPOINTS` get at least 2 s |
+| `REQUEST_SPACING` | `0.0` | seconds between requests, 0 to 60; a public endpoint gets at least 2 s: the default public entrypoint's domain or a name under it (`rpc.public`) |
 | `POLL_SECONDS` | `1.0` | the wait before the next look at an unmoved finalized head, above 0 to 60 |
 | `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
 | `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
@@ -344,7 +344,7 @@ The suite, with the network cut (`.deps` once, the one step that needs the netwo
       $IMAGE python -m pytest -q -p no:cacheprovider
 
 Without Docker: `pip install --require-hashes -r requirements-dev.txt`, then `python -m pytest`. The tests reach only
-loopback (`tests/conftest.py`); `tests/test_network.py` holds the public endpoints and the default node to one place.
+loopback (`tests/conftest.py`); `tests/test_network.py` holds the public entrypoint and the default node to one place.
 
 `701 passed, 4 skipped, 6395 subtests passed`, offline; `--slow` adds the 4 long forecast runs. Fixed sha256 of the
 golden-2 run (`tests/fakes.py`, checked in `tests/test_main.py`): the JSON `6c15c94d0821...` as `json.dumps(doc, allow_nan=False)` writes it
