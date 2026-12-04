@@ -23,8 +23,9 @@ def save(out_dir, run):
     writer.replace_file(path(out_dir), json.dumps(run.to_json(), allow_nan=False))
 
 
-def load(out_dir, horizons):
-    """The saved run, or None: none saved, unreadable (one WARN line), or made with other HORIZONS (one INFO line)."""
+def load(out_dir, horizons, step_k=1):
+    """The saved run, or None: none saved, unreadable (one WARN line), or made with other HORIZONS or another
+    FORECAST_STEP (one INFO line)."""
     try:
         with open(path(out_dir), encoding="utf-8") as f:
             run = Run.from_json(json.load(f))
@@ -36,6 +37,9 @@ def load(out_dir, horizons):
     if run.horizons != tuple(horizons):
         log.info("forecast state from block %d has HORIZONS=%s, not %s: not used", run.block,
                  ",".join(map(str, run.horizons)), ",".join(map(str, horizons)))
+        return None
+    if run.step_k != step_k:
+        log.info("forecast state from block %d has FORECAST_STEP=%d, not %d: not used", run.block, run.step_k, step_k)
         return None
     log.info("forecast state loaded: the run from block %d", run.block)
     return run

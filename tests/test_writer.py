@@ -13,6 +13,7 @@ from dtaostats import __version__, fields, reads, writer
 from dtaostats.chain.emission import alpha_issuance, schedule
 from dtaostats.chain.etao import accrue_split
 from dtaostats.chain.fixed import Q32, Q64, U64_MAX
+from dtaostats.forecast import publish
 from dtaostats.reads import Snapshot
 from .fakes import FIXTURES, SELFCHECK_NETUID
 from .test_main import golden_run
@@ -72,8 +73,9 @@ RUN = {"calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_sec
 # alpha_held and alpha_burned from the chain's two counters, SubnetAlphaOut and AlphaAssets.AlphaBurned
 COUNTERS = {**RUN, "choices": {"ALPHA_HELD": "unburned", "ALPHA_BURNED": "counter"}}
 META_KEYS = [
-    "block", "hash", "time", "spec_version", "calls", "requests", "bytes_up", "bytes_down", "http_seconds",
-    "wall_seconds", "sim_s", "horizons", "sim_block", "sim_age_blocks", "sim_labels", "step", "sell_scenario",
+    "block", "hash", "time", "spec_version", "spec_warning", "calls", "requests", "bytes_up", "bytes_down",
+    "http_seconds", "wall_seconds", "sim_s", "horizons", "sim_block", "sim_age_blocks", "sim_labels", "forecast",
+    "step", "sell_scenario",
     "oracle", "version", "labels", "not_started",
     "model_pending", "rejected_lots", "alpha_held_source", "selfcheck",
 ]
@@ -445,9 +447,9 @@ def test_write(tmp_path):
     assert list(doc["meta"]) == META_KEYS
     assert doc["meta"] == {
         "block": 9_631_806, "hash": "0xabc", "time": "2026-12-02T03:47:33.104Z", "spec_version": 497,
-        "calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_seconds": 0.5,
+        "spec_warning": None, "calls": 3, "requests": 13, "bytes_up": 100, "bytes_down": 900, "http_seconds": 0.5,
         "wall_seconds": 3.5, "sim_s": 0.0, "horizons": [7200, 50400, 201600], "sim_block": None,
-        "sim_age_blocks": None, "sim_labels": None, "step": 1,
+        "sim_age_blocks": None, "sim_labels": None, "forecast": None, "step": 1,
         "sell_scenario": {"yield_4wpct": "root_miner", "new_default": "none"}, "oracle": "maintained",
         "version": __version__,
         "labels": {"observed": "OBSERVED-H", "next": "PROJECTED-H+1 pre-drain", "sim": "SIMULATED"},
@@ -484,11 +486,14 @@ def test_write(tmp_path):
 
 
 def test_csv_header_names_are_unique_and_new_columns_carry_their_group():
-    """48 legacy + trading_price + 42 observed keys + 12 etao parts (the etao dict itself is no column) +
-    drain_note, last."""
-    assert len(set(writer.COLUMNS)) == len(writer.COLUMNS) == 104
+    """48 legacy + trading_price + the forecast's columns (forecast.publish.columns) + block and sim.run_id + 42
+    observed keys + 12 etao parts (the etao dict itself is no column) + drain_note, last."""
+    sim = publish.columns(publish.DEFAULT_HORIZONS)
+    assert len(set(writer.COLUMNS)) == len(writer.COLUMNS) == 104 + len(sim) + 2
     assert writer.COLUMNS[:49] == writer.LEGACY_COLUMNS + ("trading_price",)
-    assert all(column.startswith("observed.") for column in writer.COLUMNS[49:-1])
+    assert writer.COLUMNS[49:49 + len(sim)] == tuple(sim) and all(column.startswith("sim.") for column in sim)
+    assert writer.COLUMNS[49 + len(sim):51 + len(sim)] == ("block", "sim.run_id")
+    assert all(column.startswith("observed.") for column in writer.COLUMNS[51 + len(sim):-1])
     assert writer.COLUMNS[-1] == "drain_note"
 
 

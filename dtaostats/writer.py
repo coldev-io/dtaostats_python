@@ -4,12 +4,14 @@ JSON: `time` (the write time), `block`, one `sn<netuid>` object per started non-
 each with today's 15 keys flat, every new number in `observed` and the row's `drain_note`; then the new top-level
 keys, `totals`, `next` and a closed `meta`. The legacy keys follow the modelling choices (dtaostats.choices); `next`
 (PROJECTED-H+1) is written only when the emission terms use a refreshed gate bar, and holds that bar; a row's
-`sim` (SIMULATED) group is the chain forecast's, when a finished or running forecast has cells for it
-(forecast.publish).
-CSV: today's 48 columns and `trading_price`, then every new column named by its JSON group path
-(`observed.<key>`, `observed.etao.<part>`), so no header name repeats and each column carries its label;
-`drain_note` comes last. The forecast fills today's forecast columns (the price drops, net_yield_per_4week% and
-est_yield_per_4week%); its `sim` group is in the JSON only.
+`sim` (SIMULATED) group is the chain forecast's (forecast.publish), with `sim_undefined` naming why any of its cells
+is null, when the file shows a finished run; meta.forecast names that run.
+CSV: today's 48 columns and `trading_price`, then every forecast cell of the `sim` group under its JSON path
+(`sim.<output>.<horizon>.<cell>`, forecast.publish.columns), then `block` and `sim.run_id` in every row, then every
+`observed` column under its JSON group path (`observed.<key>`, `observed.etao.<part>`), so no header name repeats and
+each column carries its label; `drain_note` comes last. A forecast cell is the JSON's number in Python's shortest
+round-trip text; an empty cell is a JSON null. The forecast also fills today's forecast columns (the price drops,
+net_yield_per_4week% and est_yield_per_4week%: forecast.legacy) from the same run.
 """
 
 import csv
@@ -68,10 +70,21 @@ OBSERVED_KEYS = (
 )
 ETAO_PARTS = ("burn", "recycle", "owner", "validator", "miner", "gamma")
 ETAO_KEYS = ETAO_PARTS + tuple(f"{part}_rao" for part in ETAO_PARTS)
-COLUMNS = LEGACY_COLUMNS + ("trading_price",) + tuple(
+OBSERVED_COLUMNS = tuple(
     f"observed.{column}" for key in OBSERVED_KEYS
     for column in ([f"etao.{name}" for name in ETAO_KEYS] if key == "etao" else [key])
-) + ("drain_note",)
+)
+RUN_COLUMNS = ("block", "sim.run_id")  # in every row: the file's block and the forecast run it shows
+
+
+def columns(horizons=publish.DEFAULT_HORIZONS):
+    """The CSV header for HORIZONS `horizons`: today's 48 columns and trading_price, the forecast's columns
+    (forecast.publish.columns), block and sim.run_id, every observed column, then drain_note."""
+    return (LEGACY_COLUMNS + ("trading_price",) + tuple(publish.columns(horizons)) + RUN_COLUMNS + OBSERVED_COLUMNS
+            + ("drain_note",))
+
+
+COLUMNS = columns()  # the header with the default HORIZONS
 
 LABELS = {"observed": "OBSERVED-H", "next": "PROJECTED-H+1 pre-drain", "sim": "SIMULATED"}
 ALPHA_HELD_SOURCE = {  # meta.alpha_held_source, by ALPHA_HELD
@@ -359,6 +372,7 @@ def render_json(snapshot, found, run, now, bar):
         group = sim.sim(netuid, values["NetworkRegisteredAt"])
         if group is not None:
             row["sim"] = group
+            row["sim_undefined"] = sim.undefined(netuid, values["NetworkRegisteredAt"])
         doc[f"sn{netuid}"] = row
     doc.update(
         emission_gate_bar=snapshot.globals["EmissionGateBar"] / FRAC64,
@@ -379,10 +393,12 @@ def render_json(snapshot, found, run, now, bar):
         "hash": snapshot.block_hash,
         "time": _iso_ms(snapshot.globals["Timestamp.Now"]),
         "spec_version": snapshot.spec_version,
+        "spec_warning": run.get("spec_warning"),  # set when the runtime is not the one the layouts are written for
         **{key: run[key] for key in ("calls", "requests", "bytes_up", "bytes_down", "http_seconds",
                                      "wall_seconds")},
         **sim.meta(),  # sim_s, horizons, sim_block, sim_age_blocks, sim_labels
-        "step": 1,
+        "forecast": sim.forecast(),  # the run every row shows: run_id, base_block, step_k ...; null with none
+        "step": sim.step_k,
         "sell_scenario": SELL_SCENARIO,
         "oracle": "maintained",
         "version": __version__,
@@ -398,10 +414,13 @@ def render_json(snapshot, found, run, now, bar):
     return json.dumps(doc, allow_nan=False)
 
 
-def _csv_row(netuid, legacy, observed, site, values, forecast=None):
+def _csv_row(netuid, legacy, observed, site, values, forecast=None, group=None, block=None, run_id=None,
+             header=COLUMNS):
     """One CSV row: today's columns from the legacy keys and site_metrics (TH, TH0f, the trade model; the OPEN
     ones empty), with today's text rules; then the `observed` group as JSON writes it, under `observed.` names.
-    forecast: the row's forecast columns (forecast.legacy.cells), in today's 4-decimal text; empty cells without one."""
+    forecast: the row's forecast columns (forecast.legacy.cells), in today's 4-decimal text; empty cells without one.
+    group: the row's `sim` group as the JSON writes it, under its `sim.` paths (csv writes a float as its shortest
+    round-trip text); block and run_id: the file's block and its forecast's run id."""
     cells = {
         "sn": netuid,
         **site,
@@ -420,17 +439,27 @@ def _csv_row(netuid, legacy, observed, site, values, forecast=None):
         "w2": observed["balancer_weight"],
         **{f"observed.{key}": value for key, value in observed.items() if key != "etao"},
         **{f"observed.etao.{key}": value for key, value in observed["etao"].items()},
+        **{f"sim.{name}.{horizon}.{cell}": value for name, by_horizon in (group or {}).items()
+           for horizon, found in by_horizon.items() for cell, value in found.items()},
+        "block": block,
+        "sim.run_id": run_id,
     }
-    return ["" if cells.get(column) is None else cells[column] for column in COLUMNS]
+    return ["" if cells.get(column) is None else cells[column] for column in header]
 
 
-def render_csv(found, sim=None, chosen=None):
-    """sim: the forecast the JSON shows (forecast.publish.View), or None; chosen: meta.choices."""
+def render_csv(found, sim=None, chosen=None, block=None):
+    """sim: the forecast the JSON shows (forecast.publish.View), or None; chosen: meta.choices; block: the file's
+    block, in every row."""
+    header = columns(publish.DEFAULT_HORIZONS if sim is None else sim.horizons)
+    run_id = None if sim is None else sim.run_id
     out = io.StringIO()
     rows_out = csv.writer(out, lineterminator="\n")
-    rows_out.writerow(COLUMNS)
-    rows_out.writerows(_csv_row(*row, None if sim is None else
-                                sim.legacy(row[0], row[-1]["NetworkRegisteredAt"], chosen or {})) for row in found)
+    rows_out.writerow(header)
+    for row in found:
+        registered = row[-1]["NetworkRegisteredAt"]
+        forecast = None if sim is None else sim.legacy(row[0], registered, chosen or {})
+        group = None if sim is None else sim.sim(row[0], registered)
+        rows_out.writerow(_csv_row(*row, forecast, group, block, run_id, header))
     return out.getvalue()
 
 
@@ -462,7 +491,7 @@ def write(out_dir, snapshot, run, now, terms=None):
         log.warning("undefined ratios (legacy 0.0 or an empty yield cell, observed null): %s", undefined)
     texts = {
         "dtaostats.json": render_json(snapshot, found, run, now, bar),
-        "dtaostats.csv": render_csv(found, run.get("sim"), run.get("choices")),
+        "dtaostats.csv": render_csv(found, run.get("sim"), run.get("choices"), snapshot.block),
     }
     for name, text in texts.items():
         replace_file(os.path.join(out_dir, name), text)

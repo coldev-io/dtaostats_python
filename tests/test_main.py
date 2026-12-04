@@ -11,7 +11,8 @@ from math import ceil
 
 import pytest
 
-from dtaostats import choices, main, reads
+from dtaostats import choices, config, main, reads, writer
+from dtaostats.forecast import publish
 from dtaostats.rpc import Client
 from .check_schema import main as check_schema
 from .fakes import (BLOCK, FIXTURES, GOLDEN_CLOCK, GOLDEN_CSV_SHA256, GOLDEN_JSON_SHA256, GOLDEN_SETTINGS, GOLDEN_SPACING,
@@ -23,6 +24,9 @@ SCHEMA = FIXTURES.parents[1] / "schema" / "dtaostats.schema.json"
 # own pin): the golden JSON without them.
 GOLDEN_JSON_WITHOUT_SETTINGS_SHA256 = "1ddf3fcbae985462887c21174a5ac327839b27deb6f463a4bcb12ebb4b2a6065"
 FORECAST_META = ("horizons", "sim_block", "sim_age_blocks", "sim_labels")
+LATER_META = ("spec_warning", "forecast")  # added with FORECAST_STEP and the two named outputs
+# The golden CSV pinned before the forecast's sim columns, block and sim.run_id were added: the golden CSV without them
+GOLDEN_CSV_WITHOUT_SIM_SHA256 = "e6baa2ac0c457d90f1cc7095efd965ebffcd8ea5363890cf6bbc664ac39196ce"
 GLOBALS, MAPS = len(reads.GLOBALS), len(reads.SUBNET_ITEMS)  # 16 global keys, 47 per-subnet maps
 # Requests per POST at golden block 2, from the key counts and one state_queryStorageAt per 2,048 keys: a first run
 # (the head; 7 calls and the globals' and root's keys; 3 self-check calls and the 131 netuids' keys) and a later run
@@ -32,11 +36,14 @@ LATER = (1, 7 + ceil((GLOBALS + 132 * MAPS) / reads.QUERY_CHUNK), 3)
 
 
 def without_forecast(doc):
-    """The file as written before the forecast: no forecast meta keys, no "sim" pending, no sim_workers setting."""
-    meta = {key: value for key, value in doc["meta"].items() if key not in FORECAST_META}
+    """The file as written before the forecast: no forecast meta keys (meta.forecast and meta.spec_warning too), no
+    "sim" pending, no sim_workers or forecast_step setting, and meta.step the constant 1 it was then."""
+    meta = {key: value for key, value in doc["meta"].items() if key not in (*FORECAST_META, *LATER_META)}
     meta["model_pending"] = [key for key in meta["model_pending"] if key != "sim"]
+    meta["step"] = 1
     if "settings" in meta:
-        meta["settings"] = {key: value for key, value in meta["settings"].items() if key != "sim_workers"}
+        meta["settings"] = {key: value for key, value in meta["settings"].items()
+                            if key not in ("sim_workers", "forecast_step")}
     return {**doc, "meta": meta}
 
 
@@ -97,7 +104,7 @@ def test_meta_settings_and_choices_are_the_only_change_to_the_earlier_golden_jso
     assert doc["meta"]["settings"] == {
         "node": "http://node-standin:8765", "request_spacing": 2.0, "retention_blocks": 7200,
         "horizons": [7200, 50400, 201600], "poll_seconds": 1.0, "out_dir": "/data", "log_level": "INFO",
-        "catch_up_blocks": 100, "sim_workers": 3}
+        "catch_up_blocks": 100, "sim_workers": 3, "forecast_step": config.DEFAULT_FORECAST_STEP}
     assert doc["meta"]["choices"] == choices.DEFAULT.as_meta()
     doc = without_forecast(doc)
     del doc["meta"]["settings"], doc["meta"]["choices"]
@@ -113,6 +120,23 @@ def test_with_no_forecast_shown_the_files_carry_only_its_meta_keys(tmp_path):
         "horizons": [7200, 50400, 201600], "sim_block": None, "sim_age_blocks": None, "sim_labels": None}
     assert doc["meta"]["model_pending"] == ["yield_4wpct", "root_sell_tao_per_block", "sim"]
     assert not any("sim" in row for key, row in doc.items() if key.startswith("sn"))
+    assert (doc["meta"]["forecast"], doc["meta"]["spec_warning"]) == (None, None)
+
+
+def test_the_sim_columns_block_and_run_id_are_the_only_change_to_the_earlier_golden_csv(tmp_path):
+    """The golden CSV without its forecast columns (forecast.publish.columns), block and sim.run_id is the earlier
+    pin byte for byte; with no forecast shown, every sim cell and sim.run_id is empty and block is the file's."""
+    files, _ = golden_run(tmp_path)
+    table = list(csv.reader(io.StringIO(files["dtaostats.csv"].decode(), newline="")))
+    new = [*publish.columns(publish.DEFAULT_HORIZONS), *writer.RUN_COLUMNS]
+    keep = [i for i, name in enumerate(table[0]) if name not in new]
+    assert len(table[0]) - len(keep) == len(new)
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([row[i] for i in keep] for row in table)
+    assert hashlib.sha256(out.getvalue().encode()).hexdigest() == GOLDEN_CSV_WITHOUT_SIM_SHA256
+    rows = [dict(zip(table[0], row)) for row in table[1:]]
+    assert len(rows) == 128 and all(row["block"] == str(BLOCK) for row in rows)
+    assert all(row[name] == "" for row in rows for name in new if name != "block")
 
 
 @pytest.mark.parametrize("change, mismatch", [
@@ -197,11 +221,39 @@ def test_a_self_check_mismatch_warns_and_marks_the_run(client, node, tmp_path, c
 
 
 def test_a_spec_change_is_logged_and_the_run_goes_on(client, tmp_path, caplog):
+    caplog.set_level(logging.INFO)
     state = main.State(spec_version=496)
     main.run(client, state, str(tmp_path), SELFCHECK_NETUID)
     assert "spec change 496 -> 497" in caplog.text
     assert state.spec_version == 497
     assert (tmp_path / "dtaostats.json").exists()
+    assert json.loads((tmp_path / "dtaostats.json").read_text())["meta"]["spec_warning"] is None  # 497 is known
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_an_unknown_spec_version_never_blanks_a_file_one_warn_line_per_new_version(node, client, tmp_path, caplog,
+                                                                                    capsys):
+    """M6: the golden node answering runtime spec 498, 498, 499, 497, 499 in turn: every run writes its whole pair
+    (128 rows), meta.spec_warning names an unknown version and is null at the known one (reads.SPEC_VERSION), and
+    each unknown version gets one WARN line, the first time only."""
+    caplog.set_level(logging.INFO)
+    key = ("state_getRuntimeVersion",)
+    assert node.calls[key]["specVersion"] == reads.SPEC_VERSION
+    state, found = main.State(), []
+    specs = (498, 498, 499, reads.SPEC_VERSION, 499)
+    for spec in specs:
+        node.calls[key] = {**node.calls[key], "specVersion": spec}
+        (tmp_path / "dtaostats.json").unlink(missing_ok=True)
+        main.run(client, state, str(tmp_path), SELFCHECK_NETUID, now=lambda: WRITE_TIME, settings=GOLDEN_SETTINGS)
+        doc = json.loads((tmp_path / "dtaostats.json").read_text())
+        assert doc["meta"]["spec_version"] == spec and len([k for k in doc if k.startswith("sn")]) == 128
+        assert len((tmp_path / "dtaostats.csv").read_text().splitlines()) == 1 + 128
+        found.append(doc["meta"]["spec_warning"])
+    text = {spec: main.SPEC_WARNING.format(spec=spec, known=reads.SPEC_VERSION) for spec in (498, 499)}
+    assert found == [text[498], text[498], text[499], None, text[499]]
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [text[498], text[499]]
+    capsys.readouterr()
+    assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
 
 
 def test_the_pacing_window_carries_from_one_run_to_the_next(node, client, clock, tmp_path, caplog):
@@ -364,7 +416,8 @@ def test_the_start_line_and_meta_name_every_setting_and_the_node_as_scheme_host_
     assert code == 0
     assert caplog.records[0].getMessage() == (
         f"dtaostats 0.1.0 once: NODE_URL={shown} {spacing}POLL_SECONDS=1.0 RETENTION_BLOCKS=7200 "
-        f"CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
+        f"CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 FORECAST_STEP={config.DEFAULT_FORECAST_STEP} "
+        f"OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
     written = (tmp_path / "dtaostats.json").read_text()
     assert json.loads(written)["meta"]["settings"]["node"] == shown
     for secret in ("user:", "secret", "key123", "k=v"):

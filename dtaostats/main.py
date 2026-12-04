@@ -9,7 +9,7 @@ import re
 import signal
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import __version__, choices, config, reads, selfcheck, writer
 from .forecast import legacy, publish, runner
@@ -25,6 +25,9 @@ STATE = ("state", "loop.json")  # the loop's resume point, {"block": N}, in the 
 PAST = "past"  # --block N writes its two files to <OUT_DIR>/past/<N>/, never the loop's files
 # joined, so the package names no URL (tests/test_network.py)
 NODE_HINT = "set NODE_URL to your subtensor node's RPC, for example " + "://".join(("http", "<host>:9944"))
+# meta.spec_warning, and the WARN line once per new spec version, when the runtime is not reads.SPEC_VERSION
+SPEC_WARNING = ("runtime spec {spec} is not spec {known}, the one this program's storage layouts are written for: the "
+                "files go on; a layout that no longer decodes stops a block with one ERROR line and keeps the last files")
 
 log = logging.getLogger("dtaostats")
 
@@ -45,6 +48,7 @@ class State:
     block: int | None = None
     netuids: tuple = ()
     spec_version: int = reads.SPEC_VERSION
+    warned: set = field(default_factory=set)  # the unknown spec versions already named by a WARN line
 
 
 class Stages:
@@ -77,19 +81,24 @@ def meta_settings(settings, client):
         "log_level": settings.log_level,
         "catch_up_blocks": settings.catch_up_blocks,
         "sim_workers": settings.sim_workers,
+        "forecast_step": settings.forecast_step,
     }
 
 
-def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, keep=True, sim=None, chosen=None):
+def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None, keep=True, sim=None, chosen=None,
+        stop=None):
     """One run, at block number `block` (its hash from chain_getBlockHash), or at the finalized head when `block` is
     None. Writes the latest pair into out_dir (made when missing) and, when settings keep block files and `keep`,
     blocks/dtaostats-<block>.json; logs one INFO line. settings (config.Config) go to meta.settings; without them it
     is not written and no block file is kept. chosen: the modelling choices (choices.Choices, read once at start) the
     files are written with, recorded in meta.choices; None is the defaults, recorded when settings are given. The
     client is the process's one client, so its pacing window carries over from the last run; this run's counters
-    are the difference of the client's totals. sim: the loop's forecast (runner.Forecast): the files show what it
-    publishes at this block, and a new forecast run may start from this block once it is written; without it the
-    files show no forecast. An answer that does not decode raises DecodeError."""
+    are the difference of the client's totals. sim: the loop's forecast (runner.Forecast): the files show its
+    newest finished run, and a new forecast run may start from this block once it is written; when no finished run
+    fits this block (a cold start), the files wait for one (runner.Forecast.complete; a set `stop` ends that wait
+    with rpc.Stopped and no file); without sim the files show no forecast. A runtime spec version other than
+    reads.SPEC_VERSION is written on: meta.spec_warning says so, with one WARN line per new version (state.warned).
+    An answer that does not decode raises DecodeError."""
     before = client.counters()
     started = client.clock()
     stages = Stages(client.clock)
@@ -104,8 +113,12 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
         answers = reads.fetch(client, head, state.netuids, netuid)
         stages.done("read")
         spec = answers.runtime_version["specVersion"]
+        spec_warning = None if spec == reads.SPEC_VERSION else SPEC_WARNING.format(spec=spec, known=reads.SPEC_VERSION)
+        if spec_warning is not None and spec not in state.warned:
+            state.warned.add(spec)
+            log.warning("%s", spec_warning)
         if spec != state.spec_version:
-            log.warning("spec change %d -> %d", state.spec_version, spec)
+            log.info("spec change %d -> %d", state.spec_version, spec)
             state.spec_version = spec
         snap = reads.snapshot(answers)
     except ValueError as error:
@@ -124,11 +137,16 @@ def run(client, state, out_dir, netuid=None, now=None, block=None, settings=None
     counters = {key: after[key] - before[key] for key in RUN_KEYS}
     counters["http_seconds"] = round(counters["http_seconds"], 3)
     counters["wall_seconds"] = round(client.clock() - started, 3)
-    extra = {} if settings is None else {"settings": meta_settings(settings, client)}
+    extra = {"spec_warning": spec_warning}
+    if settings is not None:
+        extra["settings"] = meta_settings(settings, client)
     if settings is not None or chosen is not None:
         extra["choices"] = (chosen or choices.DEFAULT).as_meta()
-    horizons = publish.DEFAULT_HORIZONS if settings is None else settings.horizons
-    view = publish.View(snap.block, tuple(horizons)) if sim is None else sim.view(snap.block)
+    if sim is None:
+        horizons = publish.DEFAULT_HORIZONS if settings is None else settings.horizons
+        view = publish.View(snap.block, tuple(horizons), None, 1 if settings is None else settings.forecast_step)
+    else:
+        view = sim.complete(snap, stop)
     stages.done("forecast")
     run_info = {**counters, "selfcheck": check, **extra, "sim": view}
     os.makedirs(out_dir, exist_ok=True)
@@ -271,7 +289,8 @@ def loop(client, settings, netuid=None, stop=None, wait=None, now=None, sim=None
                 for block in blocks:
                     if stop.is_set():
                         break
-                    run(client, state, settings.out_dir, netuid, now, block, settings, sim=sim, chosen=chosen)
+                    run(client, state, settings.out_dir, netuid, now, block, settings, sim=sim, chosen=chosen,
+                        stop=stop)
                     save_resume_point(settings.out_dir, state.block)
                     ran = True
                 else:
@@ -329,7 +348,8 @@ def start_line(settings, client, mode):
             f"REQUEST_SPACING={client.spacing}{floor if public(settings.node_url) else ''} "
             f"POLL_SECONDS={settings.poll_seconds} RETENTION_BLOCKS={settings.retention_blocks} "
             f"CATCH_UP_BLOCKS={settings.catch_up_blocks} HORIZONS={','.join(map(str, settings.horizons))} "
-            f"SIM_WORKERS={settings.sim_workers} OUT_DIR={settings.out_dir} LOG_LEVEL={settings.log_level} "
+            f"SIM_WORKERS={settings.sim_workers} FORECAST_STEP={settings.forecast_step} OUT_DIR={settings.out_dir} "
+            f"LOG_LEVEL={settings.log_level} "
             f"spec={reads.SPEC_VERSION}")
 
 

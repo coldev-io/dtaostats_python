@@ -29,14 +29,12 @@ Another node: `NODE_URL=http://<host>:9944 docker compose up -d` (Configuration)
 
 ## At a glance
 
-What you see, and when, after `docker compose up -d` (measured on golden block 2, one scenario per core):
+What you see, and when, after `docker compose up -d`:
 
 | when | what |
 |---|---|
-| at once, then every block (one every 12 s) | the current columns, read and computed fresh for each finalized block |
-| after about 200 s | the 1-day forecast cells |
-| after about 23 minutes | the 1-week cells |
-| after about 1.5 hours (82 minutes measured for the none scenario) | the 4-week cells, `yield_4wpct` and the net columns; from then on, a new forecast about every 1.5 hours |
+| at start | no file until the first forecast run has finished (The forecast) |
+| then every block (one every 12 s) | the current columns, read and computed fresh for each finalized block, and every forecast cell from the newest finished run |
 
 Why the forecast takes this long: it runs the chain forward every block with the chain's own integer arithmetic, exact
 to the rao, and Cross-check measures how closely a second implementation agrees with it.
@@ -163,25 +161,28 @@ Counts asserted in `tests/test_site.py`; bracketed numbers: rows of docs/design.
 | burnpct | 39 | SN43 0 | 0.3238568717 | +0.323857 | 0.41 x MinerBurned at the block; today's miner_burn is not the chain's on these rows (26) | test_burnpct_is_a_miner_share_times_minerburned |
 | miner_burn (CSV) | 37 | SN43 0.0000 | 78.9895 | +78.9895 | the chain's MinerBurned at the block; today's is that value floored to 65535 parts on 123 of 128 rows and shows 0 or 100 on 5 (SN12, 43, 44, 93, 120) (26) | test_the_sites_miner_burn_is_floored_to_65535_parts_or_stale |
 | tao_dereg_excess | 40 | SN3 2661.490976 | 2661.491226 | +0.00025 | rounding only: the same sign on 128 of 128 rows, within 2.5e-4 TAO | test_dereg_excess_sign_mask_and_tolerance |
-| yield_4wpct, the 5 CSV forecast columns (3 price drops, net and est 4-week yield) | 128 | numbers | null / empty | - | null until the forecast run reaches each column's horizon (`meta.model_pending` names what is missing): in the loop the 1-day and 1-week drops come first, `yield_4wpct` and the 4-week columns at 4 weeks (The forecast); a `--once` run, as here, shows no forecast. The root scenario sells one lump per subnet at each epoch drain (every tempo + 1 blocks), the site a sale every block | `meta.model_pending`; `tests/test_sim_runner.py` |
+| yield_4wpct, the 5 CSV forecast columns (3 price drops, net and est 4-week yield) | 128 | numbers | null / empty | - | null when the file shows no forecast (`meta.model_pending` names what is missing): a `--once` run, as here, shows none, and the loop writes no file before its first run has finished (The forecast). The root scenario sells one lump per subnet at each epoch drain (every tempo + 1 blocks), the site a sale every block | `meta.model_pending`; `tests/test_sim_runner.py` |
 | F, gain, gain100 ... gain140000 (9 CSV columns) | 128 | numbers | empty | - | F is not matched yet; today's gain = tao_in x (1 - F) on 128 of 128 rows and gain3000 = gain, so the gains wait for F | test_f_and_the_gains_stay_open |
 
 ## The forecast
 
-Beside the block loop, child processes run the chain forward from the newest block written, block by block with the
-chain's own integer arithmetic, to each horizon of `HORIZONS`, in three selling scenarios, `SIM_WORKERS` at a time;
-the loop never waits for them. `sim.none.<h>` is the projection under the plain chain rules (no user calls; root's and
-the miners' alpha unsold), `sim.none.201600` its 4 weeks, and the cross-check compares it; the `root` (root's alpha
-sold at each drain) and `root_miner` (the miners' too) cells are named models beside it. Each row gets
-`sim.<scenario>.<horizon>` with `alpha_yield_pct` and `price_drop_pct` (at 201,600 also root's `net_yield_pct` and
-root_miner's `est_yield_pct`); `meta.sim_block` is the base block, `meta.sim_age_blocks` the file's block less it.
-Today's forecast columns and `totals.root_sell_tao_per_block` follow `ROOT_SELL` and `MINER_SELL` (by default drops
-and net yield from root, estimate and `yield_4wpct` from root_miner); `tests/check_schema.py` checks `yield_4wpct`.
+Beside the block loop, child processes run the chain forward from the newest block written with the chain's own
+integer arithmetic, `FORECAST_STEP` blocks per step (1 = the exact engine, block by block), to each horizon of
+`HORIZONS`, in two selling scenarios, `SIM_WORKERS` at a time. Each row gets `sim.miners_hold.<h>` (the code's
+scenario `root`: root's alpha sold at each drain, the miners' alpha held) and `sim.miners_sell.<h>` (`root_miner`:
+the miners' alpha sold too), each with `price_drop_pct` and `alpha_yield_pct`, and at the longest horizon also
+`sim.miners_hold.<h>.net_yield_pct` and `sim.miners_sell.<h>.est_yield_pct`; the row's `sim_undefined` names why a
+cell is null. The CSV carries the same cells under the same paths, then `block` and `sim.run_id`, in every row.
+`meta.forecast` names the one run every row shows: `run_id` (`<base block>-<step>-<first 12 hex digits of sha256 of
+"miners_hold,miners_sell">`), `base_block`, `step_k`, `mode` (`exact` for a step of 1, else `fast`), `seconds`,
+`scenarios` and `horizons`. Today's forecast columns come from the same run: the drops and the net yield from
+miners_hold, the estimate and `yield_4wpct` from miners_sell (from miners_hold with `MINER_SELL=none`). The chain's
+third scenario, none, is not run.
 
 A file shows one finished run whole until a newer one has finished; a restart shows the last one at once while it is
-at most 21,600 blocks old. After a fresh start the 1-day cells come after 3 to 5 minutes, the 1-week cells after
-about 23 and the 4-week cells, with `yield_4wpct` and the net columns, after about 91 (estimated; Resources); until
-then `meta.model_pending` names what is missing. `--once` and `--block N` show no forecast. Its limits:
+at most 21,600 blocks old and was made with the same `HORIZONS` and `FORECAST_STEP`. At a fresh start the loop writes
+no file until its first run has finished, so its first file has every forecast cell. `--once` and `--block N` show
+no forecast. Its limits:
 - Validators are held active. Without weight sets the validator drain would be about 1.44x at 1 day, 2.31x at 1 week
   and 2.42x at 4 weeks after the 5,000-block activity cutoff at tempo 360; the forecast does not model that.
 - On a null-consensus subnet with no staked UID, the chain gives the validator share to miners and recycles root's
@@ -240,7 +241,8 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `CATCH_UP_BLOCKS` | `100` | the furthest behind the head that every block is still written, 1 to 7,200; further, one jump. A node that is not an archive node keeps only recent states (256 blocks by default), so keep it below that there |
 | `RETENTION_BLOCKS` | `7200` | the newest block files kept in `blocks/`; 0 keeps none |
 | `HORIZONS` | `7200,50400,201600` | the forecast horizons in blocks, strictly increasing; today's forecast columns read 7200, 50400 and 201600 |
-| `SIM_WORKERS` | `3` | the forecast's child processes, 1 to 3: its three scenarios run this many at a time |
+| `FORECAST_STEP` | `1800` | blocks per forecast step, 1 or more; 1 = the exact engine. A step other than 1 needs a forecast engine whose `run_scenario` takes `step_k` |
+| `SIM_WORKERS` | `3` | the forecast's child processes, 1 to 3: its two scenarios run this many at a time |
 | `ALPHA_OUT` .. `MINER_SELL` | Modelling choices | the eight modelling choices; compose passes each through when it is set |
 | `OUT_DIR` | `/data` | an existing folder for the files |
 | `LOG_LEVEL` | `INFO` | `DEBUG` adds a line per stage of each block |

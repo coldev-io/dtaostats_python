@@ -10,6 +10,7 @@ import pytest
 from dtaostats import choices, writer
 from .check_schema import main as check_schema
 from .fakes import FIXTURES
+from . import test_main
 from .test_main import golden_run
 from .test_writer import COUNTERS, RAO, VALUES, snapshot
 
@@ -26,7 +27,7 @@ def sha256(path):
 
 
 def test_the_schema_and_the_checker_are_the_pinned_files():
-    assert sha256(SCHEMA).startswith("f7c69ff0d9b7")
+    assert sha256(SCHEMA).startswith("2199dfdb0d38")
     assert sha256(CHECKER).startswith("b63364e07b6b")
 
 
@@ -35,7 +36,10 @@ def test_the_golden_2_file_passes_in_p2_mode(tmp_path, capsys):
     golden_run(tmp_path)
     assert check_schema(["check_schema.py", "--p2", str(SCHEMA), str(tmp_path / "dtaostats.json")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3:] == ["mode   --p2 (meta required)", "block=9631888 subnets=128 keys=9367 mismatches=0", "PASS"]
+    # 9367 keys before meta.spec_warning, meta.forecast (null here) and meta.settings.forecast_step
+    added = len(test_main.LATER_META) + len(["forecast_step"])
+    assert lines[-3:] == ["mode   --p2 (meta required)", f"block=9631888 subnets=128 keys={9367 + added} mismatches=0",
+                          "PASS"]
 
 
 def test_meta_choices_holds_the_eight_settings_each_one_of_its_allowed_values():

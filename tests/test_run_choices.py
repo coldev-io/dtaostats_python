@@ -97,16 +97,18 @@ def test_the_loop_gets_the_choices_read_at_start(tmp_path, monkeypatch):
 
 
 def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios(tmp_path, capsys):
-    """ROOT_SELL=all, MINER_SELL=none: a run of the loop writes yield_4wpct and est_yield_per_4week% from the root
-    scenario's net 4-week yield, not root_miner's, and the file passes the shared checker, whose equal rule follows
-    meta.choices."""
+    """ROOT_SELL=all, MINER_SELL=none: a run of the loop writes yield_4wpct and est_yield_per_4week% from
+    miners_hold's net 4-week yield (the chain's root scenario), not miners_sell's, and the file passes the shared
+    checker."""
     node, clock = FakeNode(), FakeClock()
     client = Client(URL, spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
     snap = reads.snapshot(reads.fetch(client, node.head, (), SELFCHECK_NETUID))
-    shown = publish.view(make_run(snap.block, adapter.registered(snap)), None, snap.block, HORIZONS)
+    settings = config.load({"NODE_URL": URL, "OUT_DIR": str(tmp_path)})
+    run = make_run(snap.block, adapter.registered(snap), step_k=settings.forecast_step)
+    shown = publish.view(run, snap.block, HORIZONS, settings.forecast_step)
 
     class Shown:  # the loop's forecast, showing one finished run
-        def view(self, block):
+        def complete(self, snapshot, stop=None):
             return shown
 
         def after_write(self, snapshot):
@@ -114,14 +116,13 @@ def test_with_root_selling_and_miners_holding_the_estimate_is_the_root_scenarios
 
     node, clock = FakeNode(), FakeClock()
     client = Client(URL, spacing=GOLDEN_SPACING, post=node, clock=clock, sleep=clock.sleep)
-    settings = config.load({"NODE_URL": URL, "OUT_DIR": str(tmp_path)})
     chosen = choices.parse({"ROOT_SELL": "all", "MINER_SELL": "none"})
     main.run(client, main.State(), str(tmp_path), SELFCHECK_NETUID, now=lambda: WRITE_TIME, settings=settings,
              sim=Shown(), chosen=chosen)
     doc = json.loads((tmp_path / "dtaostats.json").read_text())
     sn1 = doc["sn1"]
-    root = sn1["sim"]["root"]["201600"]["net_yield_pct"]
-    assert sn1["yield_4wpct"] == root != sn1["sim"]["root_miner"]["201600"]["est_yield_pct"]
+    root = sn1["sim"]["miners_hold"]["201600"]["net_yield_pct"]
+    assert sn1["yield_4wpct"] == root != sn1["sim"]["miners_sell"]["201600"]["est_yield_pct"]
     assert doc["meta"]["choices"]["MINER_SELL"] == "none"
     rows = {int(r["sn"]): r for r in csv.DictReader(io.StringIO((tmp_path / "dtaostats.csv").read_text()))}
     assert rows[1]["est_yield_per_4week%"] == rows[1]["net_yield_per_4week%"]

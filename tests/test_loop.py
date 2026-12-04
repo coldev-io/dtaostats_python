@@ -685,8 +685,17 @@ def test_a_stop_while_it_polls_the_head_starts_no_run(tmp_path):
 
 def test_main_runs_the_loop_stops_on_sigterm_and_exits_0(tmp_path, monkeypatch, caplog):
     """main.main without --once: the start line, both handlers installed, the loop; SIGTERM (its installed handler,
-    called during the block's last POST) ends it after the write, exit 0."""
+    called during the block's last POST) ends it after the write, exit 0. A finished forecast run of the block is
+    saved first (the stand-in forecast's), so the block is written at once (no cold start)."""
+    from dtaostats.forecast import runner, state
+    from . import fake_forecast
+    from .test_sim_publish import make_run
+
     caplog.set_level(logging.INFO)
+    saved = make_run(BLOCK, {}, step_k=config.DEFAULT_FORECAST_STEP)
+    state.save(str(tmp_path), saved)
+    make = runner.Forecast
+    monkeypatch.setattr(main.runner, "Forecast", lambda settings: make(settings, fake_forecast.fast))
     installed = {}
     monkeypatch.setattr(main.signal, "signal", lambda signum, handler: installed.update({signum: handler}))
     node, clock = FakeNode(), FakeClock()
@@ -706,9 +715,10 @@ def test_main_runs_the_loop_stops_on_sigterm_and_exits_0(tmp_path, monkeypatch, 
     monkeypatch.setenv("OUT_DIR", str(tmp_path))
     assert main.main(["--selfcheck-netuid", str(SELFCHECK_NETUID)]) == 0
     assert sorted(installed) == sorted([signal.SIGTERM, signal.SIGINT])
-    assert tree(tmp_path) == ["blocks", *block_files(BLOCK), "dtaostats.csv", "dtaostats.json", *RECORD]
+    assert tree(tmp_path) == ["blocks", *block_files(BLOCK), "dtaostats.csv", "dtaostats.json", *RECORD[:1],
+                              "state/forecast.json", *RECORD[1:]]
     lines = [r.getMessage() for r in caplog.records]
     assert lines[0] == ("dtaostats 0.1.0 loop: NODE_URL=http://node.invalid REQUEST_SPACING=0.0 POLL_SECONDS=1.0 "
                         "RETENTION_BLOCKS=7200 CATCH_UP_BLOCKS=100 HORIZONS=7200,50400,201600 SIM_WORKERS=3 "
-                        f"OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
+                        f"FORECAST_STEP={config.DEFAULT_FORECAST_STEP} OUT_DIR={tmp_path} LOG_LEVEL=INFO spec=497")
     assert lines[-1] == "stopped: the last files stay"

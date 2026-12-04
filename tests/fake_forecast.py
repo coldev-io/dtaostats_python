@@ -1,8 +1,10 @@
-"""Stand-ins for the chain forecast (dtaostats.chain.forecast.forecast), with its arguments, its checkpoint calls and
-the parts of its result the runner reads, for the runner and loop tests. Each is a module-level function (the
-runner's child processes import it by name): fast returns at once; gated holds before each horizon until the test
-creates the file <gate>/<horizon> (at most GATE_SECONDS, then it fails); failing raises at its second horizon;
-crashing ends its process at its second horizon with no result."""
+"""Stand-ins for the chain forecast (dtaostats.forecast.runner.chain_run, which calls
+dtaostats.chain.forecast.forecast), with its arguments, its checkpoint calls and the parts of its result the runner
+reads, for the runner and loop tests. Each is a module-level function (the runner's child processes import it by
+name): fast returns at once; gated holds before each horizon until the test creates the file <gate>/<horizon> (at
+most GATE_SECONDS, then it fails); failing raises at its second horizon; crashing ends its process at its second
+horizon with no result; stepped returns at once and names the keyword arguments it got in its assumptions. Each
+takes step_k as chain_run does."""
 
 import os
 import time
@@ -55,13 +57,13 @@ def _reach(parent, scenario, horizon, checkpoint):
         checkpoint(horizon, {n: cells(scenario, horizon, n) for n in listed(parent)}, root_sell(scenario, horizon))
 
 
-def fast(parent, scenario, horizons, checkpoint=None):
+def fast(parent, scenario, horizons, checkpoint=None, step_k=1):
     for horizon in horizons:
         _reach(parent, scenario, horizon, checkpoint)
     return _result(parent, scenario, horizons)
 
 
-def gated(parent, scenario, horizons, checkpoint=None, gate=None):
+def gated(parent, scenario, horizons, checkpoint=None, gate=None, step_k=1):
     for horizon in horizons:
         deadline = time.monotonic() + GATE_SECONDS
         while not os.path.exists(os.path.join(gate, str(horizon))):
@@ -72,15 +74,21 @@ def gated(parent, scenario, horizons, checkpoint=None, gate=None):
     return _result(parent, scenario, horizons)
 
 
-def failing(parent, scenario, horizons, checkpoint=None):
+def failing(parent, scenario, horizons, checkpoint=None, step_k=1):
     _reach(parent, scenario, horizons[0], checkpoint)
     if len(horizons) > 1:
         raise ArithmeticError(f"a stand-in fault in {scenario}")
     return _result(parent, scenario, horizons)
 
 
-def crashing(parent, scenario, horizons, checkpoint=None):
+def crashing(parent, scenario, horizons, checkpoint=None, step_k=1):
     _reach(parent, scenario, horizons[0], checkpoint)
     if len(horizons) > 1:
         os._exit(3)
     return _result(parent, scenario, horizons)
+
+
+def stepped(parent, scenario, horizons, checkpoint=None, **kwargs):
+    result = fast(parent, scenario, horizons, checkpoint)
+    result["assumptions"] = (f"kwargs {sorted(kwargs.items())}",)
+    return result
