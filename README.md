@@ -22,15 +22,19 @@ current site).
 ## Quick start
 
 ```sh
-DTAOSTATS_NODE=ws://your-node:9944 docker compose up -d --build
+docker compose up -d --build
 docker compose logs -f
 ```
 
-The node is the only thing the container contacts at runtime; it needs no
-other network access (building the image needs the `python:3.12-slim` base
-image and numpy from PyPI). For a node on the same host use
-`DTAOSTATS_NODE=ws://host.docker.internal:9944`; without `DTAOSTATS_NODE`
-the public endpoint `wss://entrypoint-finney.opentensor.ai:443` is used.
+It reads from a subtensor node on this host at port 9944 (reached from the
+container as `host.docker.internal:9944`); set `DTAOSTATS_NODE` for another
+one, for example `DTAOSTATS_NODE=wss://entrypoint-finney.opentensor.ai:443`.
+The node is the only thing the container contacts at runtime.
+
+Building the image downloads from these domains:
+
+- Docker Hub, for the `python:3.12-slim` base image: `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`
+- PyPI, for numpy: `pypi.org`, `files.pythonhosted.org`
 
 ```
 2026-12-02 01:25:34 INFO dtaostats 0.1.0, node https://entrypoint-finney.opentensor.ai:443
@@ -60,7 +64,7 @@ python -m dtaostats --node ws://127.0.0.1:9944 --out data --loop   # keep updati
 
 | option | env | default | |
 |---|---|---|---|
-| `--node` | `DTAOSTATS_NODE` | `wss://entrypoint-finney.opentensor.ai:443` | RPC endpoint (`ws`, `wss`, `http`, `https`; a local node is best) |
+| `--node` | `DTAOSTATS_NODE` | `wss://entrypoint-finney.opentensor.ai:443` (compose: `ws://host.docker.internal:9944`) | RPC endpoint (`ws`, `wss`, `http`, `https`; a local node is best) |
 | `--out` | `DTAOSTATS_OUT` | `data` | output directory |
 | `--loop` | `DTAOSTATS_LOOP=1` | off | update on every new finalized block |
 | `--interval` | `DTAOSTATS_INTERVAL` | `12` | seconds between checks for a new finalized block |
