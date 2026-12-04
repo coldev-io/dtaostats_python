@@ -51,7 +51,7 @@ The forecast runs the chain forward with the chain's own integer arithmetic, 360
 
 | | measured on golden block 2 (Resources) |
 |---|---|
-| update frequency | Every finalized block: its fields take 0.1 s of computing after the reads (`--once`, Resources). The forecast is its own cycle, one run at a time from the newest block written: on one core a run to 4 weeks took 42.5 to 58.1 s (miners_hold) and 57.1 to 71.0 s (miners_sell) in single timing runs; the two run side by side, and in the measured start the first run took 61 s. A loop's first block waits for that first run (Logs). A file keeps the last finished run whole until the next one has finished. |
+| update frequency | Every finalized block: its fields take 0.1 s of computing after the reads (`--once`, which writes no forecast cells; Resources). The forecast is its own cycle, one run at a time from the newest block written: on one core a run to 4 weeks took 42.5 to 58.1 s (miners_hold) and 57.1 to 71.0 s (miners_sell) in single timing runs; the two run side by side, and in the measured start the first run took 61 s. A loop's first block waits for that first run (Logs). A file keeps the last finished run whole until the next one has finished. |
 | node use | The default node is the one on this machine, `http://127.0.0.1:9944` (compose; the code itself has no default). A block is 3 POSTs (16 requests, 0.628 MB received), all read at that block's hash, so no file mixes two blocks. `REQUEST_SPACING` paces them: 0 s by default on your own node, at least 2 s on the public endpoints. |
 | install | `docker compose up -d` builds two images: the writer on `python:3.12-slim` and the page on `nginx:1.30.8-alpine-slim`, both pinned by digest. The writer uses the Python standard library only, with 0 packages to install; the tests add pytest 9.2.0 and its 4 dependencies, all hash-pinned (Tests). |
 | logging | One INFO line per block: the block number, the POSTs and requests, MB received, the read, compute and total seconds, the forecast's age, the rows, the self-check result and the count of undefined values (Logs). docs/design.md lists every WARN and ERROR line. |
@@ -253,7 +253,7 @@ Q = (1 - phi)^(-1 / w2), X1 = 1 / (1 + stakef x Q), X2 = 1 + X1 x (Q - 1), and w
 abought = alpha_in x X1^e x (1 - X2^-e) and underwater = abought < adebt; w2 is the pool's quote weight. When
 tao_in = 0 or w2 is not between 0 and 1 they are undefined: 0 (`False` for underwater), named in the WARN line.
 
-The contract is `schema/dtaostats.schema.json` (sha12 73ad66fc6f91; the frontend keeps its own wording of it):
+The contract is `schema/dtaostats.schema.json` (sha12 73ad66fc6f91; the frontend keeps its own wording of it; the schema and `tests/check_schema.py` still describe ROOT_SELL=none, which this program refuses at start):
 `tests/check_schema.py --p2` on the golden-2 JSON gives `block=9631888 subnets=128 keys=9367 mismatches=0`,
 and the site's capture passes in schema-only mode (`tests/test_schema.py`). Both files are written to a temp
 file and renamed into place: a reader never sees a partial file; a failed run keeps the last good files.
@@ -314,7 +314,7 @@ Measured on golden block 2 with the defaults on 12-04, on the stand-in node. Sou
 
 | what | measured |
 |---|---|
-| a block | 3 POSTs, 16 HTTP requests, 0.628 MB received, 0.1 s computing (`compute_s` in 3 of 3 `--once` runs on the recorded answers over loopback; a loop's first block also waits for the first forecast run, Logs) |
+| a block | 3 POSTs, 16 HTTP requests, 0.628 MB received, 0.1 s computing (`compute_s` in 3 of 3 `--once` runs on the recorded answers over loopback; `--once` writes no forecast cells, and a later loop block, which adds them from the newest finished run, was not timed; a loop's first block also waits for the first forecast run, Logs) |
 | disk | a block's JSON with every forecast cell is 370,262 B, so the 7,200 in `blocks/` take about 2.67 GB (2.48 GiB); the latest pair adds the JSON and a CSV of 194,618 B |
 | CPU and memory | after the first file, as the next run went on: 200.36% CPU at 77.11MiB and 200.33% CPU at 77.41MiB (docker stats); the container's peak 83.9 MiB of its 1 GiB (cgroup memory.peak). Before this release, with the exact engine and three scenarios: 3.0 to 3.1 cores (docker stats every 20 s: 300.4% min, 301.9% median, 313.9% max of the 400% allowed), one for each scenario; the container's peak 94.3 MiB, 9.2% of its 1 GiB limit, with the loop and all three scenarios running (cgroup memory.peak); peak resident (VmHWM): the writer 39 MB, each scenario 24.5 to 24.7 MB at 1 day (about 35 MB at 1 week in a timing run), the resource tracker 17 MB |
 | the forecast's time | at the default step, to 4 weeks, on one core: 42.5 to 58.1 s (miners_hold) and 57.1 to 71.0 s (miners_sell), two single timing runs each (`tools/ff/`); with both side by side in the stack, the first run took 61 s and the first file came 64 s after the start (median of 3) |

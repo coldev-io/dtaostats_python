@@ -53,8 +53,9 @@ measured.
   observed number depends on these.
 - Each field's schema description names the selling scenario it assumes (`sell_scenario`): the four legacy yields
   and every new field assume none, except the `sim` cells (`miners_hold`: root, `miners_sell`: root_miner) and
-  `totals.root_sell_tao_per_block` (root); the price drops and the net 4-week yield follow `ROOT_SELL`; `yield_4wpct`
-  and the estimated 4-week yield follow `ROOT_SELL` and `MINER_SELL` (root_miner by default; `meta.sell_scenario`).
+  `totals.root_sell_tao_per_block` (root); the price drops and the net 4-week yield come from
+  `miners_hold` (`ROOT_SELL=all` is the only accepted value); `yield_4wpct` and the estimated 4-week yield
+  follow `MINER_SELL` (root_miner by default; `meta.sell_scenario`).
 
 **Exact checks.** Bit-equal, at spec 497 at both ends with no migration in between:
 
