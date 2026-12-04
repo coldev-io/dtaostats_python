@@ -71,6 +71,21 @@ websocket to that URL. The code has no other URL, no public fallback, no DNS
 lookups for other names and no telemetry; `tests/test_complete.py` checks
 the code and the compose file for other hosts. The healthcheck reads a local
 file. Logs show node URLs as scheme://host:port only.
+
+Measured on the image:
+* **`docker compose up -d` with no settings**, the node forwarded to the
+  host's 127.0.0.1:9944. strace attached to the container's process before
+  its first connection and recorded `connect()` for about 16 blocks. There
+  was one call, to 127.0.0.1:9944, and nothing else, DNS included. The
+  container was healthy, with the first files 8.8 s after start and
+  2.3-2.5 s per block.
+* **`scripts/lockdown_check.sh`** (`DTAOSTATS_URL` set to the public archive
+  for this test only, its IP pinned in /etc/hosts). The firewall let out
+  only that IP:443. tcpdump started before the backend, and over 12 blocks
+  it recorded one TCP SYN, to that address, and 0 UDP packets. The DROP
+  counter stayed at 0. The other packets were ARP and the kernel's IPv6
+  router solicitations. First files after 13.5 s (10.4 s read over the
+  internet), then 2.7-3.2 s per block (read 1.1-1.3 s).
 The storage layout is declared in `storage.py` and checked against the
 spec-497 and spec-498 metadata (`tests/test_storage_schema.py`). `rpc.py` reconnects once
 per dropped connection (`tests/test_rpc.py`).

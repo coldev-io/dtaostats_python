@@ -26,18 +26,23 @@ DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) docker compose up -d
 * **Node.** The default is the archive node on the same host, port 9944
   (`ws://127.0.0.1:9944`; the backend uses the host network). It is the only
   connection the backend makes. Another node: `DTAOSTATS_URL=ws://…`.
-* **Build needs:** `docker.io` (the `python:3.12-slim` image), `pypi.org`
-  and `files.pythonhosted.org` (websockets and numpy wheels). `--profile web`
-  also pulls `nginx:stable-alpine` from `docker.io`.
+* **Build needs:** Docker Hub for `python:3.12-slim` (`registry-1.docker.io`,
+  `auth.docker.io` and its blob CDN `production.cloudfront.docker.com`), and
+  `pypi.org` and `files.pythonhosted.org` for the websockets and numpy
+  wheels. These are the DNS names a `--no-cache --pull` build looked up.
+  `--profile web` also pulls `nginx:stable-alpine` from Docker Hub.
 * **Runtime needs only your node:** no other host, no DNS lookup for
   `127.0.0.1`, no telemetry. The healthcheck reads a local file.
+  `scripts/lockdown_check.sh NODE_URL` shows this. It runs the image behind
+  a firewall that lets out only the node's IP:port, records every packet,
+  and lists the connection attempts.
 * **Bridge network instead of host network:** in `docker-compose.yml`,
   delete `network_mode: host`, uncomment `extra_hosts`, and set
   `DTAOSTATS_URL=ws://host.docker.internal:9944`. The node must listen on
   `0.0.0.0`, and the firewall must let the docker bridge reach port 9944.
 
-The first files are written about 6 s after start (one full read, ~20 MB,
-then the forecast). After that `./out/dtaostats.{json,csv}` are rewritten
+The first files are written about 6-9 s after start (one full read of
+~20 MB, then the forecast). After that `./out/dtaostats.{json,csv}` are rewritten
 for every finalized block in about 2 s, so each block is done well before the
 next one arrives 12 s later:
 
