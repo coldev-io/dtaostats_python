@@ -343,6 +343,27 @@ def main_on_the_golden_node(monkeypatch, tmp_path, argv, url=URL, **env):
     return main.main(argv), node
 
 
+@pytest.mark.parametrize("argv", [["--once"], ["--block", str(BLOCK)]], ids=["once", "block-n"])
+def test_once_and_block_n_write_one_block_and_run_no_forecast(tmp_path, monkeypatch, argv):
+    """--once and --block N keep today's behaviour: one block, written at once, and no forecast. No forecast handle
+    is made and no forecast function runs (each would raise here); the file shows no forecast (meta.forecast null,
+    "sim" pending, no row has a sim group), with FORECAST_STEP at its default 1800."""
+    def no_forecast(*args, **kwargs):
+        raise AssertionError("--once and --block N run no forecast")
+
+    monkeypatch.setattr(main.runner, "Forecast", no_forecast)
+    monkeypatch.setattr(main.runner, "chain_run", no_forecast)
+    monkeypatch.setattr(main.runner.chain, "forecast", no_forecast)
+    code, _ = main_on_the_golden_node(monkeypatch, tmp_path, [*argv, "--selfcheck-netuid", "72"])
+    assert code == 0
+    folder = tmp_path if argv == ["--once"] else tmp_path / "past" / str(BLOCK)
+    doc = json.loads((folder / "dtaostats.json").read_text())
+    assert doc["block"] == BLOCK and doc["meta"]["settings"]["forecast_step"] == config.DEFAULT_FORECAST_STEP
+    assert doc["meta"]["forecast"] is None and "sim" in doc["meta"]["model_pending"]
+    assert not any("sim" in row for key, row in doc.items() if key.startswith("sn"))
+    assert not (tmp_path / "state" / "forecast.json").exists()
+
+
 def test_block_n_runs_once_at_that_block_with_the_bytes_of_once(tmp_path, monkeypatch):
     """--block N reads the hash of block N (chain_getBlockHash) instead of the finalized head and writes its two
     files to <OUT_DIR>/past/<N>/; at the golden block they are --once's: the CSV byte for byte, the JSON but for
