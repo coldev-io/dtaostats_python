@@ -1,0 +1,160 @@
+name: coldev-p2  # on the shared build host, every compose project and container name starts with coldev-
+
+# The page: the frontend's image, built from its copy in web/, with the frontend's runtime hardening (its compose
+# file). web and web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no
+# capability.
+x-web: &web
+  build:
+    # The frontend at its final commit 4bd732b8300c, vendored byte for byte in web/ (README, Running): the page
+    # builds with no network but its base image. The override stays, for a sibling clone
+    # (P1_CONTEXT=../dtaostats_frontend).
+    context: "${P1_CONTEXT-./web}"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+    interval: 30s
+    timeout: 3s
+    retries: 3
+    start_period: 5s
+
+services:
+  # The writer, in a loop: every finalized block in order (no command: the image's entrypoint without --once). Host
+  # networking, so the default node is the subtensor node's RPC port on this machine; it publishes no port.
+  backend:
+    build: .
+    network_mode: host
+    environment:
+      # The one deploy default of the node: the code has none, so nothing reaches a node by accident. "-", not ":-":
+      # a value set but empty stays empty, and the program refuses it (exit 2). A node next door: set NODE_URL
+      # (http://, https://, ws://, wss:// or host:port such as 0:9944).
+      # LOG_LEVEL passes through when set (default INFO).
+      NODE_URL: "${NODE_URL-http://127.0.0.1:9944}"
+      REQUEST_SPACING: "${REQUEST_SPACING-0.0}"
+      POLL_SECONDS: "${POLL_SECONDS-1.0}"
+      RETENTION_BLOCKS: "${RETENTION_BLOCKS-7200}"
+      CATCH_UP_BLOCKS: "${CATCH_UP_BLOCKS-100}"
+      HORIZONS: "${HORIZONS-7200,50400,201600}"
+      FORECAST_STEP: "${FORECAST_STEP-360}"
+      SIM_WORKERS: "${SIM_WORKERS-3}"
+      LOG_LEVEL:
+      # the eight modelling choices (README, Modelling choices): each passes through when set; unset, the default
+      ALPHA_OUT:
+      ALPHA_HELD:
+      ALPHA_BURNED:
+      ROOT_PROP:
+      BURN_PCT:
+      YIELD_BASE:
+      ROOT_SELL:
+      MINER_SELL:
+    volumes:
+      - data:/data
+    read_only: true  # the program writes only to the /data volume
+    healthcheck:
+      # the writer is alive: dtaostats.json younger than 300 s (25 blocks; one block at the public floor takes ~30 s)
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/data/dtaostats.json') > 300)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 300s
+      retries: 3
+    stop_grace_period: 90s  # after SIGTERM no request, retry or wait; a request in flight ends within its 60 s timeout
+    mem_limit: 1g
+    restart: unless-stopped
+
+  # The page serves the writer's two files from the shared volume. DATA_URL is left out on purpose: the page
+  # then asks no other server.
+  web:
+    <<: *web
+    volumes:
+      - data:/srv/data:ro
+    # CHANGE THE PORT HERE, or PORT=8081 docker compose up -d: the host port of the page (8080 inside)
+    ports:
+      - "${PORT:-8080}:8080"
+    restart: unless-stopped
+
+  # The stack smoke (README, Running). Its build is offline once both base images are present:
+  #   docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
+  #   docker compose -p coldev-p2-smoke --profile smoke down -v
+  # The last `smoke` is load-bearing: without it, `up` also starts backend (the live node) and web (port 8080).
+  # node-standin answers with the golden-2 recorded answers; backend-smoke runs the writer once against it; web-smoke
+  # serves what it wrote; smoke checks the served files against the golden pins. All four are on the network smoke
+  # alone, which has no way out, and publish no port. The files are in memory: web-smoke holds the volume from the
+  # start, so they outlive backend-smoke.
+  node-standin:
+    profiles: ["smoke"]
+    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    user: "65534:65534"
+    read_only: true
+    working_dir: /repo
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/repo:ro
+    command: ["python", "-m", "tests.golden_node", "8765", "0.0.0.0"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8765), 1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - smoke
+
+  backend-smoke:
+    profiles: ["smoke"]
+    build: .
+    read_only: true
+    environment:
+      NODE_URL: http://node-standin:8765
+      REQUEST_SPACING: "2.0"  # the golden run's pacing, so the smoke's wall_seconds bound holds
+    command: ["--once", "--selfcheck-netuid", "72"]
+    volumes:
+      - smoke-data:/data
+    depends_on:
+      node-standin:
+        condition: service_healthy
+    networks:
+      - smoke
+
+  web-smoke:
+    <<: *web
+    profiles: ["smoke"]
+    volumes:
+      - smoke-data:/srv/data:ro
+    networks:
+      - smoke
+
+  smoke:
+    profiles: ["smoke"]
+    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    user: "65534:65534"
+    read_only: true
+    working_dir: /repo
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/repo:ro
+    command: ["python", "-m", "tests.stack_smoke", "http://web-smoke:8080"]
+    depends_on:
+      backend-smoke:
+        condition: service_completed_successfully
+      web-smoke:
+        condition: service_healthy
+    networks:
+      - smoke
+
+networks:
+  smoke:
+    internal: true
+
+volumes:
+  data:
+  smoke-data:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=16m

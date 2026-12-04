@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<title>dtaostats</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a id="skip" href="#filter">skip the rows: go to the last prompt</a>
+<div class="prompt">(.venv) root@dtaostats.io:/var/www/html# date --utc</div>
+<div class="output"><span id="date"></span><span id="status" class="problem" role="status"></span></div>
+<div class="prompt">(.venv) root@dtaostats.io:/var/www/html# python tokenomics.py --step 20</div>
+<div id="lines" role="table">
+<div id="linehead" role="row"></div>
+<div id="linebody" role="rowgroup"></div>
+</div>
+<table id="subnets" hidden>
+<thead><tr></tr></thead>
+<tbody></tbody>
+</table>
+<noscript><div class="output">A script of this page draws the table. Without scripts, the numbers are in <a href="dtaostats.csv">the CSV file</a> and <a href="dtaostats.json">the JSON file</a>.</div></noscript>
+<div id="nomatch" class="output" role="status" hidden></div>
+<div id="summary" class="output"></div>
+<div class="output"><a id="straight" href="?table" title="show the rows as a table with straight columns, a header that stays in view and the subnet number at the left; or as the lines of text again"></a></div>
+<div class="output"><a id="more" href="?sim" title="show or hide the columns of the simulated yield of α under each sell scenario" hidden></a></div>
+<div class="prompt">(.venv) root@dtaostats.io:/var/www/html# echo "$DISCLAIMER"</div>
+<p id="disclaimer">The information presented here does not constitute financial advice, and may contain errors. Use at your own risk, do your own research. For detailed calculations please use the numbers in the CSV at <a href="dtaostats.csv">dtaostats.csv</a> or the JSON at <a href="dtaostats.json">dtaostats.json</a>, as they have more decimals than those presented here.</p>
+<div class="prompt"><label for="filter">(.venv) root@dtaostats.io:/var/www/html# </label><input id="filter" type="text" placeholder=" " autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Show only these subnets: numbers, or parts of names" title="type subnet numbers or parts of names to show only those rows; Esc shows all again; help and Enter lists the words this prompt takes"></div>
+<div id="tip" role="status" hidden></div>
+</body>
+</html>

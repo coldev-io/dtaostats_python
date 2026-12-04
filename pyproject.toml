@@ -1,0 +1,5 @@
+# Nothing installs this package: the image copies dtaostats/ and runs `python -m dtaostats`, and the
+# tests run from the source tree. So there is no build system; this file holds the pytest settings.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

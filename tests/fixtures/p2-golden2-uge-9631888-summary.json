@@ -1,0 +1,14 @@
+{
+ "alpha_rao_by_source": {},
+ "alpha_rao_total": 0,
+ "block": 9631888,
+ "cite": "pallets/subtensor/src/lib.rs:4294; subnets/gamma.rs:242-262, :311-313 (v497 24e1fc7b12ea)",
+ "count": 0,
+ "entries": [],
+ "error": null,
+ "fake": false,
+ "hash": "0x8c6b76d909f26b1ef838c491a1761d4b05ed058432ce986a0660ad2ff82c6c7e",
+ "item": "SubtensorModule.UnconvertedGammaEmission (Identity netuid, Identity target) -> AlphaBalance u64",
+ "note": "SubtensorModule.UnconvertedGammaEmission prefix walk at golden block 2, read from the node at the block's hash; entries = [source netuid, target netuid, alpha rao]; no key or account bytes",
+ "prefix_equals_pair3": true
+}

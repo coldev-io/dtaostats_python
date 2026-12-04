@@ -1,0 +1,682 @@
+{
+ "child": {
+  "block": 9632520,
+  "hash": "0xd84d145c9eb6336e156b3805b3069359a881428a543ecc1bd7d1ae19988c947c",
+  "parentHash": "0xc82f7bfcf9b325cb7ae4418c8692a9e16bd1173dbfc3aee7e26d20c2b9d26700"
+ },
+ "child_events": {
+  "by_name": {
+   "Balances.Deposit": 153,
+   "Balances.Issued": 1,
+   "Balances.Transfer": 4,
+   "Balances.Unreserved": 1,
+   "Balances.Withdraw": 3,
+   "Proxy.ProxyExecuted": 2,
+   "SubtensorModule.IncentiveAlphaEmittedToMiners": 2,
+   "SubtensorModule.StakeAdded": 2,
+   "SubtensorModule.StakeMoved": 1,
+   "SubtensorModule.StakeRemoved": 2,
+   "SubtensorModule.TimelockedWeightsCommitted": 4,
+   "SubtensorModule.TimelockedWeightsRevealed": 12,
+   "SubtensorModule.WeightsSet": 13,
+   "System.ExtrinsicSuccess": 10,
+   "TransactionPayment.TransactionFeePaid": 8
+  },
+  "sn107_first_attribute_or_netuid_field": [
+   {
+    "attributes": [
+     107,
+     2
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 1,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 2,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     58
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 3,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 4,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     50
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 5,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 6,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     31
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 7,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 8,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     4
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 9,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 10,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     0
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 11,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 12,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     7
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 13,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 14,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     33
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 15,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 16,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     43
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 17,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 18,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     2
+    ],
+    "event": "SubtensorModule.WeightsSet",
+    "index": 19,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": [
+     107,
+     "<account>"
+    ],
+    "event": "SubtensorModule.TimelockedWeightsRevealed",
+    "index": 20,
+    "phase": "Initialization"
+   },
+   {
+    "attributes": {
+     "emissions": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1634906804,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      868730503,
+      0,
+      0,
+      1817027253,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2018377982,
+      633280157,
+      0,
+      0,
+      0,
+      0,
+      569952138,
+      0,
+      0,
+      0,
+      1471158756,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2488525952,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      703103387,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      460439809,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1191865901,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      513119299,
+      0,
+      0,
+      2766116685,
+      106251826896,
+      0,
+      0,
+      2240638908,
+      3072033061,
+      0,
+      0,
+      1070036354,
+      0,
+      1323393338,
+      964534483,
+      0,
+      780547524,
+      0,
+      0,
+      0
+     ],
+     "netuid": 107
+    },
+    "event": "SubtensorModule.IncentiveAlphaEmittedToMiners",
+    "index": 175,
+    "phase": "Initialization"
+   }
+  ],
+  "total": 218
+ },
+ "globals": {
+  "child": {
+   "Balances.TotalIssuance": 11785489435544431,
+   "SubtensorModule.EmissionBarQuantile": {
+    "bits": 13835058055282163712
+   },
+   "SubtensorModule.EmissionBarRank": 48,
+   "SubtensorModule.EmissionGateBar": {
+    "bits": 87618106893674728
+   },
+   "SubtensorModule.EmissionGateExponent": {
+    "bits": 55340232221128654848
+   },
+   "SubtensorModule.GammaEnabled": true,
+   "SubtensorModule.MaxEpochsPerBlock": 2,
+   "SubtensorModule.NetworkImmunityPeriod": 432000,
+   "SubtensorModule.NetworkRegistrationStartBlock": 6573966,
+   "SubtensorModule.SubnetMovingAlpha": {
+    "bits": 1288490
+   },
+   "SubtensorModule.TaoInRefundDeploymentBlock": 8334450,
+   "SubtensorModule.TaoUsdPrice": {
+    "accepted": 180405136442,
+    "fed_at": 9632517,
+    "feed": 180405136442
+   },
+   "SubtensorModule.TaoWeight": 3320413933267719290,
+   "SubtensorModule.TotalIssuance": 11785489435544431,
+   "SubtensorModule.TotalStake": 7492689696569961,
+   "Timestamp.Now": 1796194308000
+  },
+  "deltas": {
+   "Balances.TotalIssuance": {
+    "child": 11785489435544431,
+    "child_minus_parent": 497878654,
+    "parent": 11785488937665777,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.EmissionGateBar": {
+    "child": 87618106893674728,
+    "child_minus_parent": -94726161754556,
+    "parent": 87712833055429284,
+    "rule": "child - parent of the decoded value (fixed-point raw bits)"
+   },
+   "SubtensorModule.TotalIssuance": {
+    "child": 11785489435544431,
+    "child_minus_parent": 497878654,
+    "parent": 11785488937665777,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.TotalStake": {
+    "child": 7492689696569961,
+    "child_minus_parent": -1825584128,
+    "parent": 7492691522154089,
+    "rule": "child - parent of the decoded value"
+   },
+   "Timestamp.Now": {
+    "child": 1796194308000,
+    "child_minus_parent": 11999,
+    "parent": 1796194296001,
+    "rule": "child - parent of the decoded value"
+   }
+  },
+  "parent": {
+   "Balances.TotalIssuance": 11785488937665777,
+   "SubtensorModule.EmissionBarQuantile": {
+    "bits": 13835058055282163712
+   },
+   "SubtensorModule.EmissionBarRank": 48,
+   "SubtensorModule.EmissionGateBar": {
+    "bits": 87712833055429284
+   },
+   "SubtensorModule.EmissionGateExponent": {
+    "bits": 55340232221128654848
+   },
+   "SubtensorModule.GammaEnabled": true,
+   "SubtensorModule.MaxEpochsPerBlock": 2,
+   "SubtensorModule.NetworkImmunityPeriod": 432000,
+   "SubtensorModule.NetworkRegistrationStartBlock": 6573966,
+   "SubtensorModule.SubnetMovingAlpha": {
+    "bits": 1288490
+   },
+   "SubtensorModule.TaoInRefundDeploymentBlock": 8334450,
+   "SubtensorModule.TaoUsdPrice": {
+    "accepted": 180405136442,
+    "fed_at": 9632517,
+    "feed": 180405136442
+   },
+   "SubtensorModule.TaoWeight": 3320413933267719290,
+   "SubtensorModule.TotalIssuance": 11785488937665777,
+   "SubtensorModule.TotalStake": 7492691522154089,
+   "Timestamp.Now": 1796194296001
+  }
+ },
+ "note": "SN107's epoch facts at pair 3, from the pair's own decode (sources); no key or account bytes. The forecast's light branch builds its explicit outcomes from these.",
+ "parent": {
+  "block": 9632519,
+  "hash": "0xc82f7bfcf9b325cb7ae4418c8692a9e16bd1173dbfc3aee7e26d20c2b9d26700"
+ },
+ "sn107": {
+  "child": {
+   "AlphaAssets.AlphaBurned": 406798248425394,
+   "AlphaAssets.AlphaRecycled": 11734985593107,
+   "AlphaAssets.TotalAlphaIssuance": 1784221748822615,
+   "SubtensorModule.BlocksSinceLastStep": 0,
+   "SubtensorModule.EMAPriceHalvingBlocks": 201600,
+   "SubtensorModule.FirstEmissionBlockNumber": 7507839,
+   "SubtensorModule.LastEpochBlock": 9632520,
+   "SubtensorModule.LastMechansimStepBlock": 9632520,
+   "SubtensorModule.MinerBurned": {
+    "bits": 0
+   },
+   "SubtensorModule.NetworkRegisteredAt": 7457580,
+   "SubtensorModule.NetworkRegistrationAllowed": true,
+   "SubtensorModule.NetworksAdded": true,
+   "SubtensorModule.PendingEpochAt": 0,
+   "SubtensorModule.PendingGammaEmission": 0,
+   "SubtensorModule.PendingOwnerCut": 0,
+   "SubtensorModule.PendingRootAlphaDivs": 0,
+   "SubtensorModule.PendingServerEmission": 0,
+   "SubtensorModule.PendingValidatorEmission": 0,
+   "SubtensorModule.RootProp": {
+    "bits": 1148283895
+   },
+   "SubtensorModule.SubnetAlphaIn": 880386556978312,
+   "SubtensorModule.SubnetAlphaInEmission": 267355768,
+   "SubtensorModule.SubnetAlphaOut": 1881529371478902,
+   "SubtensorModule.SubnetAlphaOutEmission": 1000000000,
+   "SubtensorModule.SubnetEmissionEnabled": true,
+   "SubtensorModule.SubnetEmissionWeights": [
+    0,
+    0,
+    3320329489486196244,
+    7563207292111677685,
+    7563207292111677686
+   ],
+   "SubtensorModule.SubnetEpochIndex": 26692,
+   "SubtensorModule.SubnetExcessTao": 7541549,
+   "SubtensorModule.SubnetFastMovingPrice": {
+    "bits": 373473849421360982
+   },
+   "SubtensorModule.SubnetGammaEmission": [],
+   "SubtensorModule.SubnetGammaEnabled": false,
+   "SubtensorModule.SubnetGammaPrice": {
+    "bits": 371200427461820645
+   },
+   "SubtensorModule.SubnetLocked": 498986600980,
+   "SubtensorModule.SubnetMechanism": 1,
+   "SubtensorModule.SubnetMovingPrice": {
+    "bits": 87502039
+   },
+   "SubtensorModule.SubnetOwnerCutAccrued": 481639504911899,
+   "SubtensorModule.SubnetProtocolAlpha": 537840254809085,
+   "SubtensorModule.SubnetRootSellTao": 0,
+   "SubtensorModule.SubnetTAO": 17720388207571,
+   "SubtensorModule.SubnetTaoInEmission": 5381327,
+   "SubtensorModule.SubtokenEnabled": true,
+   "SubtensorModule.Tempo": 360,
+   "Swap.BalancerAlphaReservoir": 0,
+   "Swap.BalancerTaoReservoir": 0,
+   "Swap.FeeRate": 33,
+   "Swap.SwapBalancer": {
+    "quote": 499999773257043059
+   }
+  },
+  "deltas": {
+   "AlphaAssets.TotalAlphaIssuance": {
+    "child": 1784221748822615,
+    "child_minus_parent": 1267355768,
+    "parent": 1784220481466847,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.BlocksSinceLastStep": {
+    "child": 0,
+    "child_minus_parent": -359,
+    "parent": 359,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.LastEpochBlock": {
+    "child": 9632520,
+    "child_minus_parent": 360,
+    "parent": 9632160,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.LastMechansimStepBlock": {
+    "child": 9632520,
+    "child_minus_parent": 360,
+    "parent": 9632160,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.PendingOwnerCut": {
+    "child": 0,
+    "child_minus_parent": -64618356498,
+    "parent": 64618356498,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.PendingRootAlphaDivs": {
+    "child": 0,
+    "child_minus_parent": -39354676889,
+    "parent": 39354676889,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.PendingServerEmission": {
+    "child": 0,
+    "child_minus_parent": -147190821392,
+    "parent": 147190821392,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.PendingValidatorEmission": {
+    "child": 0,
+    "child_minus_parent": -107836144376,
+    "parent": 107836144376,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.RootProp": {
+    "child": 1148283895,
+    "child_minus_parent": -386,
+    "parent": 1148284281,
+    "rule": "child - parent of the decoded value (fixed-point raw bits)"
+   },
+   "SubtensorModule.SubnetAlphaIn": {
+    "child": 880386556978312,
+    "child_minus_parent": -107324238,
+    "parent": 880386664302550,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetAlphaInEmission": {
+    "child": 267355768,
+    "child_minus_parent": -90,
+    "parent": 267355858,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetAlphaOut": {
+    "child": 1881529371478902,
+    "child_minus_parent": 1374680006,
+    "parent": 1881527996798896,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetEpochIndex": {
+    "child": 26692,
+    "child_minus_parent": 1,
+    "parent": 26691,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetExcessTao": {
+    "child": 7541549,
+    "child_minus_parent": -2050,
+    "parent": 7543599,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetFastMovingPrice": {
+    "child": 373473849421360982,
+    "child_minus_parent": -2519181329095,
+    "parent": 373476368602690077,
+    "rule": "child - parent of the decoded value (fixed-point raw bits)"
+   },
+   "SubtensorModule.SubnetGammaPrice": {
+    "child": 371200427461820645,
+    "child_minus_parent": 110216305964,
+    "parent": 371200317245514681,
+    "rule": "child - parent of the decoded value (fixed-point raw bits)"
+   },
+   "SubtensorModule.SubnetMovingPrice": {
+    "child": 87502039,
+    "child_minus_parent": -289,
+    "parent": 87502328,
+    "rule": "child - parent of the decoded value (fixed-point raw bits)"
+   },
+   "SubtensorModule.SubnetOwnerCutAccrued": {
+    "child": 481639504911899,
+    "child_minus_parent": 179995422,
+    "parent": 481639324916477,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetProtocolAlpha": {
+    "child": 537840254809085,
+    "child_minus_parent": 374680006,
+    "parent": 537839880129079,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetTAO": {
+    "child": 17720388207571,
+    "child_minus_parent": 12922876,
+    "parent": 17720375284695,
+    "rule": "child - parent of the decoded value"
+   },
+   "SubtensorModule.SubnetTaoInEmission": {
+    "child": 5381327,
+    "child_minus_parent": 3,
+    "parent": 5381324,
+    "rule": "child - parent of the decoded value"
+   }
+  },
+  "parent": {
+   "AlphaAssets.AlphaBurned": 406798248425394,
+   "AlphaAssets.AlphaRecycled": 11734985593107,
+   "AlphaAssets.TotalAlphaIssuance": 1784220481466847,
+   "SubtensorModule.BlocksSinceLastStep": 359,
+   "SubtensorModule.EMAPriceHalvingBlocks": 201600,
+   "SubtensorModule.FirstEmissionBlockNumber": 7507839,
+   "SubtensorModule.LastEpochBlock": 9632160,
+   "SubtensorModule.LastMechansimStepBlock": 9632160,
+   "SubtensorModule.MinerBurned": {
+    "bits": 0
+   },
+   "SubtensorModule.NetworkRegisteredAt": 7457580,
+   "SubtensorModule.NetworkRegistrationAllowed": true,
+   "SubtensorModule.NetworksAdded": true,
+   "SubtensorModule.PendingEpochAt": 0,
+   "SubtensorModule.PendingGammaEmission": 0,
+   "SubtensorModule.PendingOwnerCut": 64618356498,
+   "SubtensorModule.PendingRootAlphaDivs": 39354676889,
+   "SubtensorModule.PendingServerEmission": 147190821392,
+   "SubtensorModule.PendingValidatorEmission": 107836144376,
+   "SubtensorModule.RootProp": {
+    "bits": 1148284281
+   },
+   "SubtensorModule.SubnetAlphaIn": 880386664302550,
+   "SubtensorModule.SubnetAlphaInEmission": 267355858,
+   "SubtensorModule.SubnetAlphaOut": 1881527996798896,
+   "SubtensorModule.SubnetAlphaOutEmission": 1000000000,
+   "SubtensorModule.SubnetEmissionEnabled": true,
+   "SubtensorModule.SubnetEmissionWeights": [
+    0,
+    0,
+    3320329489486196244,
+    7563207292111677685,
+    7563207292111677686
+   ],
+   "SubtensorModule.SubnetEpochIndex": 26691,
+   "SubtensorModule.SubnetExcessTao": 7543599,
+   "SubtensorModule.SubnetFastMovingPrice": {
+    "bits": 373476368602690077
+   },
+   "SubtensorModule.SubnetGammaEmission": [],
+   "SubtensorModule.SubnetGammaEnabled": false,
+   "SubtensorModule.SubnetGammaPrice": {
+    "bits": 371200317245514681
+   },
+   "SubtensorModule.SubnetLocked": 498986600980,
+   "SubtensorModule.SubnetMechanism": 1,
+   "SubtensorModule.SubnetMovingPrice": {
+    "bits": 87502328
+   },
+   "SubtensorModule.SubnetOwnerCutAccrued": 481639324916477,
+   "SubtensorModule.SubnetProtocolAlpha": 537839880129079,
+   "SubtensorModule.SubnetRootSellTao": 0,
+   "SubtensorModule.SubnetTAO": 17720375284695,
+   "SubtensorModule.SubnetTaoInEmission": 5381324,
+   "SubtensorModule.SubtokenEnabled": true,
+   "SubtensorModule.Tempo": 360,
+   "Swap.BalancerAlphaReservoir": 0,
+   "Swap.BalancerTaoReservoir": 0,
+   "Swap.FeeRate": 33,
+   "Swap.SwapBalancer": {
+    "quote": 499999773257043845
+   }
+  }
+ },
+ "sources": {
+  "addon-9632519-full.json": "710193edf426",
+  "pair-9632519-decoded.json": "6c05ad739911"
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "chain_getFinalizedHead": "0xc82f7bfcf9b325cb7ae4418c8692a9e16bd1173dbfc3aee7e26d20c2b9d26700",
+ "synthetic": true,
+ "why": "replay answer for the product's head call; the recorder read B by number"
+}

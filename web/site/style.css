@@ -1,0 +1,225 @@
+/* The look of dtaostats.io: a terminal session. Black page, green fixed-width text, grey prompt lines. */
+
+html {
+    background: black;
+    color-scheme: dark;
+    text-size-adjust: 100%;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    padding: 1em;
+    color: #0d0;
+    font: 9.5pt Courier, monospace;
+}
+
+/* Today's page starts with one empty line and ends with three. */
+body::before,
+body::after {
+    display: block;
+    white-space: pre;
+    content: "\A";
+}
+
+body::after {
+    content: "\A\A\A";
+}
+
+.prompt,
+.output {
+    white-space: pre;
+}
+
+.prompt {
+    color: #ddd;
+}
+
+.output {
+    font-weight: bold;
+}
+
+/* A warning is in reverse video, as a terminal has it: the two colours of its line change places. */
+.problem {
+    background: #0d0;
+    color: black;
+}
+
+a {
+    color: #0f0;
+    text-decoration: none;
+}
+
+/* A link that explains itself on hover shows it: the header links and the price. */
+a[title] {
+    font-weight: bold;
+    text-decoration: underline;
+}
+
+a:focus-visible {
+    outline: 1px dotted;
+}
+
+/* The first link of the page is for the keyboard: it is off the page until the Tab key reaches it. */
+#skip {
+    position: absolute;
+    left: -999em;
+}
+
+#skip:focus {
+    top: 0;
+    left: 1em;
+    background: black;
+}
+
+/* The first view is today's page as it is: the header and every row are lines of text. A row is as wide as its
+   characters, so its band ends where its text ends; the header is as wide as the longest row. */
+#lines {
+    width: max-content;
+}
+
+#linehead,
+#linebody > div {
+    white-space: pre;
+}
+
+#linebody > div {
+    width: max-content;
+    padding: 0.1em 0;
+    line-height: 1em;
+}
+
+/* The table is the same text, one cell per number: every cell holds its exact text, spaces included. */
+table {
+    border-collapse: collapse;
+    white-space: pre;
+}
+
+th,
+td {
+    padding: 0;
+    font-weight: normal;
+    text-align: right;
+}
+
+td {
+    padding: 0.1em 0;
+    line-height: 1em;
+}
+
+/* A cell that starts with the sign tying it to the cell before stays against that cell, as on today's page:
+   "1046.6/ 8.0" and "3095.9/368.3". */
+.joined {
+    text-align: left;
+}
+
+/* The header stays in view while the rows scroll under it. In the table the subnet number and its mark stay too
+   while the rows scroll sideways: the number is three characters wide, so the mark's place is 3ch. */
+#linehead,
+thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: black;
+}
+
+th:nth-child(-n+2),
+td:nth-child(-n+2) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: inherit;
+}
+
+th:nth-child(2),
+td:nth-child(2) {
+    left: 3ch;
+}
+
+thead th:nth-child(-n+2) {
+    z-index: 3;
+    background: black;
+}
+
+/* Rows come in bands of five. A sort may highlight rows; the row under the pointer and the picked row are lit.
+   A row of the table has a colour of its own in every band, for the cells that stay while the rows scroll. */
+#linebody > div,
+tbody tr {
+    cursor: crosshair;
+    scroll-margin-top: 2em;
+}
+
+tbody tr {
+    background: black;
+}
+
+#linebody > div:nth-child(10n+1),
+#linebody > div:nth-child(10n+2),
+#linebody > div:nth-child(10n+3),
+#linebody > div:nth-child(10n+4),
+#linebody > div:nth-child(10n+5),
+tbody tr:nth-child(10n+1),
+tbody tr:nth-child(10n+2),
+tbody tr:nth-child(10n+3),
+tbody tr:nth-child(10n+4),
+tbody tr:nth-child(10n+5) {
+    background: #333;
+}
+
+#linebody > div.highlight,
+tbody tr.highlight {
+    background: #444;
+}
+
+#linebody > div:hover,
+#linebody > div.picked,
+tbody tr:hover,
+tbody tr.picked,
+#disclaimer:hover {
+    background: #0f0;
+    color: black;
+}
+
+#linebody > div:hover a,
+#linebody > div.picked a,
+tbody tr:hover a,
+tbody tr.picked a,
+#disclaimer:hover a {
+    color: black;
+}
+
+/* The last prompt takes the filter. It is today's empty prompt until someone types: no box, and no caret while it
+   holds nothing. */
+#filter {
+    width: 40ch;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    outline: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+#filter:placeholder-shown {
+    caret-color: transparent;
+}
+
+#disclaimer {
+    margin: 0;
+    padding: 0.1em 0;
+    line-height: 1em;
+    cursor: crosshair;
+}
+
+/* What hovering shows with a mouse, for a finger or a keyboard: a line at the bottom of the window. */
+#tip {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 4;
+    padding: 0.3em 1em;
+    background: #0f0;
+    color: black;
+}

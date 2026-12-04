@@ -1,0 +1,1193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coldev.local/dtaostats.schema.json",
+  "title": "dtaostats.json",
+  "description": "Bittensor subnet pool statistics at one block, as dtaostats.io publishes them: top-level time and block, then one sn<netuid> row per subnet with today's 15 keys. The backend adds optional keys, each described as a P2 addition: every new per-subnet number sits in exactly one group (observed, next or sim), and the group is its label. Each new field names its sell_scenario; a new field defaults to none. meta is optional here, so that today's site files (no meta) validate for the parity check; every file the backend writes carries meta, and check_schema.py --p2 enforces it. Every decimal string has no leading zeros. The $id is an identifier only and is never fetched. This file is documentation and a test contract; nothing validates against it at run time. A copy may word the descriptions differently: check_schema.py --p2 on the backend's files is the test that it accepts every key the backend writes.",
+  "type": "object",
+  "required": [
+    "time",
+    "block"
+  ],
+  "properties": {
+    "time": {
+      "type": "number",
+      "description": "Seconds since 1970 UTC, a float: the time the file was WRITTEN, as on the site. The block's Timestamp.Now is meta.time. No csv column."
+    },
+    "block": {
+      "type": "integer",
+      "description": "Block number H of the statistics ('block #N' in the page summary line). No csv column."
+    },
+    "emission_gate_bar": {
+      "type": "number",
+      "description": "P2 addition: observed at block H. share. The emission gate bar theta (EmissionGateBar, U64F64; 0 = gate off). Its H+1 value is next.EmissionGateBar. sell_scenario: none."
+    },
+    "emission_gate_bar_bits": {
+      "$ref": "#/$defs/bits",
+      "description": "P2 addition: observed at block H. Raw twin of emission_gate_bar (U64F64 bits). sell_scenario: none."
+    },
+    "emission_bar_rank": {
+      "type": "integer",
+      "description": "P2 addition: observed at block H. EmissionBarRank N (u16, default 32; 0 = q-mass mode). sell_scenario: none."
+    },
+    "block_emission": {
+      "type": "number",
+      "description": "P2 addition: observed at block H. TAO per block: the block emission (runtime API get_block_emission). sell_scenario: none."
+    },
+    "block_emission_rao": {
+      "$ref": "#/$defs/rao",
+      "description": "P2 addition: observed at block H. Raw twin of block_emission. sell_scenario: none."
+    },
+    "dereg_next": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "P2 addition: observed at block H. netuid. The next subnet to deregister: non-root, past immunity, lowest SubnetMovingPrice, then the earliest registration (the page's 'dereg now'). null when the runtime answer, an Option, is None. sell_scenario: none."
+    },
+    "totals": {
+      "$ref": "#/$defs/totals",
+      "description": "P2 addition: today's page summary line, closed with 3 keys; more footer keys may come later. sell_scenario: none, except root_sell_tao_per_block (root)."
+    },
+    "next": {
+      "$ref": "#/$defs/topNext",
+      "description": "P2 addition: projected for block H+1, before any epoch drain: the one global counter of the 13 parity counters. Optional: the writer omits it until the step exists; complete when present. sell_scenario: none."
+    },
+    "meta": {
+      "$ref": "#/$defs/meta",
+      "description": "P2 addition: run metadata, closed. Optional in this schema so that site files validate; required in every file the backend writes, checked by check_schema.py --p2. sell_scenario: none."
+    }
+  },
+  "patternProperties": {
+    "^sn[1-9][0-9]*$": {
+      "$ref": "#/$defs/subnet"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "subnet": {
+      "type": "object",
+      "description": "One subnet row, key sn<netuid>. Rows are the non-root subnets that have started (not in meta.not_started), as on the site; check_schema.py fails a row whose netuid meta.not_started lists. The 15 legacy keys come first, in today's order (the order of this required list); check_schema.py enforces the order. They are never null, except yield_4wpct (see there). alpha_out, alpha_held, alpha_burned, root_prop and burnpct, and every legacy key made from them, follow the run's modelling choices (meta.choices; each key names its two values); observed carries the chain's own numbers whatever the choices.",
+      "required": [
+        "price",
+        "trading_price",
+        "low_price",
+        "tao_in",
+        "alpha_in",
+        "alpha_out",
+        "alpha_held",
+        "alpha_burned",
+        "alpha_ratio",
+        "tao_locked",
+        "tao_dereg_excess",
+        "liq_price",
+        "root_prop",
+        "yield_4wpct",
+        "burnpct"
+      ],
+      "properties": {
+        "price": {
+          "type": "number",
+          "description": "TAO per alpha. Pool price = tao_in / alpha_in. csv: price."
+        },
+        "trading_price": {
+          "type": "number",
+          "description": "TAO per alpha. The chain's spot price, observed.trading_price_bits / 2^64 (U64F64; v497 swap pallet/impls.rs:22-35 current_price, pallet/balancer.rs:110-117,220-228 calculate_price): on a mechanism-1 subnet (w1 / w2) x tao_in / alpha_in, with w2 = the quote weight (csv w2) and w1 = 1 - w2, and 0 while its alpha reserve is 0; on a mechanism-0 subnet 1. The site's formula, price x (1 - w2) / w2, is that ratio in floats: on mechanism 1 it equals the chain's spot up to the last digits (rel 2.2e-16 at most on golden 2), on a mechanism-0 subnet it gives the ratio, not 1. It is kept only as a test in tests/test_site.py. csv: trading_price (the column after today's 48)."
+        },
+        "low_price": {
+          "type": "number",
+          "description": "TAO per alpha. As on the site: the lowest price: the price when all holders dump their alpha = tao_locked / (alpha_in + alpha_held - alpha_protocol). csv: low_price."
+        },
+        "tao_in": {
+          "type": "number",
+          "description": "TAO. TAO in the pool. csv: tao_in."
+        },
+        "alpha_in": {
+          "type": "number",
+          "description": "alpha. Alpha in the pool (the page shows it per 1000). csv: alpha_in."
+        },
+        "alpha_out": {
+          "type": "number",
+          "description": "alpha. ALPHA_OUT=chain (the default): the chain's SubnetAlphaOut. ALPHA_OUT=site: SubnetAlphaOut plus today's site's fixed patch, 17,473 alpha on netuids 1 to 64, 4,950 on 65 and 2,003 on 66, for the undercount after the RAO launch; the chain has carried its own correction since runtime 446 (migrate_fix_rao_alpha_out_accounting.rs), so the patch counts it twice. observed.alpha_out_rao is the chain's value. csv: alpha_out."
+        },
+        "alpha_held": {
+          "type": "number",
+          "description": "alpha. Alpha held by holders, protocol alpha included (the page shows it per 1000). ALPHA_HELD=site (the default): TotalAlphaStaked + SubnetProtocolAlpha, as the site counts it. ALPHA_HELD=unburned: SubnetAlphaOut - AlphaAssets.AlphaBurned (observed.alpha_out_unburned); 0.0 when that is below zero. meta.alpha_held_source names the one used. csv: alpha_held."
+        },
+        "alpha_burned": {
+          "type": "number",
+          "description": "alpha. ALPHA_BURNED=site (the default): the legacy alpha_out less the site's alpha_held (TotalAlphaStaked + SubnetProtocolAlpha), as the site counts it. ALPHA_BURNED=counter: the chain's counter AlphaAssets.AlphaBurned (observed.alpha_burned_counter). csv: alpha_burned."
+        },
+        "alpha_ratio": {
+          "type": "number",
+          "description": "ratio. alpha_in / alpha_held. csv: alpha_in/alpha_held."
+        },
+        "tao_locked": {
+          "type": "number",
+          "description": "TAO. As on the site: what remains in the pool if all holders sell their alpha = tao_in x alpha_in / (alpha_in + alpha_held - alpha_protocol). csv: tao_locked."
+        },
+        "tao_dereg_excess": {
+          "type": "number",
+          "description": "TAO. As on the site: the dereg excess in TAO. Today's file writes the int 0 when it is zero (81 of 128 rows) and a float otherwise. csv: tao_dereg_excess."
+        },
+        "liq_price": {
+          "type": "number",
+          "description": "TAO per alpha. As on the site: the liquidation price = tao_in / alpha_held; on the skull rows (the newer dissolve regime) tao_in / (alpha_in + alpha_held). csv: liq_price."
+        },
+        "root_prop": {
+          "type": "number",
+          "description": "share 0..1. Root's proportion for this subnet. ROOT_PROP=site (the default): R w / (R w + alpha_in + alpha_out), with R = root's SubnetTAO, w = TaoWeight / (2^64 - 1) and the legacy alpha_out, amounts in TAO and alpha, as the site computes it. ROOT_PROP=stored: the chain's RootProp as the block-start hook stored it (observed.root_prop_stored). csv: root_prop."
+        },
+        "yield_4wpct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "percent. As on the site with the default choices: the combined 4-week yield and price drop, including miner sell pressure. csv: est_yield_per_4week%. The 4-week net yield of the scenario that ROOT_SELL and MINER_SELL pick (meta.choices): sim.root_miner.201600.est_yield_pct by default (both all), sim.root.201600.net_yield_pct with MINER_SELL=none, and with both none the none scenario's site net form ((1 + y/100) x (1 - drop/100) - 1) x 100, with y the 4-week yield the forecast observes at the base block and drop that scenario's 4-week price drop. check_schema.py checks it equals the picked cell in the first two cases, when both exist and are non-null. null only while meta.model_pending lists yield_4wpct (check_schema.py enforces it). sell_scenario: root_miner (by default; else the scenario the selling choices pick)."
+        },
+        "burnpct": {
+          "type": "number",
+          "description": "share 0..1. The share of the subnet's emission that its miners burn: a miner share x MinerBurned. BURN_PCT=site (the default): 0.41 x MinerBurned, as the site counts it. BURN_PCT=slot: the subnet's own miner slot of SubnetEmissionWeights x MinerBurned (observed.burn_share). The csv column miner_burn is 100 x MinerBurned (percent 0..100)."
+        },
+        "observed": {
+          "$ref": "#/$defs/observed",
+          "description": "P2 addition: the observed group: chain values at block H and pure functions of them; no model, no future step. sell_scenario: none."
+        },
+        "next": {
+          "$ref": "#/$defs/subnetNext",
+          "description": "P2 addition: the projected group: the block-start hook of H+1, before any epoch drain. Optional: the writer omits it until the step exists; when present, all 12 counters, and null fails (no cross-row rule). sell_scenario: none."
+        },
+        "sim": {
+          "$ref": "#/$defs/sim",
+          "description": "P2 addition: the SIMULATED group, keyed sim.<sell_scenario>.<horizon blocks> (the forecast, $defs/sim). Optional: every row carries it while a forecast run has cells, and no row carries it before the first run; when present, the three scenarios with one key per horizon of meta.horizons, null where the run has no cells. Its sell_scenario is the first key of each path."
+        },
+        "sim_undefined": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "P2 addition: with sim, why some of the row's forecast cells are null (the forecast's own reason, or that the run does not have the row); empty when none is. No csv column. sell_scenario: none."
+        },
+        "drain_note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set only on subnets that use null consensus; explains where the validator share goes when no UID holds stake."
+        }
+      },
+      "additionalProperties": false
+    },
+    "observed": {
+      "type": "object",
+      "description": "The observed values of one subnet, at block H. Every key is declared; keys are optional.",
+      "properties": {
+        "moving_price": {
+          "type": "number",
+          "description": "P2 addition: TAO per alpha, full precision. SubnetMovingPrice: the page's m.price; the dereg order and the m.price sort pages use the full value. sell_scenario: none."
+        },
+        "registered_at": {
+          "type": "integer",
+          "description": "P2 addition: block. The raw NetworkRegisteredAt. The csv registered_at is the site rule max(raw, 4,920,350). sell_scenario: none."
+        },
+        "alpha_protocol": {
+          "type": "number",
+          "description": "P2 addition: alpha. SubnetProtocolAlpha (the page's /prot). csv: alpha_protocol. sell_scenario: none."
+        },
+        "balancer_weight": {
+          "type": "number",
+          "description": "Weight 0..1. Swap.SwapBalancer; the quote weight (fitted to the site's csv w2). sell_scenario: none."
+        },
+        "fee_rate": {
+          "type": "integer",
+          "description": "Swap.FeeRate of this subnet, the raw u16 in parts of 65535 (default 33 = ~0.05%). sell_scenario: none."
+        },
+        "emission_share": {
+          "type": "number",
+          "description": "Share 0..1. The subnet's share of the block emission. sell_scenario: none."
+        },
+        "gate": {
+          "type": "number",
+          "description": "Factor 0..1. The emission gate factor 1 / (1 + (theta / s)^h) of this subnet. sell_scenario: none."
+        },
+        "emission_enabled": {
+          "type": "boolean",
+          "description": "P2 addition: SubnetEmissionEnabled (default true). sell_scenario: none."
+        },
+        "tao_emission": {
+          "type": "number",
+          "description": "P2 addition: TAO per block. sell_scenario: none."
+        },
+        "alpha_emission": {
+          "type": "number",
+          "description": "P2 addition: alpha per block. sell_scenario: none."
+        },
+        "alpha_injected": {
+          "type": "number",
+          "description": "P2 addition: alpha per block. sell_scenario: none."
+        },
+        "chain_buy_tao": {
+          "type": "number",
+          "description": "P2 addition: TAO per block. TAO spent on chain buys. sell_scenario: none."
+        },
+        "etao": {
+          "$ref": "#/$defs/etao",
+          "description": "P2 addition: the per-subnet emission split. sell_scenario: none."
+        },
+        "gamma_sell_alpha": {
+          "type": "number",
+          "description": "P2 addition: alpha. Alpha sold by gamma. sell_scenario: none."
+        },
+        "eq_price": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "TAO per alpha. As on the site: the price at equilibrium = 4 x tao_in x alpha_in / (alpha_in + alpha_held)^2, with the legacy alpha_held. csv: eq_price. null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column eq_price stays 0.0. sell_scenario: none."
+        },
+        "low_ratio_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent. 100 x low_price / price, full precision, with the legacy inputs. csv: low_price/price% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column low_price/price% stays 0.0000. sell_scenario: none."
+        },
+        "liq_ratio_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent. 100 x liq_price / price, full precision, with the legacy inputs. csv: liq_price/price% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column liq_price/price% stays 0.0000. sell_scenario: none."
+        },
+        "alpha_burned_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent. 100 x alpha_burned / alpha_out, full precision, with the legacy alpha_burned and alpha_out. csv: alpha_burned% (4 dp). null = the ratio is undefined at H (a zero denominator or inconsistent holdings), named in the run's one WARN line; the legacy csv column alpha_burned% stays 0.0000. sell_scenario: none."
+        },
+        "yield_per_day": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, full precision. The validator alpha yield of one day: 100 x 7200 x a / S0. a = the alpha that the block-start hook of block H+1 adds to PendingValidatorEmission (the subnet's validator slot after root's share, the validator take included), the chain's own next-block increment. S0 = the staked alpha base at H: SubnetAlphaOut - SubnetProtocolAlpha - AlphaBurned - the five pending emissions (PendingOwnerCut, PendingServerEmission, PendingGammaEmission, PendingValidatorEmission, PendingRootAlphaDivs) - the unconverted gamma alpha the subnet owes its targets (UnconvertedGammaEmission). A simple rate: no compounding, no price change, no selling. The rate per block is yield_per_day / 7200. null when S0 <= 0, named in the run's one WARN line, and the csv cells are then empty. csv: observed.yield_per_day; today's column yield_per_day% carries it (4 decimals) when YIELD_BASE=stake, and the site's yield by default. sell_scenario: none."
+        },
+        "yield_per_week": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, full precision. 7 days of yield_per_day: 100 x 7200 x 7 x a / S0, one exact ratio. null exactly when yield_per_day is. csv: observed.yield_per_week; today's column yield_per_week% carries it (4 decimals) when YIELD_BASE=stake. sell_scenario: none."
+        },
+        "yield_per_4week": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, full precision. 28 days of yield_per_day: 100 x 7200 x 28 x a / S0, one exact ratio; an observed rate, never a simulated yield. null exactly when yield_per_day is. csv: observed.yield_per_4week; today's column yield_per_4week% carries it (4 decimals) when YIELD_BASE=stake. sell_scenario: none."
+        },
+        "yield_per_year": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, full precision. 365.25 days of yield_per_day: 100 x 7200 x 1461 x a / (4 x S0), one exact ratio. null exactly when yield_per_day is. csv: observed.yield_per_year; today's column yield_per_year% carries it (4 decimals) when YIELD_BASE=stake. sell_scenario: none."
+        },
+        "alpha_out_unburned": {
+          "type": "number",
+          "description": "Alpha. The chain's SubnetAlphaOut - AlphaAssets.AlphaBurned, two counters the chain keeps apart and never compares, so it can be below zero. The legacy alpha_held when ALPHA_HELD=unburned. sell_scenario: none."
+        },
+        "alpha_burned_counter": {
+          "type": "number",
+          "description": "Alpha. The chain's counter AlphaAssets.AlphaBurned. The legacy alpha_burned when ALPHA_BURNED=counter. sell_scenario: none."
+        },
+        "root_prop_stored": {
+          "type": "number",
+          "description": "Share 0..1. The chain's RootProp as the block-start hook stored it (U96F32 / 2^32). The legacy root_prop when ROOT_PROP=stored. sell_scenario: none."
+        },
+        "burn_share": {
+          "type": "number",
+          "description": "Share 0..1. The subnet's own miner slot of SubnetEmissionWeights (as the U96F32 fraction the chain applies) x MinerBurned. The legacy burnpct when BURN_PCT=slot. sell_scenario: none."
+        },
+        "tao_in_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of tao_in (SubnetTAO). sell_scenario: none."
+        },
+        "alpha_in_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of alpha_in (SubnetAlphaIn). sell_scenario: none."
+        },
+        "alpha_out_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "The chain's SubnetAlphaOut in rao, whatever ALPHA_OUT; the raw twin of alpha_out when ALPHA_OUT=chain (the default). sell_scenario: none."
+        },
+        "alpha_held_rao": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]*)$",
+          "description": "Raw twin of the legacy alpha_held, in rao, as a decimal string like every rao amount (meta.alpha_held_source names its definition). null when it is below zero, which only the chain's counters (ALPHA_HELD=unburned) can give; the legacy alpha_held is then 0.0. sell_scenario: none."
+        },
+        "alpha_burned_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "The chain's counter AlphaAssets.AlphaBurned in rao: the raw twin of observed.alpha_burned_counter. sell_scenario: none."
+        },
+        "trading_price_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: raw twin of trading_price (U64F64). sell_scenario: none."
+        },
+        "root_prop_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "The chain's RootProp (U96F32 bits): the raw twin of observed.root_prop_stored. sell_scenario: none."
+        },
+        "moving_price_bits": {
+          "$ref": "#/$defs/signedBits",
+          "description": "P2 addition: raw twin of moving_price (SubnetMovingPrice). sell_scenario: none."
+        },
+        "balancer_weight_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: raw twin of balancer_weight (the Perquintill parts of 1e18). sell_scenario: none."
+        },
+        "emission_share_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: raw twin of emission_share. sell_scenario: none."
+        },
+        "gate_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: raw twin of gate. sell_scenario: none."
+        },
+        "alpha_protocol_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of alpha_protocol. sell_scenario: none."
+        },
+        "tao_emission_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of tao_emission. sell_scenario: none."
+        },
+        "alpha_emission_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of alpha_emission. sell_scenario: none."
+        },
+        "alpha_injected_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of alpha_injected. sell_scenario: none."
+        },
+        "chain_buy_tao_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of chain_buy_tao. sell_scenario: none."
+        },
+        "gamma_sell_alpha_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of gamma_sell_alpha. sell_scenario: none."
+        },
+        "tao_reservoir_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "BalancerTaoReservoir, TAO rao. sell_scenario: none."
+        },
+        "alpha_reservoir_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "BalancerAlphaReservoir, alpha rao. sell_scenario: none."
+        }
+      },
+      "additionalProperties": false
+    },
+    "etao": {
+      "type": "object",
+      "description": "The per-subnet emission split: alpha per block (floats), each with its raw twin. Keys are optional.",
+      "properties": {
+        "burn": {
+          "type": "number",
+          "description": "P2 addition: the burned part. sell_scenario: none."
+        },
+        "recycle": {
+          "type": "number",
+          "description": "P2 addition: the recycled part. sell_scenario: none."
+        },
+        "owner": {
+          "type": "number",
+          "description": "P2 addition: the owner part. sell_scenario: none."
+        },
+        "validator": {
+          "type": "number",
+          "description": "P2 addition: the validator part. sell_scenario: none."
+        },
+        "miner": {
+          "type": "number",
+          "description": "P2 addition: the miner part. sell_scenario: none."
+        },
+        "gamma": {
+          "type": "number",
+          "description": "P2 addition: the gamma part. sell_scenario: none."
+        },
+        "burn_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of burn. sell_scenario: none."
+        },
+        "recycle_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of recycle. sell_scenario: none."
+        },
+        "owner_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of owner. sell_scenario: none."
+        },
+        "validator_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of validator. sell_scenario: none."
+        },
+        "miner_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of miner. sell_scenario: none."
+        },
+        "gamma_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: raw twin of gamma. sell_scenario: none."
+        }
+      },
+      "additionalProperties": false
+    },
+    "subnetNext": {
+      "type": "object",
+      "description": "Projected for block H+1, before any epoch drain: 12 of the 13 parity counters of one subnet, as raw decimal strings, keyed by their chain storage names. All 12 are required.",
+      "required": [
+        "SubnetTaoInEmission",
+        "SubnetExcessTao",
+        "SubnetAlphaInEmission",
+        "SubnetAlphaOutEmission",
+        "SubnetProtocolAlpha",
+        "PendingServerEmission",
+        "PendingValidatorEmission",
+        "PendingRootAlphaDivs",
+        "PendingOwnerCut",
+        "PendingGammaEmission",
+        "SubnetMovingPrice",
+        "RootProp"
+      ],
+      "properties": {
+        "SubnetTaoInEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: Tier-1 counter, TAO rao. sell_scenario: none."
+        },
+        "SubnetExcessTao": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: Tier-1 counter, TAO rao. sell_scenario: none."
+        },
+        "SubnetAlphaInEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: Tier-1 counter, alpha rao. sell_scenario: none."
+        },
+        "SubnetAlphaOutEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: Tier-1 counter, alpha rao. sell_scenario: none."
+        },
+        "SubnetProtocolAlpha": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: Tier-1 counter, alpha rao. sell_scenario: none."
+        },
+        "PendingServerEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
+        },
+        "PendingValidatorEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
+        },
+        "PendingRootAlphaDivs": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
+        },
+        "PendingOwnerCut": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
+        },
+        "PendingGammaEmission": {
+          "$ref": "#/$defs/rao",
+          "description": "P2 addition: gross accrual, alpha rao, pre-drain. sell_scenario: none."
+        },
+        "SubnetMovingPrice": {
+          "$ref": "#/$defs/signedBits",
+          "description": "P2 addition: conditional post-hook counter, fixed-point bits. sell_scenario: none."
+        },
+        "RootProp": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: conditional post-hook counter, fixed-point bits. sell_scenario: none."
+        }
+      },
+      "additionalProperties": false
+    },
+    "topNext": {
+      "type": "object",
+      "description": "Projected for block H+1, before any epoch drain: the global counter.",
+      "required": [
+        "EmissionGateBar"
+      ],
+      "properties": {
+        "EmissionGateBar": {
+          "$ref": "#/$defs/bits",
+          "description": "P2 addition: the 13th parity counter, Tier-1, global (U64F64 bits). sell_scenario: none."
+        }
+      },
+      "additionalProperties": false
+    },
+    "sim": {
+      "type": "object",
+      "description": "The forecast: the chain's own model from the forecast's base block (meta.forecast.base_block), in two selling scenarios, at each horizon of meta.horizons. Every row carries it from the same finished forecast run (meta.forecast), or no row carries it (then meta.model_pending lists sim). The csv carries each cell under its path, sim.<output>.<horizon>.<cell>.",
+      "required": [
+        "miners_hold",
+        "miners_sell"
+      ],
+      "properties": {
+        "miners_hold": {
+          "$ref": "#/$defs/miners_hold",
+          "description": "P2 addition: root sells the alpha it is paid at each epoch drain, the miners hold theirs. sell_scenario: root."
+        },
+        "miners_sell": {
+          "$ref": "#/$defs/miners_sell",
+          "description": "P2 addition: miners_hold, plus the miners sell their liquid pay. sell_scenario: root_miner."
+        }
+      },
+      "additionalProperties": false
+    },
+    "miners_hold": {
+      "type": "object",
+      "description": "Output miners_hold (the chain forecast's scenario root), one key per horizon of meta.horizons (the block count as a decimal string); at the longest horizon its cell carries net_yield_pct too.",
+      "propertyNames": {
+        "pattern": "^[1-9][0-9]*$"
+      },
+      "patternProperties": {
+        "^[1-9][0-9]*$": {
+          "$ref": "#/$defs/miners_holdCell"
+        }
+      },
+      "additionalProperties": false
+    },
+    "miners_sell": {
+      "type": "object",
+      "description": "Output miners_sell (the chain forecast's scenario root_miner), one key per horizon of meta.horizons (the block count as a decimal string); at the longest horizon its cell carries est_yield_pct too.",
+      "propertyNames": {
+        "pattern": "^[1-9][0-9]*$"
+      },
+      "patternProperties": {
+        "^[1-9][0-9]*$": {
+          "$ref": "#/$defs/miners_sellCell"
+        }
+      },
+      "additionalProperties": false
+    },
+    "miners_holdCell": {
+      "type": "object",
+      "description": "Output miners_hold at one horizon: the engine's own cells (chain/forecast.py _metrics), from the run meta.forecast names. A value is null where the data leaves it undefined, and on a row the run does not have; the row's sim_undefined names why.",
+      "required": [
+        "price_drop_pct",
+        "alpha_yield_pct"
+      ],
+      "properties": {
+        "price_drop_pct": {
+          "$ref": "#/$defs/priceDropPct"
+        },
+        "alpha_yield_pct": {
+          "$ref": "#/$defs/alphaYieldPct"
+        },
+        "net_yield_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, at the longest horizon only: (100 + y) x p(B+h) / p(B) - 100 under this output's scenario, with p the chain's spot price and y the 4-week yield the forecast observes at the base block (on its staked base; not the csv yield_per_4week%, which follows YIELD_BASE). The engine writes it at 201600 blocks; at another longest horizon it is null. csv net_yield_per_4week%, and est_yield_per_4week% and yield_4wpct when MINER_SELL is none. null when y or the drop is undefined. sell_scenario: root."
+        }
+      },
+      "additionalProperties": false
+    },
+    "miners_sellCell": {
+      "type": "object",
+      "description": "Output miners_sell at one horizon: the engine's own cells (chain/forecast.py _metrics), from the run meta.forecast names. A value is null where the data leaves it undefined, and on a row the run does not have; the row's sim_undefined names why.",
+      "required": [
+        "price_drop_pct",
+        "alpha_yield_pct"
+      ],
+      "properties": {
+        "price_drop_pct": {
+          "$ref": "#/$defs/priceDropPct"
+        },
+        "alpha_yield_pct": {
+          "$ref": "#/$defs/alphaYieldPct"
+        },
+        "est_yield_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Percent, at the longest horizon only: (100 + y) x p(B+h) / p(B) - 100 under this output's scenario, with y as in miners_hold's net_yield_pct. The engine writes it at 201600 blocks; at another longest horizon it is null. csv est_yield_per_4week% and the row's yield_4wpct when MINER_SELL is all. null when y or the drop is undefined. sell_scenario: root_miner."
+        }
+      },
+      "additionalProperties": false
+    },
+    "alphaYieldPct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Percent: the alpha paid to the subnet's validators at the epoch drains after the base block, up to this horizon (after root's part), over S0, the subnet's staked alpha at the base block (its outstanding alpha less the protocol's, the burned alpha, every pending emission and the unconverted gamma alpha). The scenario acts through prices and root's TAO. null when S0 is not positive (meta.sim_labels.undefined names the row). Its sell_scenario is the scenario key of its sim path."
+    },
+    "priceDropPct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Percent: 100 x (1 - p(B+h) / p(B)), with p the chain's spot price, B the base block and h the horizon; positive = the price falls. null when the opening spot is 0. In miners_hold, horizons 7200 / 50400 / 201600 are csv price_drop_one_day% / price_drop_one_week% / price_drop_four_weeks%. Its sell_scenario is the scenario key of its sim path."
+    },
+    "totals": {
+      "type": "object",
+      "description": "Today's page summary line, closed with its 3 keys, all required.",
+      "required": [
+        "tao_in_total",
+        "root_sell_tao_observed_rao",
+        "root_sell_tao_per_block"
+      ],
+      "properties": {
+        "tao_in_total": {
+          "type": "number",
+          "description": "Observed at block H. TAO: the sum of tao_in over the listed rows, i.e. the non-root, started subnets ('tao in pools ... total' on the page). sell_scenario: none."
+        },
+        "root_sell_tao_observed_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "Observed at block H. TAO rao: the sum of SubnetRootSellTao over ALL subnets at H, root and not-started included, not only the rows. A per-block counter (the block-start hook clears it), so it is comparable with root_sell_tao_per_block. sell_scenario: none."
+        },
+        "root_sell_tao_per_block": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "TAO per block that root sells in the forecast's root scenario: the mean over the first 7200 blocks after the base block of the root sale counter summed over every subnet ('root selling' on the page). null, listed in meta.model_pending, while the file shows no forecast at 7200 blocks. sell_scenario: root."
+        }
+      },
+      "additionalProperties": false
+    },
+    "meta": {
+      "type": "object",
+      "description": "Run metadata: 21 fixed keys, all required when meta is present, and the run's settings and choices (optional, so that files written before them still pass; the program always writes both). Nothing else. meta itself is required only in the files the backend writes (check_schema.py --p2).",
+      "required": [
+        "block",
+        "hash",
+        "time",
+        "spec_version",
+        "spec_warning",
+        "calls",
+        "requests",
+        "bytes_up",
+        "bytes_down",
+        "http_seconds",
+        "wall_seconds",
+        "sim_s",
+        "horizons",
+        "sim_block",
+        "sim_age_blocks",
+        "sim_labels",
+        "forecast",
+        "step",
+        "sell_scenario",
+        "oracle",
+        "version",
+        "labels",
+        "not_started",
+        "model_pending",
+        "rejected_lots",
+        "alpha_held_source",
+        "selfcheck"
+      ],
+      "properties": {
+        "block": {
+          "type": "integer",
+          "description": "P2 addition: block number H, the one block hash of every read. sell_scenario: none."
+        },
+        "hash": {
+          "type": "string",
+          "description": "P2 addition: the block hash of H. sell_scenario: none."
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time",
+          "description": "P2 addition: Timestamp.Now at H, ISO 8601 UTC. sell_scenario: none."
+        },
+        "spec_version": {
+          "type": "integer",
+          "description": "P2 addition: runtime spec version at H. sell_scenario: none."
+        },
+        "spec_warning": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "P2 addition: set when the runtime spec version at H is not one the program reads (497, and 498 read as 497); the file is written on. null otherwise. sell_scenario: none."
+        },
+        "calls": {
+          "type": "integer",
+          "description": "P2 addition: HTTP POSTs to the node in this run. sell_scenario: none."
+        },
+        "requests": {
+          "type": "integer",
+          "description": "P2 addition: JSON-RPC requests in this run; a batch counts its requests. sell_scenario: none."
+        },
+        "bytes_up": {
+          "type": "integer",
+          "description": "P2 addition: bytes sent to the node in this run. sell_scenario: none."
+        },
+        "bytes_down": {
+          "type": "integer",
+          "description": "P2 addition: bytes received from the node in this run. sell_scenario: none."
+        },
+        "http_seconds": {
+          "type": "number",
+          "description": "P2 addition: seconds spent in HTTP in this run. sell_scenario: none."
+        },
+        "wall_seconds": {
+          "type": "number",
+          "description": "P2 addition: wall-clock seconds of the whole run. sell_scenario: none."
+        },
+        "sim_s": {
+          "type": "number",
+          "description": "Seconds the forecast run this file shows took, from its start to its finish; 0.0 when the file shows none. sell_scenario: none."
+        },
+        "horizons": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "The forecast horizons in blocks after the base block, ascending: the HORIZONS setting (default 7200, 50400, 201600 = 1 day, 1 week, 4 weeks). The sim keys of every row follow it. sell_scenario: none."
+        },
+        "sim_block": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The base block of the forecast run this file shows: the block it starts from. null when the file shows none. sell_scenario: none."
+        },
+        "sim_age_blocks": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "meta.block - meta.sim_block: how many blocks old the forecast is. A run older than 21,600 blocks (3 days) is not shown. null when the file shows none. sell_scenario: none."
+        },
+        "sim_labels": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The forecast's own labels for the run this file shows; null when it shows none (or before its labels arrive). sell_scenario: none.",
+          "required": [
+            "first_flush",
+            "uncaptured",
+            "gamma",
+            "undefined",
+            "assumptions"
+          ],
+          "properties": {
+            "first_flush": {
+              "type": "string",
+              "description": "How the first basket flush after the base block is handled: 'captured: no recycle' when read from the chain, else 'model: no recycle'."
+            },
+            "uncaptured": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The chain inputs the run went without, by name, with the model's stand-in for each (meta.sim_labels.assumptions)."
+            },
+            "gamma": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "How the opening unconverted gamma alpha was found: read ('captured: empty map', 'gamma arrear captured') or not ('gamma arrear UNCAPTURED, 0 used')."
+            },
+            "undefined": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[0-9]+$"
+              },
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "netuid -> why its yield or price base is not positive at the base block; those cells are null."
+            },
+            "assumptions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The model's fixed assumptions, in its own words."
+            }
+          },
+          "additionalProperties": false
+        },
+        "forecast": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The forecast run every row shows; null when the file shows none. sell_scenario: none.",
+          "required": [
+            "run_id",
+            "base_block",
+            "step_k",
+            "mode",
+            "seconds",
+            "scenarios",
+            "horizons"
+          ],
+          "properties": {
+            "run_id": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)-[1-9][0-9]*-[0-9a-f]{12}$",
+              "description": "<base_block>-<step_k>-<the first 12 hex digits of sha256 of 'miners_hold,miners_sell'>; the csv's sim.run_id."
+            },
+            "base_block": {
+              "type": "integer",
+              "description": "The block the run starts from."
+            },
+            "step_k": {
+              "type": "integer",
+              "description": "Blocks per forecast step (FORECAST_STEP)."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "exact",
+                "fast"
+              ],
+              "description": "exact for a step of 1, else fast."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "The run's seconds, from its start to its finish."
+            },
+            "scenarios": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "miners_hold",
+                  "miners_sell"
+                ]
+              },
+              "description": "The outputs of the sim group, in order."
+            },
+            "horizons": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The run's horizons in blocks, ascending."
+            }
+          },
+          "additionalProperties": false
+        },
+        "step": {
+          "type": "integer",
+          "description": "P2 addition: blocks per forecast step (FORECAST_STEP; 1 = the exact engine). sell_scenario: none."
+        },
+        "sell_scenario": {
+          "type": "object",
+          "const": {
+            "yield_4wpct": "root_miner",
+            "new_default": "none"
+          },
+          "description": "P2 addition: the sell-scenario policy, a fixed object: legacy yield_4wpct uses root_miner with the default selling choices (with others, the scenario that ROOT_SELL and MINER_SELL in meta.choices pick), a new field defaults to none, and every run computes all three scenarios (sim keys). sell_scenario: none."
+        },
+        "oracle": {
+          "$ref": "#/$defs/oracle",
+          "description": "P2 addition: the TAO/USD oracle policy: maintained (default) or frozen (stale after 300 blocks). sell_scenario: none."
+        },
+        "version": {
+          "type": "string",
+          "description": "P2 addition: version of the program that wrote the file. sell_scenario: none."
+        },
+        "labels": {
+          "$ref": "#/$defs/labels",
+          "description": "P2 addition: the fixed label of each group. sell_scenario: none."
+        },
+        "not_started": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "P2 addition: netuids with FirstEmissionBlockNumber None AND SubtokenEnabled false. They have no row, as on the site; check_schema.py fails a row for a listed netuid. sell_scenario: none."
+        },
+        "model_pending": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "yield_4wpct",
+              "root_sell_tao_per_block",
+              "sim"
+            ]
+          },
+          "description": "The keys that wait for the forecast. yield_4wpct or root_sell_tao_per_block: listed when that key is null anywhere in the file (check_schema.py enforces it). sim: listed while the file shows no forecast (none finished yet, or the last one is older than 21,600 blocks). sell_scenario: none."
+        },
+        "rejected_lots": {
+          "$ref": "#/$defs/rejectedLots",
+          "description": "P2 addition: per scenario, the claim slices burned on TerminalLiquidity. sell_scenario: the key."
+        },
+        "alpha_held_source": {
+          "type": "string",
+          "description": "P2 addition: how alpha_held is computed, in words: the definition that the run's ALPHA_HELD choice (meta.choices) selects. sell_scenario: none."
+        },
+        "selfcheck": {
+          "$ref": "#/$defs/selfcheck",
+          "description": "P2 addition: the runtime self-check of this run. sell_scenario: none."
+        },
+        "settings": {
+          "type": "object",
+          "description": "The settings this run used, as the program read them at its start, so a reader can tell how the file was made. sell_scenario: none.",
+          "required": [
+            "node",
+            "request_spacing",
+            "retention_blocks",
+            "horizons",
+            "poll_seconds",
+            "out_dir",
+            "log_level",
+            "catch_up_blocks",
+            "sim_workers",
+            "forecast_step"
+          ],
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^https?://[^/@?#\\s]+$",
+              "description": "The node the run read, as scheme://host:port only (the port when the address names one). A user name, password, path or query in NODE_URL is never written: a node address may carry a key."
+            },
+            "request_spacing": {
+              "type": "number",
+              "description": "Seconds between requests to the node, as the run kept them: REQUEST_SPACING, or 2 when the node is one of the public endpoints and the setting is lower."
+            },
+            "retention_blocks": {
+              "type": "integer",
+              "description": "RETENTION_BLOCKS: how many of the newest per-block files the program keeps in blocks/ (0 keeps none)."
+            },
+            "horizons": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "HORIZONS: the forecast horizons in blocks, strictly increasing."
+            },
+            "poll_seconds": {
+              "type": "number",
+              "description": "POLL_SECONDS: the wait before the next look at the finalized head when it has not moved."
+            },
+            "out_dir": {
+              "type": "string",
+              "description": "OUT_DIR: the folder the program writes to."
+            },
+            "log_level": {
+              "type": "string",
+              "enum": [
+                "DEBUG",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL"
+              ],
+              "description": "LOG_LEVEL: the least important log lines shown."
+            },
+            "catch_up_blocks": {
+              "type": "integer",
+              "description": "CATCH_UP_BLOCKS: the furthest the newest written block may be behind the finalized head while the program still writes every block in between; further behind, it jumps to the head."
+            },
+            "sim_workers": {
+              "type": "integer",
+              "enum": [
+                1,
+                2,
+                3
+              ],
+              "description": "SIM_WORKERS: the forecast's child processes, its three scenarios run this many at a time."
+            },
+            "forecast_step": {
+              "type": "integer",
+              "description": "FORECAST_STEP: blocks per forecast step, 1 or more; 1 = the exact engine."
+            }
+          },
+          "additionalProperties": false
+        },
+        "choices": {
+          "type": "object",
+          "description": "The modelling choices this run used (how held and burned alpha, the yield base and selling are counted): all eight settings, read at start, as {name: value} for ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE, ROOT_SELL and MINER_SELL; an unset one is recorded with its default. sell_scenario: none.",
+          "properties": {
+            "ALPHA_OUT": {
+              "type": "string",
+              "enum": [
+                "chain",
+                "site"
+              ],
+              "description": "ALPHA_OUT: chain (the default, SubnetAlphaOut) or site (with the site's fixed patch): the legacy alpha_out and what is made from it."
+            },
+            "ALPHA_HELD": {
+              "type": "string",
+              "enum": [
+                "site",
+                "unburned"
+              ],
+              "description": "ALPHA_HELD: site (the default, TotalAlphaStaked + SubnetProtocolAlpha) or unburned (SubnetAlphaOut - AlphaAssets.AlphaBurned): the legacy alpha_held, what is made from it, and observed alpha_held_rao, eq_price, low_ratio_pct and liq_ratio_pct."
+            },
+            "ALPHA_BURNED": {
+              "type": "string",
+              "enum": [
+                "site",
+                "counter"
+              ],
+              "description": "ALPHA_BURNED: site (the default, the legacy alpha_out less the site's alpha_held) or counter (AlphaAssets.AlphaBurned): the legacy alpha_burned, alpha_burned% and observed alpha_burned_pct."
+            },
+            "ROOT_PROP": {
+              "type": "string",
+              "enum": [
+                "site",
+                "stored"
+              ],
+              "description": "ROOT_PROP: site (the default, R w / (R w + alpha_in + alpha_out)) or stored (the chain's RootProp): the legacy root_prop."
+            },
+            "BURN_PCT": {
+              "type": "string",
+              "enum": [
+                "site",
+                "slot"
+              ],
+              "description": "BURN_PCT: site (the default, 0.41 x MinerBurned) or slot (the subnet's own miner slot x MinerBurned): the legacy burnpct."
+            },
+            "YIELD_BASE": {
+              "type": "string",
+              "enum": [
+                "site",
+                "stake"
+              ],
+              "description": "YIELD_BASE: site (the default) or stake (the observed yields): today's four CSV yield columns."
+            },
+            "ROOT_SELL": {
+              "type": "string",
+              "enum": [
+                "all",
+                "none"
+              ],
+              "description": "ROOT_SELL: all (the default) or none: the selling scenario of today's price-drop and net 4-week columns; none needs MINER_SELL none."
+            },
+            "MINER_SELL": {
+              "type": "string",
+              "enum": [
+                "all",
+                "none"
+              ],
+              "description": "MINER_SELL: all (the default) or none: with ROOT_SELL, the selling scenario of est_yield_per_4week% and yield_4wpct."
+            }
+          },
+          "required": [
+            "ALPHA_OUT",
+            "ALPHA_HELD",
+            "ALPHA_BURNED",
+            "ROOT_PROP",
+            "BURN_PCT",
+            "YIELD_BASE",
+            "ROOT_SELL",
+            "MINER_SELL"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "labels": {
+      "type": "object",
+      "description": "Fixed values: the label of each group, naming when in the chain's blocks its values hold.",
+      "required": [
+        "observed",
+        "next",
+        "sim"
+      ],
+      "properties": {
+        "observed": {
+          "type": "string",
+          "const": "OBSERVED-H",
+          "description": "Values stored at the end of block H."
+        },
+        "next": {
+          "type": "string",
+          "const": "PROJECTED-H+1 pre-drain",
+          "description": "The block-start hook of H+1, before any epoch drain."
+        },
+        "sim": {
+          "type": "string",
+          "const": "SIMULATED",
+          "description": "The forecast: values at the end of each horizon's last block."
+        }
+      },
+      "additionalProperties": false
+    },
+    "rejectedLots": {
+      "type": "object",
+      "description": "The count of burned claim slices per scenario. Keys are optional.",
+      "properties": {
+        "none": {
+          "type": "integer"
+        },
+        "root": {
+          "type": "integer"
+        },
+        "root_miner": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "selfcheck": {
+      "type": "object",
+      "required": [
+        "netuid",
+        "ok",
+        "mismatches"
+      ],
+      "properties": {
+        "netuid": {
+          "type": "integer",
+          "description": "The subnet checked in this run (the rotation, or --selfcheck-netuid)."
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "mismatches": {
+          "type": "integer",
+          "description": "The count of the chain's runtime answers that differ from the backend's own result."
+        }
+      },
+      "additionalProperties": false
+    },
+    "rao": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "description": "Raw base-unit amount (rao) as a decimal string: it can exceed JavaScript's exact integers. No leading zeros, so string joins are exact."
+    },
+    "bits": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "description": "Raw fixed-point value as a decimal string: the stored integer of the chain's fixed-point number (for example U64F64 = the value x 2^64). No leading zeros, so string joins are exact."
+    },
+    "signedBits": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Raw signed fixed-point value as a decimal string: the stored integer of the chain's signed fixed-point number (I96F32 = the value x 2^32: SubnetMovingPrice), with a leading minus when negative. No leading zeros and no -0, so string joins are exact."
+    },
+    "oracle": {
+      "type": "string",
+      "enum": [
+        "maintained",
+        "frozen"
+      ],
+      "description": "maintained = the TAO/USD price of H is fed every block; frozen = the record of H is kept and goes stale after 300 blocks."
+    }
+  }
+}

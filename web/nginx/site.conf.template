@@ -1,0 +1,155 @@
+# The site: static files, the two data paths, and today's sort page names.
+# The names in capitals (DATA_URL, DATA_SOURCE, DATA_RESOLVER) are filled in at start: see data-source.envsh.
+
+log_format line '$time_iso8601 $status $request_method $request_uri $body_bytes_sent bytes ${request_time}s $source $upstream_cache_status';
+
+# The copies of the live source's files. /tmp is the container's only writable folder; it is in memory.
+proxy_cache_path /tmp/cache keys_zone=live:1m max_size=16m inactive=7d;
+
+# What a browser may load for an answer of this server. The page: its own files and nothing else. It has no
+# picture; img-src is for the icon a browser asks for by itself (/favicon.ico, answered empty below), which it
+# would else report as blocked. A data file: nothing at all. Whatever a source calls its file, opened by itself
+# in a browser it can run no script. The data files are the answers from the server's three data paths below.
+map $uri $policy {
+    default                    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    ~^/(folder|live|sample)/   "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+}
+
+server {
+    listen 8080;
+    root /srv/site;
+    access_log /dev/stdout line;
+    log_not_found off; # a missing file is one line in the log above, like any other request
+
+    charset utf-8;
+    charset_types text/css application/javascript application/json text/csv;
+
+    # The browser asks again on every load and gets a 304 while a file is unchanged.
+    add_header Cache-Control "no-cache" always;
+    add_header Content-Security-Policy $policy always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    # Where a data file came from: folder, live or sample. With live, whether it is a copy (HIT), and whether the
+    # source could not be reached and this is its last copy (STALE). The page shows both.
+    add_header X-Data-Source $source;
+    add_header X-Cache-Status $upstream_cache_status;
+
+    set $source "";
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    # dtaostats.io has two pages per column, <name>d.html and <name>u.html. Each one is the app, which reads
+    # the name as its sort. The names are the sort links of site/js/columns.js.
+    location ~ "^/(sn|price|mprice|low_price|low_ratio|eqprice|tao_in|alpha_in|alpha_held|alpha_burned|bratio|ratio|tao_locked|dereg_excess|liq_price|liq_ratio|root_prop|apy|price_drop|net_yield|miner_burn|est_yield)[du]\.html$" {
+        try_files /index.html =404;
+    }
+
+    # The two data files come from the mounted folder as soon as it holds one of them. While it holds neither,
+    # they come from the live source if there is one, else from the bundled sample.
+    location ~ ^/dtaostats\.(json|csv)$ {
+        set $file $uri;
+        set $source ${DATA_SOURCE};
+        if (-f /srv/data/dtaostats.json) {
+            set $source folder;
+        }
+        if (-f /srv/data/dtaostats.csv) {
+            set $source folder;
+        }
+        rewrite ^ /$source$uri last;
+    }
+    location /folder/ {
+        internal;
+        alias /srv/data/;
+    }
+    # The bundled sample is also asked for by its own path: the page does so when the live source answers with
+    # files it cannot read.
+    location /sample/ {
+        set $source sample;
+        alias /srv/sample/;
+    }
+
+    # The live source, read through this server. A copy of each file is kept for a minute, so while the source
+    # answers it gets at most one request a minute per file, however many people watch, and none while nobody
+    # does. While it fails, each request for a file asks it once more.
+    ${DATA_RESOLVER}
+    resolver_timeout 3s;
+    location /live/ {
+        # A request from outside for this inner path ends here with a plain 404; the step below is reached
+        # only from the data paths above.
+        internal;
+        try_files /.none @live;
+    }
+    location @live {
+        proxy_pass ${DATA_URL}$file;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 5s;
+        proxy_read_timeout 5s;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        # Nothing of the viewer's request is passed on: no header, no cookie, no address. The source sees this
+        # server's address and the name below.
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header User-Agent "dtaostats-frontend";
+
+        # Of the source's answer the viewer gets the file with its type, tag and date. Held back are the cookie
+        # and what would make a browser act for the source on this site: its caching and security rules, its
+        # reporting addresses, a link to load, a redirect by header, and a name to save the file under. nginx
+        # can hold back named headers only: one that is not named here passes.
+        # How long a copy lives is set here. The one header of the source that can change it is nginx's own
+        # X-Accel-Expires; the smoke test's stand-in sends it, so that a copy ages in seconds there.
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header Pragma;
+        proxy_hide_header Alt-Svc;
+        proxy_hide_header Strict-Transport-Security;
+        proxy_hide_header Content-Security-Policy;
+        proxy_hide_header Content-Security-Policy-Report-Only;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Clear-Site-Data;
+        proxy_hide_header NEL;
+        proxy_hide_header Report-To;
+        proxy_hide_header Reporting-Endpoints;
+        proxy_hide_header Link;
+        proxy_hide_header Refresh;
+        proxy_hide_header Content-Disposition;
+        proxy_ignore_headers Set-Cookie Cache-Control Expires Vary X-Accel-Redirect X-Accel-Limit-Rate X-Accel-Buffering X-Accel-Charset;
+
+        proxy_cache live;
+        proxy_cache_key $file;
+        proxy_cache_valid 200 60s;
+        proxy_cache_revalidate on;
+        proxy_cache_lock on;
+
+        # If the source fails, the last copy is served, marked STALE. nginx can do that for the failures of the
+        # next line only: no connection, no answer in time, a broken answer, or one of these codes.
+        proxy_cache_use_stale error timeout invalid_header http_403 http_404 http_429 http_500 http_502 http_503 http_504;
+        # Without a copy, and on any other answer that is not the file, the bundled sample is served. Such an
+        # answer is a redirect (DATA_URL must be the address that answers) or an error code: the lines below
+        # hold every code with a registered meaning but 304, which is the answer for an unchanged file, and
+        # the codes 520 to 530 of a CDN that cannot reach the source behind it.
+        proxy_intercept_errors on;
+        error_page 300 301 302 303 305 306 307 308 = /sample$file;
+        error_page 400 401 402 403 404 405 406 407 408 409 410 411 412 413 414 415 416 417 418 = /sample$file;
+        error_page 421 422 423 424 425 426 428 429 431 451 = /sample$file;
+        error_page 500 501 502 503 504 505 506 507 508 510 511 = /sample$file;
+        error_page 520 521 522 523 524 525 526 527 530 = /sample$file;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+    location = /favicon.ico {
+        access_log off;
+        return 204;
+    }
+}

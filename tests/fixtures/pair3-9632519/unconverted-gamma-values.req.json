@@ -1,0 +1,1 @@
+[{"jsonrpc": "2.0", "id": 0, "method": "state_queryStorageAt", "params": [["0x658faa385070e074c85bf6b568cf055525d1d79e128cf8257a27a0fb65ca55d15d001c00"], "0xc82f7bfcf9b325cb7ae4418c8692a9e16bd1173dbfc3aee7e26d20c2b9d26700"]}]

@@ -1,0 +1,5 @@
+# The image needs nginx/, site/ and sample/ only.
+*
+!nginx
+!site
+!sample

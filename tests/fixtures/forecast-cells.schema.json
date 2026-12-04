@@ -1,0 +1,85 @@
+{
+  "description": "One subnet's forecast as the chain forecast's simulate_yield gives it at the default horizons (7200, 50400, 201600): every scenario at every horizon, and the four observed yields. A small schema for tests/test_forecast.py, in the forms its validator reads (object, required, properties, $ref, number); the files' contract is schema/dtaostats.schema.json.",
+  "$defs": {
+    "sim": {
+      "type": "object",
+      "required": ["none", "root", "root_miner"],
+      "properties": {
+        "none": {"$ref": "#/$defs/simNone"},
+        "root": {"$ref": "#/$defs/simRoot"},
+        "root_miner": {"$ref": "#/$defs/simRootMiner"}
+      },
+      "additionalProperties": false
+    },
+    "simNone": {
+      "type": "object",
+      "required": ["7200", "50400", "201600"],
+      "properties": {
+        "7200": {"$ref": "#/$defs/horizon"},
+        "50400": {"$ref": "#/$defs/horizon"},
+        "201600": {"$ref": "#/$defs/horizon"}
+      },
+      "additionalProperties": false
+    },
+    "simRoot": {
+      "type": "object",
+      "required": ["7200", "50400", "201600"],
+      "properties": {
+        "7200": {"$ref": "#/$defs/horizon"},
+        "50400": {"$ref": "#/$defs/horizon"},
+        "201600": {"$ref": "#/$defs/horizonRoot201600"}
+      },
+      "additionalProperties": false
+    },
+    "simRootMiner": {
+      "type": "object",
+      "required": ["7200", "50400", "201600"],
+      "properties": {
+        "7200": {"$ref": "#/$defs/horizon"},
+        "50400": {"$ref": "#/$defs/horizon"},
+        "201600": {"$ref": "#/$defs/horizonRootMiner201600"}
+      },
+      "additionalProperties": false
+    },
+    "horizon": {
+      "type": "object",
+      "required": ["alpha_yield_pct", "price_drop_pct"],
+      "properties": {
+        "alpha_yield_pct": {"type": "number"},
+        "price_drop_pct": {"type": "number"}
+      },
+      "additionalProperties": false
+    },
+    "horizonRoot201600": {
+      "type": "object",
+      "required": ["alpha_yield_pct", "price_drop_pct", "net_yield_pct"],
+      "properties": {
+        "alpha_yield_pct": {"type": "number"},
+        "price_drop_pct": {"type": "number"},
+        "net_yield_pct": {"type": "number"}
+      },
+      "additionalProperties": false
+    },
+    "horizonRootMiner201600": {
+      "type": "object",
+      "required": ["alpha_yield_pct", "price_drop_pct", "est_yield_pct"],
+      "properties": {
+        "alpha_yield_pct": {"type": "number"},
+        "price_drop_pct": {"type": "number"},
+        "est_yield_pct": {"type": "number"}
+      },
+      "additionalProperties": false
+    },
+    "observed": {
+      "type": "object",
+      "required": ["yield_per_day", "yield_per_week", "yield_per_4week", "yield_per_year"],
+      "properties": {
+        "yield_per_day": {"type": "number"},
+        "yield_per_week": {"type": "number"},
+        "yield_per_4week": {"type": "number"},
+        "yield_per_year": {"type": "number"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

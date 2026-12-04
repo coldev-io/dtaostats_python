@@ -1,0 +1,9 @@
+# The image needs dtaostats/ only.
+.git
+.deps
+.tmp
+data
+tests
+web
+**/__pycache__
+*.tmp
