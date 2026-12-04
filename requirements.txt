@@ -1,0 +1,7 @@
+# The one runtime dependency, pinned with hashes (pip install --require-hashes -r requirements.txt).
+# numpy 2.5.5 wheels for CPython 3.12 on glibc (x86_64, aarch64) and musl (x86_64, aarch64).
+numpy==2.5.5 \
+    --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507 \
+    --hash=sha256:a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a \
+    --hash=sha256:7fb87c4bcc73850ef433a0c42f096b010d3d3d284e9d00028bb030b43df3d078 \
+    --hash=sha256:86868185bf4b6c4e5a8628ac42cfa165cd9530266c731f7dd1d11b4ad7e7cd1c

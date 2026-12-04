@@ -1,0 +1,42 @@
+# docker compose up -d   -> ./data/dtaostats.json and ./data/dtaostats.csv for every finalized block
+# The first `up` builds the image (python:3.12-slim + numpy, see Dockerfile); after that the
+# container needs no internet, only the node.
+services:
+  dtaostats:
+    build: .
+    image: dtaostats-python:v3
+    # host networking: ws://127.0.0.1:9944 reaches a node that listens on localhost only,
+    # as a subtensor node does without --rpc-external.
+    network_mode: host
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    environment:
+      NODE_URL: ${NODE_URL:-ws://127.0.0.1:9944}
+      OUT_DIR: /data
+      HORIZON_DAYS: ${HORIZON_DAYS:-1,7,28}
+      FORECAST_STEP: ${FORECAST_STEP:-1}
+      SCENARIOS: ${SCENARIOS:-root:1;est:1:1;hold:0;all:1:1:1}
+      DROP_SCENARIO: ${DROP_SCENARIO:-root}
+      EST_SCENARIO: ${EST_SCENARIO:-est}
+      SELL_TIMING: ${SELL_TIMING:-epoch}
+      WORKERS: ${WORKERS:-2}
+      KEEP_BLOCKS: ${KEEP_BLOCKS:-0}
+      ALPHA_OUT: ${ALPHA_OUT:-chain}
+      CATCH_UP_BLOCKS: ${CATCH_UP_BLOCKS:-20}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DTAOSTATS_DROP_ROOT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/data/dtaostats.json') > 300)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
