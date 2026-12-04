@@ -147,8 +147,8 @@ def next_block_emission(sn, block: int):
     returns (tao_in, alpha_in, excess_tao, gate bar used), per subnet in TAO / alpha.
 
     Mirrors run_coinbase.rs (get_shares -> get_subnet_block_emissions -> get_subnet_terms),
-    including the 360-block gate-bar refresh. The pool price is truncated to U96F32 as in
-    get_subnet_terms. tests/test_replay.py checks it against the values the chain
+    including the 360-block gate-bar refresh. The pool price is truncated to U96F32 and the
+    root proportion recomputed, as in get_subnet_terms. tests/test_replay.py checks it against the values the chain
     recorded at the next block.
     """
     mp = np.where(sn.emit, sn.moving_price, 0.0)
@@ -161,8 +161,12 @@ def next_block_emission(sn, block: int):
                                    sn.emit & sn.emission_enabled)
     tao = block_emission_for_issuance(sn.tao_issuance) * shares
     price = np.floor(balancer_price(sn.x, sn.y, sn.w) * 2.0**32) / 2.0**32
+    # get_subnet_terms computes root_proportion from the current state; the stored RootProp
+    # was written before the previous block's extrinsics, which may have moved root stake
+    # or a subnet's alpha issuance
+    root_prop = root_proportion(sn.root_tao, sn.tao_weight, sn.issuance)
     tao_in, alpha_in, excess = subnet_terms(tao, price, block_emission_for_issuance(sn.issuance),
-                                            sn.root_prop)
+                                            root_prop)
     return tao_in, alpha_in, excess, bar
 
 

@@ -19,7 +19,10 @@ from dtaostats.storage import SnapshotSource, fetch_state, load_snapshot
 
 HERE = os.path.join(os.path.dirname(__file__), "fixtures", "replay")
 BLOCKS = (9633100, 9633357, 9633599, 9633711)   # state at B; B+1 recorded
-MAX_RAO = 3.0          # measured worst case 2.8 rao (alpha_in), 1.02 (tao_in), 0.99 (excess)
+# Stored values are whole rao, so ~1 rao is the floor. Where alpha injection is not capped
+# it is TAO emission / price: 1/price amplifies the ~3e-8 relative noise of the fixed-point
+# emission shares, most on the cheapest subnets (sn49 at price 0.0022: 3.06-3.45 rao).
+MAX_RAO = {"tao_in": 1.5, "excess": 1.5, "alpha_in": 3.5}
 
 
 def state(block):
@@ -45,12 +48,25 @@ class ReplayTest(unittest.TestCase):
             for i, (name, ours) in enumerate((("tao_in", tao_in), ("excess", excess),
                                               ("alpha_in", alpha_in))):
                 err = np.abs(ours * 1e9 - chain[:, i])
-                self.assertLessEqual(err.max(), MAX_RAO, f"{name} at block {b + 1}")
+                self.assertLessEqual(err.max(), MAX_RAO[name], f"{name} at block {b + 1}")
                 worst[name] = max(worst[name], float(err.max()))
             # the emission is not trivially zero: most subnets receive TAO, many buy back
             self.assertGreater((chain[:, 0] > 0).sum(), 90)
             self.assertGreater((chain[:, 1] > 0).sum(), 40)
         print(f"\nreplay max |error| (rao): {worst}")
+
+    def test_root_proportion_is_recomputed(self):
+        # In block 9641879 root stake moved after the coinbase had stored RootProp; the next
+        # coinbase recomputes the proportion (get_subnet_terms). With the stored value every
+        # capped subnet's alpha injection was off by ~3.5e-5 (up to 9,867 rao).
+        b = 9641879
+        sn = state(b)
+        live = C.root_proportion(sn.root_tao, sn.tao_weight, sn.issuance)
+        self.assertGreater(np.abs(live / sn.root_prop - 1).max(), 1e-5)
+        rec = self.recorded[str(b + 1)]["subnets"]
+        chain = np.array([rec[str(int(n))][2] for n in sn.netuid], dtype=float)
+        _, alpha_in, _, _ = C.next_block_emission(sn, b + 1)
+        self.assertLessEqual(np.abs(alpha_in * 1e9 - chain).max(), MAX_RAO["alpha_in"])
 
     def test_gate_bar_refresh_equals_stored(self):
         b = 9633599
