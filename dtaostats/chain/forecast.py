@@ -443,10 +443,11 @@ def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=No
                 audit=audit, assumptions=ASSUMPTIONS, mean_sales=mean_sales, escrow_verified=escrow_verified)
 
 
-def forecast(snapshot, scenario, horizons, checkpoint=None):
+def forecast(snapshot, scenario, horizons, checkpoint=None, step_k=1):
     """One trajectory from the decoded H header and storage. block_step.rs:13-38, claim_root.rs:909-911.
 
-    checkpoint: run_scenario's, handed on."""
+    checkpoint, step_k: run_scenario's, handed on; step_k only when it is not 1, so the exact engine's call is
+    unchanged."""
     if scenario not in SCENARIOS:
         raise ValueError("scenario must be none, root or root_miner")
     if (not isinstance(horizons, tuple) or not horizons or any(type(h) is not int or h <= 0 for h in horizons)
@@ -470,7 +471,8 @@ def forecast(snapshot, scenario, horizons, checkpoint=None):
         if lots != {(s,t):v for s,t,v in addon["unconverted_gamma_emission"]["entries"]}:
             raise ValueError("UGE archive and add-on disagree")
     path = run_scenario(parent, scenario, horizons, pot_free=free, gamma_arrears=lots,
-                        label_undefined=True, opening_escrow=opening_escrow, checkpoint=checkpoint)
+                        label_undefined=True, opening_escrow=opening_escrow, checkpoint=checkpoint,
+                        **({} if step_k == 1 else {"step_k": step_k}))
     rows = {n: {"sim": {scenario: cells}, "observed": path["observed"][n]} for n,cells in path["horizons"].items()}
     for n, label in path["yield_base"].items():
         row = _unpack(parent["subnets"][str(n)] if str(n) in parent["subnets"] else parent["subnets"][n])

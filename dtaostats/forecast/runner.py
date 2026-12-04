@@ -10,8 +10,6 @@ after_write and poll return at once. One INFO line when a run starts and one whe
 scenario has reached is a DEBUG line.
 """
 
-import inspect
-import functools
 import logging
 import multiprocessing
 import os
@@ -38,23 +36,11 @@ def step_arguments(step_k):
 
 
 def chain_run(parent, scenario, horizons, checkpoint=None, step_k=1):
-    """The chain forecast (dtaostats.chain.forecast.forecast), with step_k handed to its run_scenario only when it
-    is not 1. With 1 the call is today's, unchanged. Else, when forecast() itself takes step_k, it gets it; when it
-    does not, forecast() looks run_scenario up in its module at each call, so this call sets that name to
-    run_scenario with step_k bound, and puts it back after. It runs in a child process of its own (one scenario,
-    its own interpreter), so nothing else sees the change. An engine whose run_scenario has no step_k fails the run
-    with a TypeError naming step_k (one ERROR line, as any failed run)."""
-    step = step_arguments(step_k)
-    if not step:
-        return chain.forecast(parent, scenario, horizons, checkpoint=checkpoint)
-    if "step_k" in inspect.signature(chain.forecast).parameters:
-        return chain.forecast(parent, scenario, horizons, checkpoint=checkpoint, **step)
-    original = chain.run_scenario
-    chain.run_scenario = functools.partial(original, **step)
-    try:
-        return chain.forecast(parent, scenario, horizons, checkpoint=checkpoint)
-    finally:
-        chain.run_scenario = original
+    """The chain forecast (dtaostats.chain.forecast.forecast), with step_k handed on only when it is not 1: with 1
+    the call is today's, unchanged. forecast() hands step_k to its run_scenario. It runs in a child process of its
+    own (one scenario, its own interpreter). An engine whose run_scenario has no step_k fails a stepped run with a
+    TypeError naming step_k (one ERROR line, as any failed run)."""
+    return chain.forecast(parent, scenario, horizons, checkpoint=checkpoint, **step_arguments(step_k))
 
 
 def _child(forecast, parent, scenario, horizons, messages, step_k=1):
