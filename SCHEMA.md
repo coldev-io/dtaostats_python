@@ -23,10 +23,21 @@ Rules:
   * fraction: 0-1.
   * block: a block number.
   * bool: true/false (`True`/`False` in the CSV).
-* **Missing values.** A value that cannot be computed is `null` in the JSON
-  and an empty cell in the CSV.
+* **Complete.** Every subnet has every key. A forecast key is always a
+  finite number; a document that would break this is not written
+  (`output.check_complete`). Any other key is `null` in the JSON (an empty
+  cell in the CSV) only when its value does not exist. On the live chain
+  only two keys are ever null: `dereg_rank` (immune, so not eligible for
+  deregistration) and `takeover_tao` (the pool holds less alpha than the
+  takeover needs). In principle, `alpha_ratio` is null when nothing is held,
+  and `yield_per_year` when no stake earned dividends at the last epoch.
+  The CSV ratio columns are empty when their denominator is 0.
+* **One block.** All keys of a document come from the block in `block`,
+  and the forecast too: `meta.forecast_block` = `block`. Only
+  `--forecast-every N` > 1 reuses an earlier block's forecast, and then
+  `meta.forecast_block` says which. The CSV's last column, `block`, equals
+  the JSON's `block`. Both files are replaced together, CSV first.
 * **Simulated values.** They are rounded to 7 significant digits in the JSON.
-  In `--loop` they may come from a slightly earlier block: `meta.forecast_block`.
 * **Horizons.** The forecast keys below are for the default `--horizons
   1d,7d,28d`. The keys for another horizon are named after its label:
   `yield_per_<h>`, `price_drop_<h>`, and for the longest one
@@ -53,7 +64,7 @@ Rules:
 | `alpha_burned_total` | α (mixed subnets) | Σ `alpha_burned` |
 | `locked_increase_per_block` | τ | change of Σ `tao_locked` up to the shortest horizon, per block |
 | `dereg_next` | netuid | the subnet `get_network_to_prune` would pick now. It may not be listed: subnets appear only after their first emission |
-| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks`, `horizons`, `forecast_block` (block of the state the forecast keys were simulated from), `choices`, `settings` (every setting of the run, node URLs as scheme://host:port), `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
+| `meta` | object | generator, `block_hash`, `spec_version`, `simulation_step_blocks` (`--step`), `simulation_steps` (`[{to_block, step}]`: the step used up to each horizon), `horizons`, `forecast_block` (block of the state the forecast keys were simulated from), `choices`, `settings` (every setting of the run, node URLs as scheme://host:port), `json_extras`, `subnets`, `emission_gate_bar`, `root_tao`, `tao_weight`, `tao_issuance` |
 | `sn<N>` | object | per subnet, below |
 
 ## Per subnet

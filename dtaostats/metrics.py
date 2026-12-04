@@ -66,6 +66,19 @@ def is_forecast_key(key: str) -> bool:
         ("yield_per_", "price_drop_", "net_yield_per_", "est_yield_per_")))
 
 
+def forecast_keys(horizons) -> list:
+    """Every per-subnet forecast key that forecast() produces for ``horizons``."""
+    longest = horizons[-1]
+    keys = [f"yield_per_{h.yield_name}" for h in horizons]
+    keys += [f"price_drop_{h.drop_name}" for h in horizons]
+    keys += [f"net_yield_per_{longest.yield_name}", f"est_yield_per_{longest.yield_name}",
+             f"price_drop_{longest.drop_name}_no_root_sell",
+             f"net_yield_per_{longest.yield_name}_no_root_sell"]
+    if any(h.blocks == 28 * C.BLOCKS_PER_DAY for h in horizons):
+        keys.append("yield_4wpct")
+    return keys
+
+
 @dataclasses.dataclass(frozen=True)
 class Choices:
     """Modelling choices where the chain does not decide the answer (README "Choices")."""
@@ -111,8 +124,9 @@ class Forecast:
     horizons: tuple
 
 
-def forecast(sn: Subnets, step: int = 20, choices: Choices = Choices(),
-             horizons: tuple = parse_horizons(DEFAULT_HORIZONS)) -> Forecast:
+def forecast(sn: Subnets, step: int = simulate.DEFAULT_STEP, choices: Choices = Choices(),
+             horizons: tuple = parse_horizons(DEFAULT_HORIZONS),
+             max_step: int | None = simulate.DEFAULT_MAX_STEP) -> Forecast:
     """Run the no-trading simulation and derive every forecast key."""
     sn = _apply_choices(sn, choices)
     x, y, w = sn.x, sn.y, sn.w
@@ -128,10 +142,11 @@ def forecast(sn: Subnets, step: int = 20, choices: Choices = Choices(),
         base, miners, hold = simulate.run(sn, (
             simulate.Scenario(root_sell=choices.root_sell),
             simulate.Scenario(root_sell=choices.root_sell, miner_sell=True),
-            simulate.Scenario(root_sell=0.0)), horizons=marks, step=step)
+            simulate.Scenario(root_sell=0.0)), horizons=marks, step=step, max_step=max_step)
 
     def drop(res, b):
-        d = 1.0 - res.price[b] / np.where(spot > 0, spot, np.nan)
+        # a pool without a price (no alpha in it) has nothing to drop: 0, never null
+        d = np.where(spot > 0, 1.0 - res.price[b] / np.where(spot > 0, spot, 1.0), 0.0)
         return np.where(np.abs(d) < 1e-9, 0.0, d)   # drop float noise of unchanged pools
 
     longest = horizons[-1]
@@ -157,14 +172,15 @@ def forecast(sn: Subnets, step: int = 20, choices: Choices = Choices(),
     return Forecast(int(sn.block), tuple(int(n) for n in sn.netuid), per_subnet, summary, horizons)
 
 
-def compute(sn: Subnets, step: int = 20, choices: Choices = Choices(),
+def compute(sn: Subnets, step: int = simulate.DEFAULT_STEP, choices: Choices = Choices(),
             horizons: tuple = parse_horizons(DEFAULT_HORIZONS),
-            fc: Forecast | None = None) -> tuple[dict, dict, dict]:
+            fc: Forecast | None = None,
+            max_step: int | None = simulate.DEFAULT_MAX_STEP) -> tuple[dict, dict, dict]:
     """Returns ({netuid: metrics}, summary scalars, chain parameters for "meta").
     ``fc``: a forecast to reuse (from an earlier block); simulated afresh if None or if
     the subnets have changed since."""
     if fc is None or fc.netuids != tuple(int(n) for n in sn.netuid) or fc.horizons != horizons:
-        fc = forecast(sn, step, choices, horizons)
+        fc = forecast(sn, step, choices, horizons, max_step)
     sn = _apply_choices(sn, choices)
     x, y, w = sn.x, sn.y, sn.w
     price = np.where(x > 0, y / np.where(x > 0, x, 1), 0.0)       # legacy "price": TAO_in / alpha_in

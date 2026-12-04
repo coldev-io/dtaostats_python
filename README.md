@@ -17,38 +17,55 @@ unit: [SCHEMA.md](SCHEMA.md).
 | gamma tokens: up to 10 % of alpha emission sold to buy and burn a target's alpha (`SubnetGammaEmission`) | `simulate.py::_gamma`; `gamma_share`, drops |
 | emission gate: Hill function of price share against a bar (`EmissionGateBar`) | `chain.py::apply_emission_gate`; `tao_emission` |
 
-## Node
-
-Set `DTAOSTATS_URL` (or `--url`) to your own node, e.g. a local archive
-node at `ws://127.0.0.1:9944`. The fallback is the public entrypoint, which
-`--loop` warns about.
-
-## Run with Docker
+## Running it
 
 ```sh
-DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) DTAOSTATS_URL=ws://host.docker.internal:9944 \
-  docker compose up -d
+DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) docker compose up -d
 ```
 
-This builds a small image on `python:3.12-slim`. It rewrites
-`./out/dtaostats.{json,csv}` atomically on every finalized block. The
-UID/GID make the container run as you, so `./out` is writable even in a
-clone owned by root. If it is not, the backend says so once and waits.
-The container counts as unhealthy when `dtaostats.json` is more than
-2 minutes old.
+* **Node.** The default is the archive node on the same host, port 9944
+  (`ws://127.0.0.1:9944`; the backend uses the host network). It is the only
+  connection the backend makes. Another node: `DTAOSTATS_URL=ws://…`.
+* **Build needs:** `docker.io` (the `python:3.12-slim` image), `pypi.org`
+  and `files.pythonhosted.org` (websockets and numpy wheels). `--profile web`
+  also pulls `nginx:stable-alpine` from `docker.io`.
+* **Runtime needs only your node:** no other host, no DNS lookup for
+  `127.0.0.1`, no telemetry. The healthcheck reads a local file.
+* **Bridge network instead of host network:** in `docker-compose.yml`,
+  delete `network_mode: host`, uncomment `extra_hosts`, and set
+  `DTAOSTATS_URL=ws://host.docker.internal:9944`. The node must listen on
+  `0.0.0.0`, and the firewall must let the docker bridge reach port 9944.
 
-`host.docker.internal` is the docker host, so start the node with
-`--rpc-external`. Alternatively, use `network_mode: host` and
-`ws://127.0.0.1:9944` (see `docker-compose.yml`). `--profile web` also
-serves `./out` with CORS on http://localhost:8082. The frontend can read
-`./out` directly.
+The first files are written about 6 s after start (one full read, ~20 MB,
+then the forecast). After that `./out/dtaostats.{json,csv}` are rewritten
+for every finalized block in about 2 s, so each block is done well before the
+next one arrives 12 s later:
+
+```
+block 9650412 done in 2.16s: 3 RPC calls, 1.84 MB (read 0.82s, compute 1.28s, forecast of block 9650412)
+```
+
+`compute` is the block metrics plus the full forecast: 3 scenarios, 28 days,
+128 subnets. Every file holds one block's numbers, and the forecast comes
+from that same block (`meta.forecast_block` = `block`). There is no early
+estimate that is refined later. If the node falls behind, or the machine is
+slower than one block per cycle, blocks are processed in order. More than 50
+blocks behind, the backend skips to the head. `DTAOSTATS_EVERY=N` processes
+every Nth block.
+
+The UID/GID make the container run as you, so `./out` is writable even in a
+clone owned by root. If it is not writable, the backend says so once and
+waits. The container counts as unhealthy when `dtaostats.json` is more than
+2 minutes old. `--profile web` also serves `./out` with CORS on
+http://localhost:8082. The frontend can read `./out` directly.
 
 | variable (`.env` works too) | default | meaning |
 | --- | --- | --- |
-| `DTAOSTATS_URL` | public entrypoint | subtensor websocket endpoint |
+| `DTAOSTATS_URL` | `ws://127.0.0.1:9944` | subtensor websocket endpoint, the only host contacted |
 | `DTAOSTATS_EVERY` | `1` | blocks between outputs |
 | `DTAOSTATS_HORIZONS` | `1d,7d,28d` | forecast horizons (units b, m, h, d, w) |
-| `DTAOSTATS_FORECAST_EVERY` | `1` | start a new forecast when the last is this many blocks old |
+| `DTAOSTATS_STEP`, `DTAOSTATS_MAX_STEP` | `10`, `360` | simulation step: 10 blocks to the first horizon, then as many steps per horizon (DESIGN.md "Step size") |
+| `DTAOSTATS_FORECAST_EVERY` | `1` | `N` > 1: simulate every Nth block only and reuse the forecast in between (`meta.forecast_block`) |
 | `DTAOSTATS_PER_BLOCK_DIR` | off | e.g. `/out/blocks`: also keep `<block>.json` per block |
 | `DTAOSTATS_PER_BLOCK_KEEP` | `7200` | per-block files kept (one day) |
 | `DTAOSTATS_OUT`, `DTAOSTATS_PORT` | `./out`, `8082` | host output directory, web port |
@@ -61,19 +78,15 @@ Python 3.10 or newer (3.12+ gets numpy 2.5, older ones numpy 2.2.6):
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-python3 -m dtaostats --url ws://127.0.0.1:9944                # latest finalized block
-python3 -m dtaostats --block 9631100                          # a past block
+python3 -m dtaostats                                          # latest finalized block, ws://127.0.0.1:9944
+python3 -m dtaostats --url ws://node:9944 --block 9631100     # a past block (archive node)
 python3 -m dtaostats --loop --out-dir out --per-block-dir out/blocks   # every block
 python3 -m dtaostats --save-snapshot s.json.gz; python3 -m dtaostats --from-snapshot s.json.gz
 ```
 
-`-h` lists all options. A typical per-block log line, measured over the
-public archive endpoint: `block 9633916 done in 1.05s: 3 RPC calls,
-1.26 MB (read 0.87s, compute 0.01s, forecast of block 9633914)`. That is
-one bulk read per block (DESIGN.md "Node usage"); logs show the node URL as
-scheme://host:port only, and `meta.settings` lists the run's settings. The 28-day
-simulation takes ~7 s, so `--loop` runs it in a worker process, and each
-block carries the latest finished forecast (`meta.forecast_block`).
+`-h` lists all options. Each later block makes three RPC calls, one of them a
+bulk read (DESIGN.md "Node usage"). Logs show the node URL as
+scheme://host:port only, and `meta.settings` lists the run's settings.
 
 ## Output
 
@@ -88,8 +101,23 @@ block carries the latest finished forecast (`meta.forecast_block`).
 ```
 
 The CSV has the original columns in their order (only `F` and the `gain`
-columns are missing), then every other key. Percentage columns keep their
-`%` suffix (`yield_per_day%` = `yield_per_day`).
+columns are missing), then every other key, and last `block`. Percentage
+columns keep their `%` suffix (`yield_per_day%` = `yield_per_day`).
+
+**Complete and consistent.** A document is written only when every subnet
+has every key and every forecast value is a finite number
+(`output.check_complete`). Otherwise the previous files stay and the error is
+logged. All keys come from one block. Both files are written in full, then
+renamed into place, the CSV first. So the files are never partial, and the
+CSV next to a block's JSON is from that block (its `block` column). The only
+keys that can be `null` are listed in SCHEMA.md, for example `dereg_rank` of
+an immune subnet.
+
+**Scenarios.** The headline drop and yield columns include root selling:
+every root dividend that reaches a basket is claimed and sold
+(`--root-sell 1`). The columns ending in `_no_root_sell` are the same
+forecast with nobody selling. Miners selling is a separate scenario:
+`est_yield_per_4week` and `yield_4wpct`.
 
 ## Differences from today's dtaostats
 
@@ -141,6 +169,17 @@ so blocks where root stake moved were off by up to 9,867 rao. That is now
 fixed. The details are in [DESIGN.md](DESIGN.md#runtime-upgrade-497--498).
 The bump took about 40 minutes, most of it verification.
 
+## Changing the chain logic
+
+Each chain rule is one function in `chain.py` or one numbered step in
+`simulate.run`, and its docstring names the subtensor function it mirrors.
+DESIGN.md "Changing the chain logic" maps each rule to its function and to
+the check that proves a change. In short: edit the function, run
+`scripts/replay_check.py` on blocks that the new runtime executed (it
+predicts the next block's coinbase to ≤ 3.5 rao per subnet), add the pairs
+as fixtures, and run the tests. The 497 → 498 bump above took about
+40 minutes this way.
+
 ## Choices
 
 Where the chain does not settle a number, there is a default and an option.
@@ -165,7 +204,9 @@ python3 -m unittest discover -s tests -t .      # or: docker compose run --rm te
 The tests run offline. They cover SCALE decoding and hashing, the coinbase,
 balancer and basket math, the storage layout against the spec-497 and
 spec-498 metadata, the next-block coinbase on nine archive block pairs, RPC
-reconnects, the cache, horizons and the per-block loop. An end-to-end test
+reconnects, the cache, horizons and the per-block loop. They also check the
+run contract: the default node, no other host in the code or compose file,
+complete documents from one block, and a cycle time bound. An end-to-end test
 runs on a snapshot of block 9630140 and compares the result with a golden
 file and with dtaostats.io's output for that block.
 `scripts/backtest.py` compares the simulation with what the chain did

@@ -63,17 +63,40 @@ class SimResult:
     root_alpha: np.ndarray      # alpha paid to root over the horizon
 
 
+DEFAULT_STEP = 10        # blocks per step up to the first horizon (1 day by default)
+DEFAULT_MAX_STEP = 360   # cap on the step of later horizons (one epoch of a default subnet)
+
+
+def step_schedule(horizons, step: int = DEFAULT_STEP, max_step: int | None = DEFAULT_MAX_STEP):
+    """[(end block, step), ...]: the step used up to each horizon.
+
+    The first horizon is simulated in steps of ``step`` blocks. Each later stretch
+    (from one horizon to the next) gets the same number of steps, so the step grows
+    with the horizon, up to ``max_step`` (None or <= step: one step everywhere).
+    With the defaults (1d,7d,28d, step 10, max 360): 10 blocks to day 1, 60 to day 7,
+    210 to day 28, 2,160 steps instead of 20,160. The steps end exactly on each horizon.
+    DESIGN.md "Step size" has the accuracy against a 1-block step."""
+    marks = sorted({int(b) for b in horizons})
+    per_stretch = -(-marks[0] // step)
+    out, prev = [], 0
+    for m in marks:
+        s = step if prev == 0 or not max_step or max_step <= step \
+            else min(max_step, max(step, -(-(m - prev) // per_stretch)))
+        out.append((m, s))
+        prev = m
+    return out
+
+
 def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
-        step: int = 20) -> list[SimResult]:
+        step: int = DEFAULT_STEP, max_step: int | None = None) -> list[SimResult]:
     """Simulate all scenarios at once up to the longest horizon (blocks); returns one
-    SimResult per scenario with the state at every horizon (and at 0). A horizon that
-    falls inside a step is recorded at the end of that step."""
+    SimResult per scenario with the state at every horizon (and at 0). ``step`` and
+    ``max_step``: see step_schedule (max_step None = one fixed step)."""
     k_s = len(scenarios)
     tile = lambda a: np.tile(np.asarray(a, dtype=float), (k_s, 1))
     root_sell = np.array([[float(s.root_sell)] for s in scenarios])
     miner_sell = np.array([[s.miner_sell] for s in scenarios])
-    n_blocks = max(horizons)
-    marks = {int(b): int(b) for b in horizons}
+    schedule = step_schedule(horizons, step, max_step)
 
     x, y, w = tile(sn.x), tile(sn.y), tile(sn.w)
     out, prot = tile(sn.alpha_out), tile(sn.protocol)
@@ -91,7 +114,8 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
     queue = np.tile(sn.basket_queue, (k_s, 1, 1))          # (scenario, hotkey, subnet)
     holdings = np.tile(sn.basket_alpha, (k_s, 1, 1))
     partial_sell = bool(((root_sell > 0) & (root_sell < 1)).any())
-    flush_share = min(1.0, step / float(sn.basket_queue.shape[0] + 1))
+    has_queue = sn.basket_queue.shape[0] > 0
+    flush_period = float(sn.basket_queue.shape[0] + 1)   # blocks between visits of a queue
     fast = tile(sn.fast_price)
     pend_miner = np.zeros((k_s, sn.n))      # miner incentive earned since the last epoch
     tempo = np.where(sn.tempo > 0, sn.tempo, 0)
@@ -109,13 +133,20 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
     gamma_sold, gamma_to = _gamma_routes(sn)
     since_start = (sn.block - (sn.first_emission - 1)).astype(float)
     tao_iss = sn.tao_issuance
+    # constant over the run: masks and splits
+    owner_cut = np.where(sn.owner_earns, owner, 0.0)
+    held_share = owner + validator + miner * (1.0 - miner_burned) + gamma_frac
+    miner_left = miner * (1.0 - miner_burned)
+    nominator_keep = 1.0 - sn.validator_take
+    sell_miners = miner_sell * sn.miner_own
+    gamma_alpha_share = gamma_frac * gamma_sold
+    alpha_em = _AlphaEmission()
 
     results = [SimResult({}, {}, {}, chain_buy[i], alpha_bought[i], root_paid[i])
                for i in range(k_s)]
     _record(results, 0, x, y, w, held - prot, growth)
-    block, done = sn.block, 0
-    while done < n_blocks:
-        k = min(step, n_blocks - done)
+    block = sn.block
+    for k, mark in _steps(schedule):
         # -- 1. emission shares (subnet_emissions.rs::get_shares)
         mp_e = np.where(emit, mp, 0.0)
         pre_gate = np.where(emit, C.scale_by_miner_burn(C.price_shares(mp_e), miner_burned), 0.0)
@@ -129,7 +160,7 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
 
         # -- 2. injection + chain buys (run_coinbase.rs::get_subnet_terms, inject_and_maybe_swap)
         issuance = x + out + ares
-        alpha_emission = np.where(emit, C.block_emission_for_issuance(issuance), 0.0) * k
+        alpha_emission = np.where(emit, alpha_em(issuance), 0.0) * k
         rp = C.root_proportion(sn.root_tao, sn.tao_weight, issuance)
         tao_in, alpha_in, excess = C.subnet_terms(tao_emission, C.balancer_price(x, y, w),
                                                   alpha_emission, rp)
@@ -142,45 +173,52 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
 
         # -- 3. alpha emission split (run_coinbase.rs::emit_to_subnets)
         out = out + alpha_emission * (1.0 - recycle)
-        held = held + alpha_emission * (owner + validator + miner * (1.0 - miner_burned) + gamma_frac)
-        root_alpha = alpha_emission * C.root_emission_share(validator, rp)
-        out = np.where(root_sell_flag, out, out - root_alpha)     # recycled when root may not sell
-        held = np.where(root_sell_flag, held, held - root_alpha)
-        root_paid += np.where(root_sell_flag, root_alpha, 0.0)
-        pend_root += np.where(root_sell_flag, root_alpha, 0.0)
-        val_alpha = alpha_emission * validator - root_alpha
-        growth *= 1.0 + val_alpha * (1.0 - sn.validator_take) / np.maximum(div_stake, 1e-9)
+        held = held + alpha_emission * held_share
+        root_alpha = np.where(root_sell_flag, alpha_emission * C.root_emission_share(validator, rp), 0.0)
+        # when root may not sell, its share is recycled: never outstanding, never held
+        root_recycled = alpha_emission * C.root_emission_share(validator, rp) - root_alpha
+        out, held = out - root_recycled, held - root_recycled
+        root_paid += root_alpha
+        pend_root += root_alpha
+        val_alpha = alpha_emission * validator - root_alpha - root_recycled
+        growth *= 1.0 + val_alpha * nominator_keep / np.maximum(div_stake, 1e-9)
         # stake of the dividend earners also grows by the take on root dividends (staked to
         # the validators) and, when the owner hotkey validates, by the owner cut; neither
         # raises the value of a share, both dilute later dividends
-        root_take = np.where(root_sell_flag, root_alpha, 0.0) * sn.root_take
-        div_stake = div_stake + val_alpha + root_take + np.where(sn.owner_earns, alpha_emission * owner, 0.0)
-        pend_miner += alpha_emission * miner * (1.0 - miner_burned)
+        div_stake = div_stake + val_alpha + root_alpha * sn.root_take + alpha_emission * owner_cut
+        pend_miner += alpha_emission * miner_left
 
         # -- epochs (run_coinbase.rs::drain_pending) queue root dividends net of take;
         #    the take stays staked on the validator (still held, never sold here)
         due = next_epoch <= block + k
-        miner_paid = np.where(due, pend_miner, 0.0)       # incentive paid at this epoch
-        pend_miner = np.where(due, 0.0, pend_miner)
         if due.any():
-            credit = np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
-            queue = queue + credit[:, None, :] * sn.basket_split
+            miner_paid = np.where(due, pend_miner, 0.0)       # incentive paid at this epoch
+            pend_miner = np.where(due, 0.0, pend_miner)
+            if has_queue:
+                credit = np.where(due, pend_root * (1.0 - sn.root_take), 0.0)
+                queue = queue + credit[:, None, :] * sn.basket_split
             pend_root = np.where(due, 0.0, pend_root)
             next_epoch = np.where(due, next_epoch + tempo * ((block + k - next_epoch) // np.maximum(tempo, 1) + 1),
                                   next_epoch)
-        # -- basket flush (basket_flush.rs::flush_pending_basket_deposits_block)
-        admit = C.basket_admits(fast, C.balancer_price(x, y, w), queue, holdings, sn.basket_root)
-        moved = queue * np.where(admit, flush_share * k / step, 0.0)[..., None]
-        queue = queue - moved
-        if partial_sell:   # only a partly claimed dividend stays in the basket and grows it
-            holdings = holdings + moved * (1.0 - root_sell)[..., None]
-        flushed = moved.sum(axis=1)
+        else:
+            miner_paid = 0.0
+        # -- basket flush (basket_flush.rs::flush_pending_basket_deposits_block): each
+        #    validator's queue is visited once per flush_period blocks
+        if has_queue:
+            admit = C.basket_admits(fast, C.balancer_price(x, y, w), queue, holdings, sn.basket_root)
+            moved = queue * np.where(admit, min(1.0, k / flush_period), 0.0)[..., None]
+            queue = queue - moved
+            if partial_sell:   # only a partly claimed dividend stays in the basket and grows it
+                holdings = holdings + moved * (1.0 - root_sell)[..., None]
+            flushed = moved.sum(axis=1)
+        else:
+            flushed = 0.0
 
         # -- 4. automatic sellers: miners, root claims, gamma conversion
-        sell = np.where(miner_sell, miner_paid * sn.miner_own, 0.0) + flushed * root_sell
+        sell = miner_paid * sell_miners + flushed * root_sell
         x, y, out, held = _sell(x, y, w, out, held, sell, sn.fee)
         if gamma_to is not None:
-            x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_frac * gamma_sold,
+            x, y, out, held = _gamma(x, y, w, out, held, alpha_emission * gamma_alpha_share,
                                      gamma_to, sn.fee)
 
         # -- 5. moving prices after the coinbase (block_step.rs::update_moving_prices)
@@ -190,10 +228,35 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
         fast = C.update_fast_price(fast, spot, steps=k)
         tao_iss += C.block_emission_for_issuance(tao_iss) * k
         block += k
-        done += k
-        for mark in [m for m in marks if done - k < m <= done]:
-            _record(results, marks[mark], x, y, w, held - prot, growth)
+        if mark:
+            _record(results, mark, x, y, w, held - prot, growth)
     return results
+
+
+def _steps(schedule):
+    """(blocks in this step, horizon reached at its end or None) for the whole run."""
+    done = 0
+    for mark, step in schedule:
+        while done < mark:
+            k = min(step, mark - done)
+            done += k
+            yield k, (mark if done == mark else None)
+
+
+class _AlphaEmission:
+    """chain.block_emission_for_issuance per subnet, recomputed only when an issuance
+    crosses the next halving threshold (a few times per subnet lifetime)."""
+
+    def __init__(self):
+        self.next = None
+
+    def __call__(self, issuance):
+        if self.next is None or (issuance >= self.next).any():
+            self.value = C.block_emission_for_issuance(issuance)
+            # halving r -> r+1 happens at issuance = TOTAL * (1 - 2^-(r+1))
+            r = np.round(-np.log2(np.maximum(self.value, 2.0**-60)))
+            self.next = C.TOTAL_SUPPLY * (1.0 - 0.5 ** (r + 1))
+        return self.value
 
 
 def _record(results, day, x, y, w, sellable, growth):

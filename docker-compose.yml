@@ -8,9 +8,12 @@
 # Settings come from the environment or a .env file (see README.md). The container runs
 # as DTAOSTATS_UID:DTAOSTATS_GID (default 1000:1000); the output files belong to that user.
 #
-# Node: set DTAOSTATS_URL. A node on the docker host is reachable as
-# ws://host.docker.internal:9944 (the node must listen beyond 127.0.0.1, e.g. --rpc-external);
-# or use `network_mode: host` below (instead of extra_hosts) and ws://127.0.0.1:9944.
+# Node: by default the archive node on this host at port 9944 ("0:9944"), as
+# ws://127.0.0.1:9944 over the host network (network_mode: host below). That is the only
+# connection the backend makes: no internet at runtime. Building needs docker.io
+# (python:3.12-slim), pypi.org and files.pythonhosted.org (README "Build needs").
+# Without host networking: delete network_mode, uncomment extra_hosts and set
+# DTAOSTATS_URL=ws://host.docker.internal:9944 (the node must listen on 0.0.0.0).
 
 x-image: &image
   build: .
@@ -21,17 +24,18 @@ services:
   backend:
     <<: *image
     restart: unless-stopped
-    # network_mode: host     # then delete extra_hosts (docker refuses both)
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    network_mode: host       # the node on this host at 127.0.0.1:9944; no ports are opened
+    # extra_hosts:           # bridge network instead: see the note at the top
+    #   - "host.docker.internal:host-gateway"
     environment:
-      DTAOSTATS_URL: ${DTAOSTATS_URL:-wss://entrypoint-finney.opentensor.ai:443}
+      DTAOSTATS_URL: ${DTAOSTATS_URL:-ws://127.0.0.1:9944}
       DTAOSTATS_EVERY: ${DTAOSTATS_EVERY:-1}
       DTAOSTATS_FORECAST_EVERY: ${DTAOSTATS_FORECAST_EVERY:-1}
       DTAOSTATS_HORIZONS: ${DTAOSTATS_HORIZONS:-1d,7d,28d}
       DTAOSTATS_PER_BLOCK_DIR: ${DTAOSTATS_PER_BLOCK_DIR:-}
       DTAOSTATS_PER_BLOCK_KEEP: ${DTAOSTATS_PER_BLOCK_KEEP:-7200}
-      DTAOSTATS_STEP: ${DTAOSTATS_STEP:-20}
+      DTAOSTATS_STEP: ${DTAOSTATS_STEP:-10}
+      DTAOSTATS_MAX_STEP: ${DTAOSTATS_MAX_STEP:-360}
       DTAOSTATS_ROOT_SELL: ${DTAOSTATS_ROOT_SELL:-1}
       DTAOSTATS_MINER_SELL: ${DTAOSTATS_MINER_SELL:-own-hotkey}
       DTAOSTATS_ALPHA_HELD: ${DTAOSTATS_ALPHA_HELD:-with-pending}

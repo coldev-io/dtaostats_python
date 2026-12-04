@@ -4,10 +4,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import tempfile
 
-from .metrics import is_forecast_key
+from .metrics import forecast_keys, is_forecast_key
 
 # Columns of the original dtaostats.csv that we reproduce, in their order, followed by
 # additions. (column, metric key, kind): kind "pct" -> 4 decimals, "ratio" -> a/b*100.
@@ -169,14 +170,40 @@ def _cell(m: dict, netuid: int, key, kind: str) -> str:
     return repr(float(v))
 
 
-def render_csv(metrics: dict) -> str:
+def render_csv(metrics: dict, block: int | None = None) -> str:
+    """One row per subnet. With ``block``, a last column "block" says which block every
+    row is from (the same as the JSON's "block")."""
     buf = io.StringIO()
     wr = csv.writer(buf, lineterminator="\n")
     columns = csv_columns(metrics)
-    wr.writerow([c for c, _, _ in columns])
+    tail = [] if block is None else [str(block)]
+    wr.writerow([c for c, _, _ in columns] + (["block"] if tail else []))
     for netuid in sorted(metrics):
-        wr.writerow([_cell(metrics[netuid], netuid, key, kind) for _, key, kind in columns])
+        wr.writerow([_cell(metrics[netuid], netuid, key, kind) for _, key, kind in columns] + tail)
     return buf.getvalue()
+
+
+class IncompleteOutput(ValueError):
+    """A document would lack a key or carry a non-finite forecast value: not written."""
+
+
+def check_complete(metrics: dict, horizons) -> None:
+    """Every subnet has the same keys, including every forecast key of ``horizons``, and
+    every forecast value is a finite number. Raises IncompleteOutput otherwise, so that
+    the previous complete files stay in place."""
+    if not metrics:
+        raise IncompleteOutput("no subnets")
+    want = set(forecast_keys(horizons))
+    keys = set(next(iter(metrics.values())))
+    missing = want - keys
+    if missing:
+        raise IncompleteOutput(f"forecast keys missing: {sorted(missing)}")
+    for netuid, m in metrics.items():
+        if set(m) != keys:
+            raise IncompleteOutput(f"sn{netuid}: keys differ: {sorted(set(m) ^ keys)}")
+        bad = [k for k in want if not (isinstance(m[k], float) and math.isfinite(m[k]))]
+        if bad:
+            raise IncompleteOutput(f"sn{netuid}: no finite value for {sorted(bad)}")
 
 
 def prune_per_block(directory: str, keep: int):
@@ -190,6 +217,36 @@ def prune_per_block(directory: str, keep: int):
             os.remove(os.path.join(directory, f"{b}.json"))
         except FileNotFoundError:
             pass
+
+
+def write_pair_atomic(json_path: str, js: str, csv_path: str, cs: str):
+    """Write both files in full beside their targets, then rename them in place, CSV
+    first. Neither file is ever partial, and once the JSON of a block is visible the
+    CSV of that block is too (both carry the block number)."""
+    tmp = [_write_tmp(csv_path, cs), _write_tmp(json_path, js)]
+    try:
+        os.replace(tmp[0], csv_path)
+        tmp[0] = None
+        os.replace(tmp[1], json_path)
+        tmp[1] = None
+    finally:
+        for t in tmp:
+            if t is not None:
+                os.unlink(t)
+
+
+def _write_tmp(path: str, text: str) -> str:
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".tmp-", suffix=os.path.basename(path))
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return tmp
 
 
 def write_atomic(path: str, text: str):

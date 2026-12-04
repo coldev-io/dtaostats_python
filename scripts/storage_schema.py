@@ -20,7 +20,6 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from dtaostats import storage as st  # noqa: E402
-from dtaostats.cli import DEFAULT_ARCHIVE_URL  # noqa: E402
 from dtaostats.rpc import RpcClient  # noqa: E402
 
 # standard FRAME items outside the pallets the fixture covers
@@ -106,7 +105,8 @@ def main(argv=None):
     p.add_argument("--block", type=int, required=True)
     p.add_argument("--compare", type=int, metavar="BLOCK2",
                    help="print the differences between the runtimes at --block and BLOCK2")
-    p.add_argument("--url", default=os.environ.get("DTAOSTATS_ARCHIVE_URL", DEFAULT_ARCHIVE_URL))
+    p.add_argument("--url", default=os.environ.get("DTAOSTATS_ARCHIVE_URL", "ws://127.0.0.1:9944"),
+                   help="archive node (env DTAOSTATS_ARCHIVE_URL; default ws://127.0.0.1:9944)")
     args = p.parse_args(argv)
     names = our_items()
     meta, spec = asyncio.run(fetch_metadata(args.url, args.block))

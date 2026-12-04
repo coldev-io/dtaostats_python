@@ -9,7 +9,7 @@ import os
 import signal
 import time
 
-from . import __version__, metrics, model, output
+from . import __version__, metrics, model, output, simulate
 from .rpc import RpcClient, RpcError
 from .storage import (LiveSource, SnapshotSource, StateCache, fetch_state, load_snapshot,
                       save_snapshot)
@@ -17,8 +17,8 @@ from .util import RedactFilter, Timer, redact_url
 
 log = logging.getLogger("dtaostats")
 
-DEFAULT_URL = "wss://entrypoint-finney.opentensor.ai:443"
-DEFAULT_ARCHIVE_URL = "wss://archive.chain.opentensor.ai:443"
+# Your own node on this machine. Nothing else is contacted at runtime: no public fallback.
+DEFAULT_URL = "ws://127.0.0.1:9944"
 TESTED_SPEC_VERSION = 498   # subtensor v498; storage layout and logic mirrored from this tag
 # 497 runs finney up to block 9638795 and equals 498 in every storage item and code path read
 # here (DESIGN.md "Runtime upgrade 497 -> 498"), so past blocks need no warning either
@@ -28,15 +28,21 @@ TESTED_SPEC_VERSIONS = (497, TESTED_SPEC_VERSION)
 def parse_args(argv=None):
     env = os.environ.get
     p = argparse.ArgumentParser(prog="dtaostats", description=__doc__)
-    p.add_argument("--url", default=env("DTAOSTATS_URL", DEFAULT_URL),
-                   help="subtensor websocket endpoint (env DTAOSTATS_URL)")
-    p.add_argument("--archive-url", default=env("DTAOSTATS_ARCHIVE_URL", DEFAULT_ARCHIVE_URL),
-                   help="endpoint used when --url has pruned the requested block's state")
+    p.add_argument("--url", default=env("DTAOSTATS_URL") or DEFAULT_URL,
+                   help=f"subtensor websocket endpoint (env DTAOSTATS_URL, default {DEFAULT_URL}); "
+                        "the only host contacted")
+    p.add_argument("--archive-url", default=env("DTAOSTATS_ARCHIVE_URL") or None,
+                   help="one-shot --block only: endpoint to retry on when --url has pruned that "
+                        "block's state (default: none)")
     p.add_argument("--block", type=int, help="block number (default: latest finalized)")
     p.add_argument("--out-dir", default=env("DTAOSTATS_OUT_DIR", "."),
                    help="where dtaostats.json / dtaostats.csv are written (env DTAOSTATS_OUT_DIR)")
-    p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "20")),
-                   help="simulation step in blocks (default 20)")
+    p.add_argument("--step", type=int, default=int(env("DTAOSTATS_STEP", "10")),
+                   help="simulation step in blocks up to the first horizon (default 10)")
+    p.add_argument("--max-step", type=int, default=int(env("DTAOSTATS_MAX_STEP", "360")),
+                   help="later horizons get as many steps as the first, with steps of at most "
+                        "this many blocks (default 360; 0 = --step everywhere). DESIGN.md "
+                        "\"Step size\" has the accuracy of each choice")
     p.add_argument("--horizons", default=env("DTAOSTATS_HORIZONS", metrics.DEFAULT_HORIZONS),
                    help="forecast horizons, units b(locks) m h d w (default 1d,7d,28d: the "
                         "original columns; others add e.g. yield_per_3d, price_drop_3d)")
@@ -46,9 +52,9 @@ def parse_args(argv=None):
                    help="blocks between regenerations in --loop mode (default 1: every block)")
     p.add_argument("--forecast-every", type=int, default=int(env("DTAOSTATS_FORECAST_EVERY", "1")),
                    metavar="N",
-                   help="--loop: start a new forecast when the last one is N blocks old (default 1). "
-                        "Forecasts run in a worker process; each block's output uses the latest "
-                        "finished one (meta.forecast_block)")
+                   help="--loop: simulate again when the last forecast is N blocks old (default 1: "
+                        "every block's forecast is simulated from that block). N > 1 saves CPU; "
+                        "the blocks in between reuse it, and meta.forecast_block says so")
     p.add_argument("--per-block-dir", default=env("DTAOSTATS_PER_BLOCK_DIR"), metavar="DIR",
                    help="also keep each block's JSON as DIR/<block>.json")
     p.add_argument("--per-block-keep", type=int, default=int(env("DTAOSTATS_PER_BLOCK_KEEP", "7200")),
@@ -85,7 +91,8 @@ def parse_args(argv=None):
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     p.add_argument("-q", "--quiet", action="store_true", help="warnings only")
     args = p.parse_args(argv)
-    if args.step < 1 or args.every < 1 or args.forecast_every < 1 or args.per_block_keep < 0:
+    if args.step < 1 or args.every < 1 or args.forecast_every < 1 or args.per_block_keep < 0 \
+            or args.max_step < 0:
         p.error("--step, --every and --forecast-every must be positive")
     try:
         args.horizon_list = metrics.parse_horizons(args.horizons)
@@ -109,49 +116,27 @@ async def resolve_block(rpc: RpcClient, number: int | None) -> tuple[int, str]:
 
 
 class Forecaster:
-    """Runs the multi-week simulation in a worker process (--loop), so that a block's
-    outputs never wait for it: each block uses the latest finished forecast, and a new one
-    starts once that is --forecast-every blocks old. Only the first block (or a change in
-    the subnet set) waits for a forecast."""
+    """--loop: the forecast of each block. By default it is simulated from that block's
+    state before anything is written (~1 s), so every file is one block's numbers. With
+    --forecast-every N > 1 a forecast is reused for N - 1 later blocks
+    (meta.forecast_block). The simulation runs in a thread, so the websocket stays served."""
 
     def __init__(self, args):
         self.args = args
         self.latest: metrics.Forecast | None = None
-        self._job = None
-        self._pool = None
-
-    def _run(self, sn):
-        if self._pool is None:
-            import concurrent.futures
-            import multiprocessing
-            self._pool = concurrent.futures.ProcessPoolExecutor(
-                1, mp_context=multiprocessing.get_context("spawn"))
-        return asyncio.get_running_loop().run_in_executor(
-            self._pool, metrics.forecast, sn, self.args.step, self.args.choices,
-            self.args.horizon_list)
 
     async def get(self, sn) -> metrics.Forecast:
-        if self._job is not None and self._job.done():
-            try:
-                self.latest = self._job.result()
-            except Exception:
-                log.exception("forecast failed; keeping the previous one")
-                self.close()          # a broken worker is replaced on the next run
-            self._job = None
         netuids = tuple(int(n) for n in sn.netuid)
-        if self.latest is None or self.latest.netuids != netuids:
-            self.latest = await self._run(sn)
-        elif self._job is None and sn.block - self.latest.block >= self.args.forecast_every:
-            self._job = self._run(sn)
+        if self.latest is None or self.latest.netuids != netuids \
+                or sn.block - self.latest.block >= self.args.forecast_every \
+                or sn.block < self.latest.block:
+            self.latest = await asyncio.to_thread(
+                metrics.forecast, sn, self.args.step, self.args.choices, self.args.horizon_list,
+                self.args.max_step)
         return self.latest
 
     def close(self):
-        if self._job is not None:    # consume its outcome: no "exception never retrieved"
-            self._job.add_done_callback(lambda f: f.cancelled() or f.exception())
-            self._job = None
-        if self._pool is not None:
-            self._pool.shutdown(wait=False, cancel_futures=True)
-            self._pool = None
+        pass
 
 
 async def generate(source, block: int, block_hash: str, spec: int, args,
@@ -163,22 +148,31 @@ async def generate(source, block: int, block_hash: str, spec: int, args,
         sn = model.build(st)
         fc = await forecaster.get(sn) if forecaster else None
         per_subnet, summary, chain_info = metrics.compute(
-            sn, step=args.step, choices=args.choices, horizons=args.horizon_list, fc=fc)
+            sn, step=args.step, choices=args.choices, horizons=args.horizon_list, fc=fc,
+            max_step=args.max_step)
+    # a document is written only if it is complete: every subnet has every key, and every
+    # forecast key is a finite number (output.check_complete raises otherwise)
+    output.check_complete(per_subnet, args.horizon_list)
+    schedule = simulate.step_schedule([h.blocks for h in args.horizon_list], args.step,
+                                      args.max_step)
     meta = {"generator": f"dtaostats-python {__version__}", "block_hash": block_hash,
             "spec_version": st.spec_version, "simulation_step_blocks": args.step,
+            "simulation_steps": [{"to_block": b, "step": k} for b, k in schedule],
             "choices": dataclasses.asdict(args.choices), "json_extras": args.json_extras,
             "settings": effective_settings(args), **chain_info}
     timings = {"read_s": round(t_read.elapsed, 2), "compute_s": round(t_calc.elapsed, 2),
                "forecast_block": chain_info["forecast_block"], "spec": st.spec_version}
     return (output.render_json(block, st.timestamp, per_subnet, summary, meta, args.json_extras),
-            output.render_csv(per_subnet), timings)
+            output.render_csv(per_subnet, block), timings)
 
 
 def effective_settings(args) -> dict:
     """Every setting this run uses (meta.settings), node URL redacted."""
-    return {"url": redact_url(args.url), "archive_url": redact_url(args.archive_url),
+    return {"url": redact_url(args.url),
+            "archive_url": redact_url(args.archive_url) if args.archive_url else None,
             "loop": args.loop, "every": args.every, "forecast_every": args.forecast_every,
-            "horizons": args.horizons, "step": args.step, "per_block_dir": bool(args.per_block_dir),
+            "horizons": args.horizons, "step": args.step, "max_step": args.max_step,
+            "per_block_dir": bool(args.per_block_dir),
             "per_block_keep": args.per_block_keep, "json_extras": args.json_extras}
 
 
@@ -190,7 +184,7 @@ def _warn_public(url: str):
     if not _warned_public and "opentensor.ai" in url:
         _warned_public = True
         log.warning("%s is a shared public endpoint: for --loop, point --url at your own node "
-                    "(README \"Node\")", redact_url(url))
+                    "(README \"Running it\")", redact_url(url))
 
 
 _last_spec = None
@@ -230,8 +224,10 @@ async def run_live(rpc: RpcClient, args, number: int | None, cache: StateCache |
 
 
 def write_outputs(args, block: int, js: str, cs: str):
-    output.write_atomic(os.path.join(args.out_dir, "dtaostats.json"), js)
-    output.write_atomic(os.path.join(args.out_dir, "dtaostats.csv"), cs)
+    # both files are written in full first, then renamed in place, CSV first: a reader
+    # that sees the JSON of block N also finds the CSV of block N (its "block" column)
+    output.write_pair_atomic(os.path.join(args.out_dir, "dtaostats.json"), js,
+                             os.path.join(args.out_dir, "dtaostats.csv"), cs)
     if args.per_block_dir:
         output.write_atomic(os.path.join(args.per_block_dir, f"{block}.json"), js)
         output.prune_per_block(args.per_block_dir, args.per_block_keep)
@@ -248,7 +244,8 @@ async def one_shot(args):
             await run_live(rpc, args, args.block)
             log.debug(rpc.stats())
     except RpcError as e:
-        if args.block is None or not _state_pruned(e) or args.url == args.archive_url:
+        if args.block is None or not args.archive_url or not _state_pruned(e) \
+                or args.url == args.archive_url:
             raise
         log.warning("%s has no state for block %d (%s); retrying on %s",
                     redact_url(args.url), args.block, e, redact_url(args.archive_url))
@@ -393,7 +390,7 @@ def main(argv=None):
                         else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)
-    redact = RedactFilter([args.url, args.archive_url])     # also inside tracebacks
+    redact = RedactFilter([u for u in (args.url, args.archive_url) if u])   # also in tracebacks
     for handler in logging.getLogger().handlers:
         handler.addFilter(redact)
     if args.loop and not args.from_snapshot:

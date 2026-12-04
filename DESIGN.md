@@ -46,17 +46,38 @@ queue keys are read again hourly.
 
 A cached read differs from a cold read at the same block only in the
 yields (≤ 2e-4 relative), because the earners' stake is re-read at each
-subnet's epoch. The block metrics take 0.01 s. The forecast takes ~7 s, so
-it runs in a worker process (`cli.Forecaster`) rather than inline. Each
-block uses the latest finished forecast, which is one block old in practice
-(`meta.forecast_block`). Logs show node URLs as scheme://host:port only.
+subnet's epoch.
+
+**One cycle per block.** Each block is read, its metrics computed and its
+forecast simulated before anything is written, so every file holds one
+block (`meta.forecast_block` = `block`). Measured in `--loop` against a
+subtensor node reached through an ssh tunnel, on one core:
+
+| | first output after start | each later block | forecast in that block's files |
+| --- | --- | --- | --- |
+| before (debaebe) | 12.0 s (read 4.5 s, forecast 7.4 s) | 0.86 s | the previous block's (a worker simulated it in 7 s) |
+| **now** | **6.2 s** (read 4.9 s, forecast 1.3 s) | **2.05-2.34 s** (read 0.6-0.8 s, metrics + forecast 1.2-1.45 s) | **its own** |
+
+The forecast got 5x faster because of the step schedule ("Step size" below),
+and one einsum became a matmul. It runs in a thread (`cli.Forecaster`), so
+the websocket keeps being served. Nothing is written for a block whose
+document is incomplete (`output.check_complete`), and the previous files
+stay. `--forecast-every N` trades consistency for CPU: it simulates every Nth
+block only, and the files say which block (`meta.forecast_block`).
+
+**Network.** The default node is `ws://127.0.0.1:9944`, and the compose
+file uses the host network. The backend opens exactly one connection, a
+websocket to that URL. The code has no other URL, no public fallback, no DNS
+lookups for other names and no telemetry; `tests/test_complete.py` checks
+the code and the compose file for other hosts. The healthcheck reads a local
+file. Logs show node URLs as scheme://host:port only.
 The storage layout is declared in `storage.py` and checked against the
 spec-497 and spec-498 metadata (`tests/test_storage_schema.py`). `rpc.py` reconnects once
 per dropped connection (`tests/test_rpc.py`).
 
 **Dependencies.**
 * websockets: JSON-RPC with pipelined requests.
-* numpy: 128 subnets x 3 scenarios x 10,080 steps, with a
+* numpy: 128 subnets x 3 scenarios x 2,160 steps, with a
   validator x subnet basket matrix.
 
 substrate-interface and bittensor would pull in dozens of packages for ~70
@@ -149,8 +170,9 @@ moving price first, with ties going to the earliest registration.
 
 ## Simulation
 
-`simulate.py` steps to the longest `--horizons` entry (28 days by default) in 20-block steps, all subnets and
-scenarios as one numpy array, per step doing what
+`simulate.py` steps to the longest `--horizons` entry (28 days by default)
+with all subnets and scenarios in one numpy array. The steps are 10 blocks
+to day 1, 60 to day 7 and 210 to day 28 ("Step size"). Each step does what
 `coinbase/run_coinbase.rs::run_coinbase` does per block:
 
 1. **Shares.** EMA price shares (`get_shares_price_ema`), scaled by
@@ -198,6 +220,53 @@ dividends keep going to the stake that earned them.
 | root and miners sell | `est_yield_per_4week`, `yield_4wpct` |
 | nobody sells | `*_no_root_sell` |
 
+### Step size
+
+A step of k blocks applies k blocks of emission at the step's starting
+prices, then sells and updates the EMAs in closed form. The 1-day numbers
+are the most sensitive to this. Root dividends flush from the queues within
+hours, and the basket admission check (±2 % against a 600-block EMA) is a
+threshold, so a coarse step moves the selling in time. Later horizons
+average this out. So `simulate.step_schedule` gives every horizon the same
+number of steps as the first one has: `--step` 10 makes 720 steps to day 1,
+then 720 steps of 60 blocks to day 7, then 720 steps of 210 blocks to
+day 28. Steps are capped at `--max-step` 360 and end exactly on each
+horizon. That is 2,160 steps instead of the 20,160 of a uniform 10-block
+step.
+
+Accuracy is measured against a 1-block step (201,600 steps, ~2 min). Each
+cell gives the p90 / max absolute error over all 128 subnets, in percentage
+points of the key (all are %). The time is the forecast on one core of this
+box.
+
+Block 9630140 (spec 497):
+
+| step:max-step | forecast | drop 1d | drop 7d | drop 28d | yield 28d | net yield 28d | est yield 28d |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 fixed (before) | 5.59 s | 0.086 / 0.66 | 0.007 / 0.43 | 0.014 / 0.22 | 0.000 / 0.01 | 0.014 / 0.26 | 0.019 / 0.05 |
+| 20:360 | 0.66 s | 0.086 / 0.66 | 0.034 / 0.69 | 0.035 / 0.38 | 0.001 / 0.02 | 0.038 / 0.44 | 0.064 / 0.17 |
+| **10:360 (default)** | **1.21 s** | 0.058 / 0.44 | 0.017 / 0.55 | 0.022 / 0.29 | 0.001 / 0.01 | 0.023 / 0.34 | 0.044 / 0.12 |
+| 5:360 | 2.44 s | 0.031 / 0.26 | 0.008 / 0.45 | 0.015 / 0.24 | 0.000 / 0.01 | 0.016 / 0.28 | 0.034 / 0.07 |
+
+Block 9650386 (spec 498):
+
+| step:max-step | forecast | drop 1d | drop 7d | drop 28d | yield 28d | net yield 28d | est yield 28d |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 fixed (before) | 5.85 s | 0.029 / 0.28 | 0.022 / 0.30 | 0.018 / 0.15 | 0.000 / 0.04 | 0.018 / 0.18 | 0.033 / 0.09 |
+| 20:360 | 0.70 s | 0.029 / 0.28 | 0.067 / 0.63 | 0.043 / 0.30 | 0.001 / 0.09 | 0.048 / 0.35 | 0.084 / 0.21 |
+| **10:360 (default)** | **1.31 s** | 0.014 / 0.14 | 0.051 / 0.58 | 0.034 / 0.27 | 0.001 / 0.08 | 0.035 / 0.32 | 0.085 / 0.20 |
+| 5:360 | 2.52 s | 0.003 / 0.04 | 0.032 / 0.36 | 0.023 / 0.20 | 0.000 / 0.05 | 0.024 / 0.23 | 0.052 / 0.12 |
+
+The default is more accurate than the old fixed 20-block step on the 1-day
+drop and about as accurate on the rest, at 4.5x less time. The largest
+errors fall on the subnets that drop most: a 28-day drop of 82.8 % is off by
+0.29 points, which is 0.35 % relative. These errors are an order of
+magnitude below the model's distance from the native runtime (next
+section). With the no-root-sell scenario, every step size agrees to
+≤ 0.01 points. The remaining error comes from the timing of root selling.
+The `_no_root_sell` columns, and a fixed step (`--max-step 0`), reproduce
+the old outputs exactly, as checked when the schedule was introduced.
+
 **Backtest** (`scripts/backtest.py`): over 9622940 → 9630140, simulated
 chain buys matched the growth of `SubnetProtocolAlpha` to +0.35 % in total,
 despite real trading. A 1-block step and a 20-block step agree to 0.01 %.
@@ -218,7 +287,9 @@ within 5 %:
 | `net_yield_per_4week` | 1.004 (0.92-1.08), 92/128 | 1.007 (0.90-1.10), 85/128 |
 | `est_yield_per_4week` | 1.008 (0.69-1.39), 41/128 | 1.001 (0.96-1.11), 98/128 |
 
-Method, causes and the remaining gaps are in
+These were measured with the old fixed 20-block step. The step schedule
+moves single values by at most 0.6 points (above), which these medians do
+not resolve. Method, causes and the remaining gaps are in
 [docs/native-comparison.md](docs/native-comparison.md). Two gaps remain: the
 4-week drop is ~5 % higher here, and on null-consensus subnets the native
 yields include sole-member credits.
@@ -294,6 +365,45 @@ moved, so the predictions were off by up to 510 rao TAO and 9,867 rao
 alpha. The predictor now recomputes the value, as the forecast and the
 metrics already did. Fixture 9641879 guards this.
 
+## Changing the chain logic
+
+Each rule of the chain is one function or one numbered step, and its
+docstring names the subtensor code it mirrors. A change in a rule means
+editing that place and proving it with the check in the last column.
+
+| rule (subtensor) | our code | proved by |
+| --- | --- | --- |
+| storage items, hashers, types | `storage.py` (`GLOBALS`, `SUBNET_MAPS`, `DOUBLE_MAPS`) | `scripts/storage_schema.py --compare A B`, `tests/test_storage_schema.py` |
+| decoded state → per-subnet arrays, emission weights split, baskets | `model.py::build` | `tests/test_golden.py` (state metrics = dtaostats.io) |
+| block emission, halvings (`block_emission.rs`) | `chain.py::block_emission_for_issuance` | replay check |
+| emission shares, miner-burn scaling, Hill gate, gate bar (`subnet_emissions.rs`) | `chain.py::price_shares`, `scale_by_miner_burn`, `apply_emission_gate`, `emission_gate_bar` | replay check (TAO in, gate bar) |
+| injection, alpha cap, chain buys (`run_coinbase.rs::get_subnet_terms`) | `chain.py::subnet_terms`, `root_proportion` | replay check (alpha in, excess TAO) |
+| balancer pool (`swap/balancer.rs`) | `chain.py::balancer_price`, `tao_out_for_alpha`, `alpha_out_for_tao`, `weight_after_liquidity` | `tests/test_chain_math.py` |
+| root share of the validator slot (`emission_weights.rs`) | `chain.py::root_emission_share` | `tests/test_golden.py` (recorded dividends) |
+| basket flush checks (`basket_flush.rs`) | `chain.py::basket_admits` | `tests/test_chain_math.py` |
+| moving and fast EMAs (`stake_utils.rs`) | `chain.py::update_moving_price`, `update_fast_price` | `tests/test_chain_math.py` |
+| gamma conversion (`gamma.rs`) | `simulate.py::_gamma`, `_gamma_routes` | replay check (gamma subnets) |
+| order within a block, epochs, sellers | `simulate.run`, steps 1-5 | `scripts/backtest.py`, golden file |
+| dereg order (`root.rs::get_network_to_prune`) | `model.py::dereg_order` | `tests/test_golden.py` |
+
+**The replay check.** `chain.next_block_emission` runs one coinbase from
+the state at block B with the same functions the forecast uses. It is
+compared, per subnet and in rao, with what the chain recorded at B+1.
+`scripts/replay_check.py B1 B2 …` does this against an archive node and
+exits 1 when an error exceeds the test bounds (1.5 rao TAO, 3.5 rao alpha).
+`--save tests/fixtures/replay` keeps the pairs as offline fixtures for
+`tests/test_replay.py`. So after a runtime upgrade:
+
+1. diff the new tag against the tested one for the pallets listed above;
+2. run `storage_schema.py --compare` across the upgrade block;
+3. change the functions concerned;
+4. replay blocks that the new runtime executed (with epochs and a gate-bar
+   refresh among them), save a few as fixtures, and regenerate the golden
+   file if the outputs moved on purpose;
+5. bump `cli.TESTED_SPEC_VERSION`.
+
+That is how 497 → 498 was done (previous section, about 40 minutes).
+
 ## Choices
 
 Where the chain does not settle the answer, the default comes first and the
@@ -322,6 +432,8 @@ alternative is an option (README, "Choices"). The values used are written to
 
 ## Open questions for the owners
 
-1. Which root-sell default: all, none, or a measured claim rate?
-2. What do `F` and `gain` compute?
-3. Should alpha_burned show conservation or the chain counter?
+1. What do `F` and `gain` compute?
+2. Should alpha_burned show conservation or the chain counter?
+
+(Root selling: the owners said it should be included, so the default stays
+"all claimed and sold", with `_no_root_sell` alongside.)

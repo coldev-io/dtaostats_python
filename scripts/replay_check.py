@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from dtaostats import chain as C  # noqa: E402
 from dtaostats import model  # noqa: E402
 from dtaostats import scale as S  # noqa: E402
-from dtaostats.cli import DEFAULT_ARCHIVE_URL  # noqa: E402
 from dtaostats.rpc import RpcClient  # noqa: E402
 from dtaostats.storage import (GLOBALS, SUBNET_MAPS, LiveSource, SnapshotSource,  # noqa: E402
                                fetch_state, save_snapshot)
@@ -119,7 +118,8 @@ async def run(args):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("blocks", type=int, nargs="+", help="state blocks B (B+1 is predicted)")
-    p.add_argument("--url", default=os.environ.get("DTAOSTATS_ARCHIVE_URL", DEFAULT_ARCHIVE_URL))
+    p.add_argument("--url", default=os.environ.get("DTAOSTATS_ARCHIVE_URL", "ws://127.0.0.1:9944"),
+                   help="archive node (env DTAOSTATS_ARCHIVE_URL; default ws://127.0.0.1:9944)")
     p.add_argument("--save", metavar="DIR", help="also write test fixtures to DIR")
     args = p.parse_args(argv)
     rows = asyncio.run(run(args))

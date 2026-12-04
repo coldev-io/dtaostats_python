@@ -202,7 +202,7 @@ def basket_admits(fast, spot, queue, holdings, root_slot):
         ref = np.where(spot > 0, fast / np.where(spot > 0, spot, 1.0), 1.0)
     err = np.abs(ref - 1.0)
     out = err > BASKET_DIVIDEND_BAND * np.minimum(ref, 1.0)
-    dot = lambda m, v: np.einsum("...hn,...n->...h", m, v)
+    dot = lambda m, v: (m @ v[..., None])[..., 0]     # sum over subnets, per hotkey
     incoming = dot(queue, spot * err) <= BASKET_DIVIDEND_BAND * dot(queue, spot * ref) + 1e-12
     nav_ref = root_slot + dot(holdings, spot * np.where(out, ref, 1.0))
     nav = dot(holdings, spot * err * out) <= BASKET_NAV_BAND * nav_ref + 1e-12
