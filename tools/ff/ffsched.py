@@ -1,4 +1,4 @@
-# FF build: the exact epoch schedule of golden2 over <blocks> (step.epoch_schedule = sim._due + MaxEpochsPerBlock
+# The exact epoch schedule of golden2 over <blocks> (step.epoch_schedule = sim._due + MaxEpochsPerBlock
 # deferral, validated against advance_block by tests/test_forecast_step.py), how often the deferral bites, and the
 # epoch calls the step engine makes at each k (one per subnet per step window holding >= 1 real epoch, at the
 # last of them).

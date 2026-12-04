@@ -1,4 +1,4 @@
-# FF build r2: error table of fast (step_k > 1) runs against the k = 1 references on the loop's real parent, all in
+# Error table of fast (step_k > 1) runs against the k = 1 references on the loop's real parent, all in
 # ffloop.py format. Two subsets per row: "all" = every subnet in the reference cells, "null_started" = netuids whose
 # SubtensorModule.SubnetEpochConsensus key value is Null in the parent (read here from the key, as ffloop.py does),
 # then started (FirstEmissionBlockNumber set). Every line carries how many subnets it compares.

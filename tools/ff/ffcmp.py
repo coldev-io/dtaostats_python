@@ -1,4 +1,4 @@
-# FF build: error table of fast (step_k > 1) runs against the k = 1 references, both in p2ref.py format.
+# Error table of fast (step_k > 1) runs against the k = 1 references, both in p2ref.py format.
 # Usage: python3 -I -B ffcmp.py <out prefix> <ref root json> <ref root_miner json> <fast json> [<fast json> ...]
 # Writes <prefix>.json (full table) and <prefix>.csv (one row per run, horizon, column).
 # p90 = nearest rank: the ceil(0.9 N)-th smallest absolute error. Relative error = |fast - exact| / |exact| in pct,

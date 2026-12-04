@@ -1,4 +1,4 @@
-# FF build: the loop's forecast on golden block 2 as the loop builds it: adapter.parent() of the run's snapshot read
+# The loop's forecast on golden block 2 as the loop builds it: adapter.parent() of the run's snapshot read
 # from the recorded node (tests/fakes.py, as tests/test_sim_adapter.py does), which carries SubnetEpochConsensus
 # (Null on 7 subnets). Runs forecast.forecast(parent, scenario, horizons, checkpoint, step_k) and writes each horizon's
 # cells as reached, in p2ref.py's format (horizons -> {netuid: cells}), so ffcmp.py reads it.

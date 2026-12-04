@@ -1,4 +1,4 @@
-# FF build: one line per (k, scenario) from an ffcmp.py JSON: wall seconds at 201600 on 1 core, epoch calls, and
+# One line per (k, scenario) from an ffcmp.py JSON: wall seconds at 201600 on 1 core, epoch calls, and
 # per horizon the price_drop_pct max/p90 (pp) and the yield p90/max relative error (pct); the bar verdict at 201600.
 # Usage: python3 -I -B ffsummary.py <cmp.json> <out.csv>
 import csv

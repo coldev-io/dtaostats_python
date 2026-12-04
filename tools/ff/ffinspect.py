@@ -1,4 +1,4 @@
-# FF build: facts about the golden2 opening state that the step design depends on. Read only.
+# Facts about the golden2 opening state that the step design depends on. Read only.
 # Usage: python3 -I -B ffinspect.py <repo>
 import collections
 import json

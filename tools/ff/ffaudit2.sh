@@ -1,5 +1,5 @@
 #!/bin/sh
-# FF r2: step audit counters on the loop's real parent, one scenario per vCPU, k = 360 1800 7200 in turn.
+# Step audit counters on the loop's real parent, one scenario per vCPU, k = 360 1800 7200 in turn.
 # Usage: sh ffaudit2.sh <scenario> <cpu> <out dir>   (runs the tree this script is in; <out dir> must exist)
 sc=$1
 c=$2

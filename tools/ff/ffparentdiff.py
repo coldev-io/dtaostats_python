@@ -1,4 +1,4 @@
-# FF build: the loop's parent (adapter.parent of the run's snapshot from the recorded golden-2 answers, tests/fakes.FakeNode
+# The loop's parent (adapter.parent of the run's snapshot from the recorded golden-2 answers, tests/fakes.FakeNode
 # = what tests/golden_node.py serves) against the decoded fixture block (p2-golden2-pair-9631888-decoded.json), key by
 # key: every differing field with counts. Also the run inputs the earlier table (p2ref.py) used that the loop does not.
 # Usage: python3 -I -B ffparentdiff.py <repo> <out.json>

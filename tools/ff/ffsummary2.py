@@ -1,4 +1,4 @@
-# FF build r2: one line per (k, scenario, subset) from an ffcmp2.py JSON, with r1's summary columns (wall seconds on
+# One line per (k, scenario, subset) from an ffcmp2.py JSON, with ffsummary.py's columns (wall seconds on
 # 1 core, price_drop_pct max/p90 pp with argmax, alpha_yield p90/max relative pct, compared/undefined per horizon, the
 # yield column at 201600, the bar verdict at 201600) plus, per horizon, the yield column's max/p90 relative pct with
 # argmax and alpha's argmax. subset "all" = every subnet; "null_started" = Null by key value, then started.

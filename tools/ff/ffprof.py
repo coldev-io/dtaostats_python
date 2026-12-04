@@ -1,4 +1,4 @@
-# FF build: profile run_scenario on golden2. Usage: python3 -I -B ffprof.py <repo> <scenario> <blocks> <step_k|-> <out.txt>
+# Profile run_scenario on golden2. Usage: python3 -I -B ffprof.py <repo> <scenario> <blocks> <step_k|-> <out.txt>
 import cProfile
 import io
 import pstats

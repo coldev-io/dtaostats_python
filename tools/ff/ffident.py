@@ -1,4 +1,4 @@
-# FF build: byte identity of run_scenario's k = 1 output. Runs one scenario on golden2 from <repo> and writes the
+# Byte identity of run_scenario's k = 1 output. Runs one scenario on golden2 from <repo> and writes the
 # sha256 and length of json.dumps(result, sort_keys=True, allow_nan=False).
 # Usage: python3 -I -B ffident.py <repo> <scenario> <blocks> <mode: plain|k1> <out.json>
 #   plain = run_scenario(...) with no step_k argument (works on the old code too); k1 = run_scenario(..., step_k=1).

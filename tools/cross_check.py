@@ -9,7 +9,7 @@ compared with ours cell by cell.
 How ours is made, in one process and offline: the recorded golden-2 node answers in process (tests.fakes.FakeNode,
 the answers tests/golden_node.py serves); the base is read and built as the program builds it (reads.fetch,
 reads.snapshot, forecast.adapter.parent); the forecast is dtaostats.chain.forecast.forecast(parent, "none",
-horizons, checkpoint=...), as the loop's child runs it. The forecast's cell function is wrapped, read only, to keep
+horizons, checkpoint=...), the loop's engine, in the none scenario. The forecast's cell function is wrapped, read only, to keep
 the exact inputs of each cell; the original is put back when the run ends. No ROOT_SELL / MINER_SELL choice of the
 program runs this scenario (the program refuses ROOT_SELL=none at start), so the files name the scenario, not choices.
 

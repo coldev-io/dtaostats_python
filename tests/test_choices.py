@@ -135,6 +135,6 @@ def test_yield_base_stake_puts_the_observed_yields_in_todays_columns(snap, defau
 
 
 def test_the_sell_choices_change_no_row(snap, default):
-    """ROOT_SELL and MINER_SELL pick the forecast's selling scenario of today's forecast columns
-    (tests/test_sim_publish.py): meta.choices records them, every row's own values stay the same."""
+    """The selling choices feed only today's forecast columns (tests/test_sim_publish.py; the start refuses
+    ROOT_SELL=none, taken here on the rows alone): meta.choices records them, every row's own values stay the same."""
     assert rows(snap, ROOT_SELL="none", MINER_SELL="none") == default

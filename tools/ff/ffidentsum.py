@@ -1,4 +1,4 @@
-# FF build: summarize the k = 1 byte-identity runs (ffident.sh) into one JSON verdict per scenario and length.
+# Summarize the k = 1 byte-identity runs (ffident.sh) into one JSON verdict per scenario and length.
 # Usage: python3 -I -B ffidentsum.py <out.json> <ident json> ...
 import json
 import sys

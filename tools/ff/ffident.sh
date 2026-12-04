@@ -1,5 +1,5 @@
 #!/bin/bash
-# FF build: k = 1 byte identity of run_scenario output, the p2-pr4 tree (read only, imported with -B) against
+# k = 1 byte identity of run_scenario output: an older tree <old repo> (read only, imported with -B) against
 # this tree with and without step_k=1. One background chain per CPU; each run writes <out dir>/p2-ff-ident-*.json.
 # Usage: ffident.sh <old repo> <new repo> <out dir>
 OLD=$1

@@ -1,4 +1,4 @@
-# FF build r2: the step audit counters (epoch_calls, real_epochs, deferrals, steps, unresolved_epoch_slots) of a
+# The step audit counters (epoch_calls, real_epochs, deferrals, steps, unresolved_epoch_slots) of a
 # forecast() run on the loop's real parent, which forecast()'s result does not carry. Runs the same forecast() call as
 # ffloop.py, with chain.forecast.run_scenario wrapped to keep the audit it returns (the call itself is unchanged).
 # Usage: python3 -I -B ffaudit2.py <repo> <scenario> <horizons, comma> <step_k> <out.json>

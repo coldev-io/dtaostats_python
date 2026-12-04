@@ -1,4 +1,4 @@
-# FF build diagnostic: gamma sources and targets on golden2, and the gamma conversion receipts of the step engine
+# Diagnostic: gamma sources and targets on golden2, and the gamma conversion receipts of the step engine
 # over <blocks> at step <k> (no sales). Usage: python3 -I -B ffdiag.py <repo> <k> <blocks> <out.json>
 import collections
 import json

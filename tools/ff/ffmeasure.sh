@@ -1,5 +1,5 @@
 #!/bin/bash
-# FF build: fast runs on golden2 at horizons 7200,50400,201600, one queue per CPU, one run per core at a time.
+# Fast runs on golden2 at horizons 7200,50400,201600, one queue per CPU, one run per core at a time.
 # Each run: <out dir>/p2-ff-<tag>-k<k>-<scenario>.json (p2ref.py format) and .log.
 # p2ref.py is NOT in this repository: it is the earlier table's runner (run_scenario on the decoded fixture's captured
 # inputs with the add-on's pot balances, see ffparentdiff.py); ffloop.py runs the loop's parent instead. Pass its path.
