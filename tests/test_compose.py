@@ -21,12 +21,10 @@ TEXT = (REPO / "docker-compose.yml").read_text()
 # full-line comments out, and inline " # ..." comments (the context's ".git#<sha>" has no space before "#")
 LINES = ["" if line.lstrip().startswith("#") else re.sub(r"\s+#\s.*$", "", line) for line in TEXT.splitlines()]
 SMOKE = ("node-standin", "backend-smoke", "web-smoke", "smoke")
-# the frontend's repo at a full sha: a build by git URL + sha needs a repo whose refs carry the sha
-CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-https://github\.com/randy707-star/dtaostats_frontend\.git#[0-9a-f]{40}\}"')
+# the page's build context: the vendored frontend in web/ (tests/test_web.py), with the override
+CONTEXT = re.compile(r'    context: "\$\{P1_CONTEXT-\./web\}"')
 PYTHON = "    image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b\n"
-SMOKE_CONTEXT = "mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>"
-SMOKE_UP = ("P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build "
-            "--exit-code-from smoke smoke")
+SMOKE_UP = "docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke"
 SMOKE_DOWN = "docker compose -p coldev-p2-smoke --profile smoke down -v"
 # Every key of the anchor and of each service, in order. Nothing else can sit beside them: no port, no
 # `privileged`, no override of the frontend's hardening, and nothing that reaches web and web-smoke through the
@@ -147,12 +145,12 @@ def test_a_plain_up_starts_the_writer_and_the_page_and_nothing_of_the_smoke():
     assert all('    profiles: ["smoke"]\n' in service(name) for name in SMOKE)
 
 
-def test_web_is_the_frontends_image_from_its_repo_at_a_full_sha_with_the_sibling_clone_override():
+def test_web_is_the_frontends_image_from_its_vendored_copy_with_the_override():
     assert [line for line in LINES if "P1_CONTEXT" in line] == [line for line in LINES if CONTEXT.fullmatch(line)]
     assert len([line for line in LINES if CONTEXT.fullmatch(line)]) == 1
     assert "coldev-io" not in TEXT  # anywhere, comments included: upstream holds the frontend's sha only after a merge
     above = TEXT.split("    context:")[0].rsplit("x-web:", 1)[1]  # the note just above the context line
-    assert "After the" in above and "owners' frontend repo" in above and "the override stays" in above
+    assert "vendored byte for byte in web/" in above and "The override stays" in above
     assert block("build:", 2) == [line for line in LINES if CONTEXT.fullmatch(line)][0] + "\n"
 
 
@@ -277,7 +275,7 @@ def test_the_smoke_checks_the_golden_test_pins_and_the_readme_has_its_commands()
     assert (stack_smoke.GOLDEN_JSON_SHA256, stack_smoke.GOLDEN_CSV_SHA256) == (
         test_main.GOLDEN_JSON_SHA256, test_main.GOLDEN_CSV_SHA256)
     readme = (REPO / "README.md").read_text()
-    assert SMOKE_CONTEXT in readme and SMOKE_UP in readme and SMOKE_DOWN in readme
+    assert SMOKE_UP in readme and SMOKE_DOWN in readme and "archive <sha>" not in readme
 
 
 # The smoke's check, on the golden run's files as backend-smoke serves them.

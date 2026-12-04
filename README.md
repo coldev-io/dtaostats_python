@@ -245,7 +245,7 @@ file and renamed into place: a reader never sees a partial file; a failed run ke
 | `--once` | off | one block, the finalized head; exit 0 or 1 |
 | `--block N` | off | one block, N (an archive node), its two files in `<OUT_DIR>/past/<N>/`; never the latest pair, `blocks/` or `state/`; exit 0 or 1 |
 | `--selfcheck-netuid N` | the rotation | the subnet of the per-subnet self-checks |
-| `PORT`, `P1_CONTEXT` | `8080`, the frontend's repo | `web`'s published port and build context (Running) |
+| `PORT`, `P1_CONTEXT` | `8080`, `./web` | `web`'s published port and build context (Running) |
 
 The code has no default node: a missing, empty or non-http(s) `NODE_URL`, or any bad value, exits 2 with one line
 before any request; the one default is compose's `NODE_URL` line (`${NAME-default}`: set but empty is refused). Each
@@ -254,8 +254,10 @@ run records its settings in `meta.settings`, the node as scheme://host:port only
 ## Running
 
 `docker compose up -d` is the one stack: the writer (`backend`) fills the volume `data`; the page (`web`, the
-frontend's image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. `web` builds the
-frontend's repo at the full sha on its `context:` line (4bd732b8300c); a sibling clone instead:
+frontend's image, no `DATA_URL`: it asks no other server) serves it read-only from `/srv/data`. `web` builds from
+`web/`, the frontend at its final commit 4bd732b8300c, byte for byte: its Dockerfile, its .dockerignore and the
+three folders the image is built from (`tests/test_web.py` checks each file's git blob id). The frontend's own
+compose file is left out, so no second data source comes with it. A sibling clone instead:
 `P1_CONTEXT=../dtaostats_frontend docker compose up --build`.
 
 Deploy: both restart unless stopped, on read-only root filesystems. The writer runs as a non-root user on the host's
@@ -265,11 +267,10 @@ forecast's children stop, a request in flight ends within its 60 s timeout, a bl
 written, then it exits 0. The page keeps the frontend's hardening (`/tmp` in memory, no capabilities, `/healthz`).
 
 The stack smoke (profile `smoke`: an internal network with no way out) runs a golden-2 node stand-in, the writer once,
-the page and a check that both served files equal the golden pins; offline with `P1_CONTEXT` a `git archive` copy of
-the frontend and both base images present. The last `smoke` matters: without it `up` starts `backend` and `web` too.
+the page and a check that both served files equal the golden pins; offline once both base images are present. The
+last `smoke` matters: without it `up` starts `backend` and `web` too.
 
-    mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
-    P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
+    docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
     docker compose -p coldev-p2-smoke --profile smoke down -v
 
 ## Resources

@@ -4,5 +4,6 @@
 .tmp
 data
 tests
+web
 **/__pycache__
 *.tmp

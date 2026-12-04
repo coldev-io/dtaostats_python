@@ -1,0 +1,42 @@
+#!/bin/sh
+# Sourced by the image's entrypoint before it fills in site.conf.template. It settles what the page gets while the
+# data folder holds neither file: the files of DATA_URL, read through this server, or the bundled sample.
+#
+# It sets  DATA_URL       the address, checked and without a slash at the end; empty when it is not used
+#          DATA_SOURCE    live or sample
+#          DATA_RESOLVER  the nginx line that names the DNS servers; only a live source needs it
+#          DATA_NOTE      why the source is not live, for the start line
+
+DATA_URL=${DATA_URL:-}
+while [ "${DATA_URL%/}" != "$DATA_URL" ]; do
+    DATA_URL=${DATA_URL%/}
+done
+
+# The address becomes part of the nginx configuration, so it may hold only what a plain address needs.
+# That leaves out "@": an address with a user name or password in it is refused, not printed.
+DATA_NOTE=""
+case "$DATA_URL" in
+    "") DATA_NOTE="DATA_URL is empty" ;;
+    *[!A-Za-z0-9._~:/%+-]*) DATA_NOTE="DATA_URL holds a character that is not allowed" ;;
+    http://*//* | https://*//*) DATA_NOTE="DATA_URL holds a second //" ;;
+    http://[A-Za-z0-9]* | https://[A-Za-z0-9]*) ;;
+    http://?* | https://?*) DATA_NOTE="DATA_URL names no host" ;;
+    *) DATA_NOTE="DATA_URL does not start with http:// or https://" ;;
+esac
+
+# nginx looks the host name up while it runs, so a start without a network does not fail. For that it needs the
+# DNS servers by address.
+DATA_RESOLVER=$(awk '$1 == "nameserver" { printf " %s", ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf 2>/dev/null) || DATA_RESOLVER=""
+if [ -z "$DATA_NOTE" ] && [ -z "$DATA_RESOLVER" ]; then
+    DATA_NOTE="/etc/resolv.conf names no DNS server"
+fi
+
+if [ -z "$DATA_NOTE" ]; then
+    DATA_SOURCE=live
+    DATA_RESOLVER="resolver$DATA_RESOLVER valid=30s;"
+else
+    DATA_SOURCE=sample
+    DATA_URL=""
+    DATA_RESOLVER=""
+fi
+export DATA_URL DATA_SOURCE DATA_RESOLVER DATA_NOTE

@@ -292,5 +292,6 @@ inside the bounds `WRITE_TIME < time <= the smoke's clock` (`WRITE_TIME` in `tes
     tools/time_forecast.py             times one forecast per scenario on the recorded golden block 2
     tools/cross_check.py               the none scenario from golden block 2, each cell with its exact inputs (README)
     Dockerfile, docker-compose.yml     the writer's image; the stack and its smoke (tests/stack_smoke.py)
+    web/                               the page's build context: the frontend at 4bd732b8300c, byte for byte
     requirements-dev.txt, pyproject.toml, .dockerignore   the pinned test runner and its settings
     LICENSE, coldev.json, submit_work.py                  upstream files, unchanged

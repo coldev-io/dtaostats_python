@@ -1,14 +1,15 @@
 name: coldev-p2  # on the shared build host, every compose project and container name starts with coldev-
 
-# The page: the frontend's image, built from the frontend's repo, with the frontend's runtime hardening (its compose
+# The page: the frontend's image, built from its copy in web/, with the frontend's runtime hardening (its compose
 # file). web and web-smoke share this. nginx runs as a normal user, writes only to /tmp (in memory), holds no
 # capability.
 x-web: &web
   build:
-    # The frontend's repo at a full sha (a build by git URL + sha needs a repo whose refs carry that sha). After the
-    # merge this line points at the owners' frontend repo. To build a sibling clone instead, the override stays:
-    # P1_CONTEXT=../dtaostats_frontend.
-    context: "${P1_CONTEXT-https://github.com/randy707-star/dtaostats_frontend.git#4bd732b8300c820d1cb486bc97460448a1f6efd9}"
+    # The frontend at its final commit 4bd732b8300c, vendored byte for byte in web/ (README, Running): the page
+    # builds with no network but its base image. The override stays, for a sibling clone
+    # (P1_CONTEXT=../dtaostats_frontend) or the frontend's repo at that sha:
+    # P1_CONTEXT=https://github.com/randy707-star/dtaostats_frontend.git#4bd732b8300c820d1cb486bc97460448a1f6efd9
+    context: "${P1_CONTEXT-./web}"
   read_only: true
   tmpfs:
     - /tmp:size=64m
@@ -76,11 +77,8 @@ services:
       - "${PORT:-8080}:8080"
     restart: unless-stopped
 
-  # The stack smoke (README, Running with the other parts). Its build is offline only with P1_CONTEXT set to a local
-  # copy of the frontend (a `git archive` folder of the sha on the context line) and both base images present:
-  #   mkdir ../p1-<sha> && git -C ../dtaostats_frontend archive <sha> | tar -x -C ../p1-<sha>
-  #   P1_CONTEXT=../p1-<sha> docker compose -p coldev-p2-smoke --profile smoke up --build \
-  #     --exit-code-from smoke smoke
+  # The stack smoke (README, Running). Its build is offline once both base images are present:
+  #   docker compose -p coldev-p2-smoke --profile smoke up --build --exit-code-from smoke smoke
   #   docker compose -p coldev-p2-smoke --profile smoke down -v
   # The last `smoke` is load-bearing: without it, `up` also starts backend (the live node) and web (port 8080).
   # node-standin answers with the golden-2 recorded answers; backend-smoke runs the writer once against it; web-smoke
