@@ -30,9 +30,11 @@ Recorded coinbase items reproduced from end-of-(N-1) state (devtools/verify_*.py
 - [x] Horizon forecast (simulate.py): no-trading projection iterating the verified coinbase; step()
       reproduces the chain's 5 items (verify_step.py). Actors model (actors.py + docs/ACTORS.md):
       oracle held, MinerBurned frozen, root claims by chain flag, registrations off, split frozen.
-- [ ] Perf: numpy-vectorize the per-block share pipeline (pure Python ~30 ms/block -> 4w ~100 min).
-- [ ] JSON/CSV output (legacy keys + moving_price/chain_buy/yields), serve loop, docker, tests.
-- [ ] Cross-benchmark harness (R15), alpha_in <=1-ULP hardening.
+- [x] Perf: numpy float64 forecast (simulate_fast.py), ~1e-10 vs exact, 4w ~16 min; exact engine
+      remains the source for current-block values.
+- [x] JSON/CSV output (output.py + SCHEMA.md): legacy keys + moving_price/chain_buy/_emission/yields.
+- [ ] serve loop (follow finalized heads, one doc/block), docker-compose, tests.
+- [ ] Cross-benchmark harness (R15), alpha_in <=1-ULP hardening, further perf (reduce np ops).
 
 ### Fixed-point rounding rules (locked from source, critical for 0 rao)
 - fixed→fixed conversion TRUNCATES extra frac bits (not round-nearest).
