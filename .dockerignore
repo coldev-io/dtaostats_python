@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+*.pyc
+out
+snapshots
+*.json.gz
+!tests/fixtures/*.json.gz
+dtaostats.json
+dtaostats.csv
+.env
