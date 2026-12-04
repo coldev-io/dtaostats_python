@@ -1,10 +1,13 @@
 """Exactness: from the chain state at block B, predict the coinbase the chain recorded at
-block B+1, per subnet and in rao (archive-node fixtures in fixtures/replay/).
+block B+1, per subnet and in rao (archive-node fixtures in fixtures/replay/, written by
+scripts/replay_check.py --save).
 
 Covered: SubnetTaoInEmission (TAO injected), SubnetExcessTao (the chain buy) and
-SubnetAlphaInEmission (alpha injected), on four block pairs. One of them (9633599 ->
-9633600) refreshes the emission gate bar (block % 360 == 0); there the recomputed
-EmissionGateBar must equal the stored one.
+SubnetAlphaInEmission (alpha injected), on nine block pairs: four of spec 497 and five of
+spec 498, starting with 9638796, the first block the 498 runtime executed. Three of them refresh the emission
+gate bar (block % 360 == 0); there the recomputed EmissionGateBar must equal the stored
+one. 9641879 and 9644321 had extrinsics that moved root stake or a subnet's alpha
+issuance after RootProp was stored; 9645888 ran two epochs.
 """
 import asyncio
 import json
@@ -18,7 +21,8 @@ from dtaostats import model
 from dtaostats.storage import SnapshotSource, fetch_state, load_snapshot
 
 HERE = os.path.join(os.path.dirname(__file__), "fixtures", "replay")
-BLOCKS = (9633100, 9633357, 9633599, 9633711)   # state at B; B+1 recorded
+BLOCKS = (9633100, 9633357, 9633599, 9633711,               # spec 497; state at B, B+1 recorded
+          9638795, 9641879, 9644039, 9644321, 9645887)      # spec 498 (code set in 9638795)
 # Stored values are whole rao, so ~1 rao is the floor. Where alpha injection is not capped
 # it is TAO emission / price: 1/price amplifies the ~3e-8 relative noise of the fixed-point
 # emission shares, most on the cheapest subnets (sn49 at price 0.0022: 3.06-3.45 rao).
@@ -69,14 +73,15 @@ class ReplayTest(unittest.TestCase):
         self.assertLessEqual(np.abs(alpha_in * 1e9 - chain).max(), MAX_RAO["alpha_in"])
 
     def test_gate_bar_refresh_equals_stored(self):
-        b = 9633599
-        self.assertEqual((b + 1) % C.EMISSION_BAR_UPDATE_INTERVAL, 0)
-        sn = state(b)
-        stored = int(self.recorded[str(b + 1)]["EmissionGateBarBits"][2:], 16)
-        stored = int.from_bytes(stored.to_bytes(16, "big"), "little") / 2.0**64   # U64F64 LE
-        *_, bar = C.next_block_emission(sn, b + 1)
-        self.assertNotAlmostEqual(sn.gate_bar, stored, places=8)    # it did change
-        self.assertAlmostEqual(bar / stored, 1.0, places=13)
+        refreshes = [b for b in BLOCKS if (b + 1) % C.EMISSION_BAR_UPDATE_INTERVAL == 0]
+        self.assertEqual(refreshes, [9633599, 9641879, 9644039])
+        for b in refreshes:
+            sn = state(b)
+            stored = int(self.recorded[str(b + 1)]["EmissionGateBarBits"][2:], 16)
+            stored = int.from_bytes(stored.to_bytes(16, "big"), "little") / 2.0**64  # U64F64 LE
+            *_, bar = C.next_block_emission(sn, b + 1)
+            self.assertNotAlmostEqual(sn.gate_bar, stored, places=8)    # it did change
+            self.assertAlmostEqual(bar / stored, 1.0, places=13)
         # outside a refresh block the stored bar is used as is
         sn = state(9633100)
         *_, bar = C.next_block_emission(sn, 9633101)
