@@ -297,6 +297,7 @@ def _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates, 
     audit = dict(minted=0, credited=0, burned=0, recycled=0, unassigned_split_rao=0, subnet_blocks=0,
                  rejected_lots=0, unassigned_epoch_rao=0, blocks=max(horizons), step_k=step_k, steps=0,
                  epoch_calls=0, real_epochs=0, deferrals=0)
+    unresolved = set()
 
     def sell(height, n, gross, legs, live):
         remainder = gross - sum(legs[k] for k in ("server_paid_rao", "validator_paid_rao", "root_paid_rao",
@@ -327,6 +328,7 @@ def _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates, 
         audit["steps"] += 1
         audit["real_epochs"] += sum(len(h) for h in step["epochs"].values())
         audit["deferrals"] += step["deferrals"]
+        unresolved.update(step["unresolved"])
         if scenario == "root":
             root_sales_rao += sum(row["SubnetRootSellTao"] for row in rows.values())
         if offset in horizons:
@@ -334,11 +336,14 @@ def _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates, 
                 mean_sales[str(offset)] = float(Fraction(root_sales_rao, offset * 10**9))
             for n in listed:
                 price = spot(rows[n]["SubnetMechanism"], _pool(rows[n]))
-                snapshots[n][str(offset)] = _metrics(earned[n], held[n], price, initial[n],
-                                                      rates[n].get("yield_per_4week"), scenario, offset)
+                cells = _metrics(earned[n], held[n], price, initial[n], rates[n].get("yield_per_4week"), scenario,
+                                 offset)
+                # epoch_schedule could not mirror this subnet's epoch slot: undefined, never a Yuma guess.
+                snapshots[n][str(offset)] = dict.fromkeys(cells) if n in unresolved else cells
             if checkpoint is not None:
                 checkpoint(offset, {n: dict(snapshots[n][str(offset)]) for n in listed},
                            mean_sales.get(str(offset)))
+    audit["unresolved_epoch_slots"] = sorted(unresolved)
     return snapshots, audit, mean_sales
 
 
@@ -387,6 +392,10 @@ def run_scenario(parent, scenario, horizons, *, pot_free=None, epoch_outcomes=No
     if step_k != 1:
         snapshots, audit, mean_sales = _run_steps(state, scenario, horizons, step_k, listed, held, initial, rates,
                                                   funding, checkpoint)
+        for n in audit["unresolved_epoch_slots"]:
+            if n in bases:
+                bases[n].setdefault("undefined", []).append(
+                    "SubnetEpochConsensus other than Yuma or Null: epoch slot not mirrored in step mode")
         return dict(block=parent["number"], phase="SIMULATED", scenario=scenario, horizons=snapshots,
                     yield_base=bases, observed={n: {k: float(v) for k, v in values.items()} for n, values in rates.items()},
                     audit=audit, assumptions=ASSUMPTIONS + STEP_ASSUMPTIONS, mean_sales=mean_sales,

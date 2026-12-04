@@ -29,19 +29,33 @@ def operating_order(rows):
 
 
 def epoch_schedule(rows, number, blocks, max_epochs):
-    """sim._due and schedule_and_settle (light: Yuma, consistent Keys) over heights number+1 .. number+blocks,
-    stepped from one due height to the next. MaxEpochsPerBlock admits due subnets in NetworksAdded order and
-    defers the rest to the next block, as the per-block engine does.
+    """sim._due and schedule_and_settle (light, consistent Keys) over heights number+1 .. number+blocks, stepped
+    from one due height to the next. MaxEpochsPerBlock admits due subnets in NetworksAdded order and defers the
+    rest to the next block, as the per-block engine does.
 
-    Returns ({netuid: [epoch heights]}, {netuid: end-of-window bookkeeping patch}, deferral count)."""
+    SubnetEpochConsensus (unread = Yuma in light mode), sim.py schedule_and_settle:78-92: walking the live subnets
+    in NetworksAdded order, each one due by its stored BlocksSinceLastStep (sim._due before the increment) whose
+    mode is not Yuma becomes a priority, and the walk stops at the first Null; with no Null, a no-priority path is
+    added. A priority runs first and caps that height at min(MaxEpochsPerBlock, 1). With Yuma and Null only, that
+    is one path: the first such Null subnet, mirrored here exactly. A Null epoch keeps LastYumaStepBlock
+    (sim.py:149-153). Any other value gives the per-block engine several paths at a height where it is due that
+    way; this schedule then takes the first priority, and every subnet due at that height is returned as
+    unresolved, for the caller to label undefined.
+
+    Returns ({netuid: [epoch heights]}, {netuid: end-of-window bookkeeping patch}, deferral count,
+    {unresolved netuids})."""
     live = [n for n in operating_order(rows) if n and rows[n]["NetworksAdded"]]
     rank = {n: i for i, n in enumerate(live)}
     end = number + blocks
-    track, heap = {}, []
+    track, heap, null, other, unresolved = {}, [], set(), set(), set()
     for n in live:
         r = rows[n]
-        if r.get("SubnetEpochConsensus", "Yuma") != "Yuma":
-            raise ValueError(f"step mode models Yuma epochs only (SN{n})")
+        mode = r.get("SubnetEpochConsensus", "Yuma")
+        if mode == "Null":
+            null.add(n)
+        elif mode != "Yuma":
+            other.add(n)
+            unresolved.add(n)
         tempo, since = r["Tempo"], r["BlocksSinceLastStep"]
         last, pending = r["LastEpochBlock"], r["PendingEpochAt"]
         # [BlocksSinceLastStep, at the end of this height, LastEpochBlock, PendingEpochAt, epoch heights]
@@ -54,13 +68,34 @@ def epoch_schedule(rows, number, blocks, max_epochs):
             due = number + max(1, j)
             if due <= end:
                 heappush(heap, (due, rank[n], n))
+    def due_before_increment(n, height):
+        """sim._due(row, height, row["BlocksSinceLastStep"]): the stored count, at the end of height - 1."""
+        since, at, last, pending, _ = track[n]
+        tempo = rows[n]["Tempo"]
+        stored = since if at == height - 1 else min(tempo + 1, since + height - 1 - at)
+        return tempo != 0 and (0 < pending <= height or stored > tempo or max(0, height - last) >= tempo)
+
     deferrals = 0
     while heap:
-        height, used = heap[0][0], 0
+        height, used, due = heap[0][0], 0, []
         while heap and heap[0][0] == height:
-            n = heappop(heap)[2]
+            due.append(heappop(heap)[2])
+        cap = max_epochs
+        # Due by the stored count implies due after the increment, so the priorities are among this height's due.
+        priorities = []
+        for n in due:
+            if (n in null or n in other) and due_before_increment(n, height):
+                priorities.append(n)
+                if n in null:
+                    break
+        if priorities:
+            if priorities[-1] not in null or len(priorities) > 1:
+                unresolved.update(due)  # several paths in the per-block engine
+            cap = min(max_epochs, 1)
+            due = [priorities[0]] + [n for n in due if n != priorities[0]]
+        for n in due:
             tempo, rec = rows[n]["Tempo"], track[n]
-            if used < max_epochs:
+            if used < cap:
                 used += 1
                 rec[:4] = [0, height, height, 0]
                 rec[4].append(height)
@@ -79,9 +114,11 @@ def epoch_schedule(rows, number, blocks, max_epochs):
                      PendingEpochAt=pending)
         if heights:
             patch.update(SubnetEpochIndex=min(U64_MAX, r["SubnetEpochIndex"] + len(heights)),
-                         LastMechansimStepBlock=heights[-1], LastYumaStepBlock=heights[-1])
+                         LastMechansimStepBlock=heights[-1])
+            if n not in null and n not in other:
+                patch["LastYumaStepBlock"] = heights[-1]
         patches[n] = patch
-    return {n: track[n][4] for n in live}, patches, deferrals
+    return {n: track[n][4] for n in live}, patches, deferrals, unresolved
 
 
 def _qpow(base, n):
@@ -239,7 +276,7 @@ def advance_step(state, blocks, *, funding, on_epoch=None):
         st["globals"]["TaoUsdPrice"] = oracle | dict(accepted=accepted, fed_at=height)
         oracle_at = height
 
-    heights, patches, deferrals = epoch_schedule(rows, t, blocks, g["MaxEpochsPerBlock"])
+    heights, patches, deferrals, unresolved = epoch_schedule(rows, t, blocks, g["MaxEpochsPerBlock"])
     payouts, conversions = {}, []
     for height, n in sorted((hs[-1], n) for n, hs in heights.items() if hs):
         catch_up(n, height)
@@ -276,5 +313,5 @@ def advance_step(state, blocks, *, funding, on_epoch=None):
     drift(end)
     st["number"] = end
     return dict(block=end, phase=STEP, blocks=blocks, credit=credit * blocks, spent=spent, recycled=recycled,
-                epochs=heights, deferrals=deferrals, payouts=payouts, conversions=conversions, minted=minted,
-                unassigned_split_rao=dust, opening=opening, next_state=st)
+                epochs=heights, deferrals=deferrals, unresolved=unresolved, payouts=payouts, conversions=conversions,
+                minted=minted, unassigned_split_rao=dust, opening=opening, next_state=st)

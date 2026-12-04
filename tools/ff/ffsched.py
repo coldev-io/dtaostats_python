@@ -16,7 +16,7 @@ p, _, addon, _ = load_pair("golden2")
 parent = captured_inputs(p, addon)["parent"]
 state = _opening(parent, {int(n): v for n, v in addon["pot_free_rao"].items()})
 rows, t = state["subnets"], state["number"]
-heights, _, deferrals = epoch_schedule(rows, t, blocks, state["globals"]["MaxEpochsPerBlock"])
+heights, _, deferrals, _ = epoch_schedule(rows, t, blocks, state["globals"]["MaxEpochsPerBlock"])
 per_block = {}
 for hs in heights.values():
     for h in hs:
@@ -32,7 +32,7 @@ for k in ks:
     rws = {n: r.copy() for n, r in rows.items()}
     joined = {n: [] for n in heights}
     for start in range(t, t + blocks, k):
-        hs, patches, _ = epoch_schedule(rws, start, min(k, t + blocks - start), state["globals"]["MaxEpochsPerBlock"])
+        hs, patches, _, _ = epoch_schedule(rws, start, min(k, t + blocks - start), state["globals"]["MaxEpochsPerBlock"])
         for n, h in hs.items():
             joined[n].extend(h)
         for n, patch in patches.items():
