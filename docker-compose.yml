@@ -1,12 +1,12 @@
 # dtaostats backend: a small image on the official python:3.12-slim (Dockerfile).
 #
+#   docker compose up -d                  -> ./out/dtaostats.{json,csv}, rewritten every block
 #   DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) docker compose up -d
-#                                         -> ./out/dtaostats.{json,csv}, rewritten every block
+#                                         -> the same, unprivileged: the files belong to you
 #   docker compose --profile web up -d    -> also serve ./out on http://localhost:8082
 #   docker compose run --rm test          -> offline test suite
 #
-# Settings come from the environment or a .env file (see README.md). The container runs
-# as DTAOSTATS_UID:DTAOSTATS_GID (default 1000:1000); the output files belong to that user.
+# Settings come from the environment or a .env file (see README.md).
 #
 # Node: by default the archive node on this host at port 9944 ("0:9944"), as
 # ws://127.0.0.1:9944 over the host network (network_mode: host below). That is the only
@@ -18,7 +18,10 @@
 x-image: &image
   build: .
   image: dtaostats-python:local
-  user: "${DTAOSTATS_UID:-1000}:${DTAOSTATS_GID:-1000}"
+  # Root inside the container by default, so that ./out is writable after a bare
+  # `docker compose up -d` whoever owns the clone. Set DTAOSTATS_UID and DTAOSTATS_GID to
+  # run unprivileged; the output files then belong to that user.
+  user: "${DTAOSTATS_UID:-0}:${DTAOSTATS_GID:-0}"
 
 services:
   backend:

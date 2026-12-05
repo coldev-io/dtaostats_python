@@ -20,6 +20,15 @@ unit: [SCHEMA.md](SCHEMA.md).
 ## Running it
 
 ```sh
+docker compose up -d
+```
+
+That is all it needs: `./out/dtaostats.json` and `dtaostats.csv` appear a few
+seconds later. By default the container runs as root, so `./out` is writable
+whoever owns the clone, and the files belong to root. To run it unprivileged,
+with the files owned by you:
+
+```sh
 DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) docker compose up -d
 ```
 
@@ -58,9 +67,10 @@ slower than one block per cycle, blocks are processed in order. More than 50
 blocks behind, the backend skips to the head. `DTAOSTATS_EVERY=N` processes
 every Nth block.
 
-The UID/GID make the container run as you, so `./out` is writable even in a
-clone owned by root. If it is not writable, the backend says so once and
-waits. The container counts as unhealthy when `dtaostats.json` is more than
+With `DTAOSTATS_UID`/`DTAOSTATS_GID` set, `./out` must be writable for that
+user. If it is not, the backend says so once and waits. The image on its own
+(`docker run`, without compose) runs as its unprivileged user `dtaostats`,
+uid 1000. The container counts as unhealthy when `dtaostats.json` is more than
 2 minutes old. `--profile web` also serves `./out` with CORS on
 http://localhost:8082. The frontend can read `./out` directly.
 
@@ -74,7 +84,7 @@ http://localhost:8082. The frontend can read `./out` directly.
 | `DTAOSTATS_PER_BLOCK_DIR` | off | e.g. `/out/blocks`: also keep `<block>.json` per block |
 | `DTAOSTATS_PER_BLOCK_KEEP` | `7200` | per-block files kept (one day) |
 | `DTAOSTATS_OUT`, `DTAOSTATS_PORT` | `./out`, `8082` | host output directory, web port |
-| `DTAOSTATS_UID`, `DTAOSTATS_GID` | `1000` | user the container runs as |
+| `DTAOSTATS_UID`, `DTAOSTATS_GID` | `0` (root) | user the container runs as; set both to your `id -u` / `id -g` to run unprivileged and own the files |
 | `DTAOSTATS_JSON_EXTRAS` | `0` | `1`: every per-subnet key in the JSON |
 
 ## Run without Docker

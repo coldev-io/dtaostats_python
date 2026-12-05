@@ -345,8 +345,8 @@ async def offline(args):
 def _out_dir_message(path: str, err: Exception) -> str:
     return (f"dtaostats: cannot write to the output directory {os.path.abspath(path)!r} "
             f"as uid {os.getuid()}: {err.strerror or err}. Make it writable for this user "
-            f"(docker compose: run with DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g), "
-            f"see README) or pass --out-dir.")
+            f"(docker compose: DTAOSTATS_UID and DTAOSTATS_GID must name a user that may "
+            f"write there, or leave both unset to run as root; see README) or pass --out-dir.")
 
 
 def out_dir_problem(path: str) -> str | None:

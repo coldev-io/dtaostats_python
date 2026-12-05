@@ -10,8 +10,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-compile -r requirements.txt
 
-# Unprivileged default user; compose runs the container as DTAOSTATS_UID:DTAOSTATS_GID
-# so the files in the output directory belong to the host user.
+# Unprivileged default user of the image (plain `docker run`). Compose overrides it:
+# root by default, so that ./out is always writable, or DTAOSTATS_UID:DTAOSTATS_GID.
 RUN useradd --uid 1000 --user-group --no-create-home --shell /usr/sbin/nologin dtaostats
 
 COPY dtaostats ./dtaostats
