@@ -1,0 +1,23 @@
+# Runs next to the subtensor archive node and writes dtaostats.json / dtaostats.csv per block.
+# The node's JSON-RPC is assumed reachable at :9944 (subtensor serves HTTP + WS on that port);
+# from inside the container the host node is host.docker.internal:9944 (a host-gateway alias is
+# added below so it resolves on Linux too). Override DTAOSTATS_RPC_URL for any other address.
+services:
+  dtaostats:
+    build: .
+    environment:
+      # The archive node ("you can assume it lives at 0:9944"). Override if it is elsewhere.
+      DTAOSTATS_RPC_URL: "${DTAOSTATS_RPC_URL:-http://host.docker.internal:9944}"
+    command: ["serve", "--out", "/data", "--forecast-interval", "300"]
+    extra_hosts:
+      # So host.docker.internal resolves to the Docker host on Linux (reach the node at :9944).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data        # Part 1 serves the dtaostats.json / .csv written here.
+    restart: unless-stopped
+    read_only: true          # no writes outside the mounted ./data volume and /tmp
+    tmpfs:
+      - /tmp
+# No published ports: this is a backend that only writes files (Part 1 is the http server).
+# Build-time network: pip installs numpy from PyPI, so the build needs pypi.org and
+# files.pythonhosted.org whitelisted. Runtime needs only the archive node at :9944 (no external domains).

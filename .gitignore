@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+/out/
+/data/
+.dtaostats.json.tmp
+
+devtools/
+PR_BODY.md
