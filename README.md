@@ -68,7 +68,8 @@ blocks behind, the backend skips to the head. `DTAOSTATS_EVERY=N` processes
 every Nth block.
 
 With `DTAOSTATS_UID`/`DTAOSTATS_GID` set, `./out` must be writable for that
-user. If it is not, the backend says so once and waits. The image on its own
+user (after a run as root: `sudo chown -R $(id -u):$(id -g) out`). If it is
+not, the backend says so once and waits until it is. The image on its own
 (`docker run`, without compose) runs as its unprivileged user `dtaostats`,
 uid 1000. The container counts as unhealthy when `dtaostats.json` is more than
 2 minutes old. `--profile web` also serves `./out` with CORS on
