@@ -1,0 +1,30 @@
+# docker compose up -d   ->  ./out/dtaostats.json and ./out/dtaostats.csv, rewritten every block.
+#
+# The node is expected on this machine at port 9944 (host networking). For a node
+# elsewhere set DTAOSTATS_NODE, e.g. DTAOSTATS_NODE=ws://10.0.0.5:9944 docker compose up -d
+# Logs: docker compose logs -f dtaostats
+services:
+  dtaostats:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    # Root inside the container only so it can write ./out, which Docker creates as root;
+    # it holds no capabilities and cannot gain any. To run as your user instead:
+    # mkdir out && DTAOSTATS_UID=$(id -u) DTAOSTATS_GID=$(id -g) docker compose up -d
+    user: "${DTAOSTATS_UID:-0}:${DTAOSTATS_GID:-0}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    environment:
+      DTAOSTATS_NODE: ${DTAOSTATS_NODE:-ws://127.0.0.1:9944}
+      DTAOSTATS_HORIZONS: ${DTAOSTATS_HORIZONS:-1d,1w,4w}
+      DTAOSTATS_STEP: ${DTAOSTATS_STEP:-0}
+      DTAOSTATS_LOG_LEVEL: ${DTAOSTATS_LOG_LEVEL:-INFO}
+      DTAOSTATS_OUT: /out
+    volumes:
+      - ./out:/out
+    healthcheck:
+      test: ["CMD", "python", "-m", "dtaostats", "health", "--max-age", "120"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
