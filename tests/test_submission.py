@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from types import SimpleNamespace
 
 SOURCE = Path(__file__).parents[1] / "submit_work.py"
@@ -74,3 +74,16 @@ class SubmissionTests(unittest.TestCase):
                 submission.decode_commitment({"block": 1, "info": {"fields": [[field]]}})
         with self.assertRaises(ValueError):
             submission.decode_commitment({"block": 1, "info": {"fields": [[{}, {}]]}})
+
+    def test_finalized_readback_retries_only_reads_when_endpoint_lags(self):
+        substrate = Mock()
+        substrate.get_chain_finalised_head.side_effect = ["old-head", "new-head"]
+        def reg(value):
+            return {"block": 1, "info": {"fields": [[{"Raw40": [list(value.encode())]}]]}}
+        substrate.query.side_effect = [reg("a" * 40), reg("b" * 40)]
+        with patch.object(submission.time, "sleep"):
+            result = submission.verify_finalized(substrate, 72, self.address, "b" * 40)
+        self.assertEqual(result["hash"], "b" * 40)
+        self.assertEqual(result["finalized_head_hash"], "new-head")
+        self.assertEqual(substrate.query.call_args.kwargs["block_hash"], "new-head")
+        substrate.submit_extrinsic.assert_not_called()
