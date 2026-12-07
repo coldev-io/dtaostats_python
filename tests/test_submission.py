@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 SOURCE = Path(__file__).parents[1] / "submit_work.py"
 spec = importlib.util.spec_from_file_location("submission", SOURCE)
@@ -59,3 +60,17 @@ class SubmissionTests(unittest.TestCase):
         with patch.object(submission, "__file__", str(self.root / "submit_work.py")), patch.dict("sys.modules", {"bittensor": None}):
             code = submission.main(["wallet", "miner", self.args.hash, "--dry-run", "--wallet-path", str(self.wallets)])
         self.assertEqual(code, 0)
+
+    def test_finalized_raw40_readback_handles_both_sdk_result_shapes(self):
+        expected = "2a432537c340d122c3d93444c1b2e844709d918a"
+        registration = {"block": 9671263, "info": {"fields": [[{"Raw40": [list(expected.encode())]}]]}}
+        self.assertEqual(submission.decode_commitment(registration), (9671263, expected))
+        self.assertEqual(submission.decode_commitment(SimpleNamespace(value=registration)), (9671263, expected))
+
+    def test_readback_rejects_wrong_variant_extra_fields_and_invalid_hash(self):
+        for field in ({"Raw39": [list(b"a" * 39)]}, {"Raw40": [list(b"a" * 39)]},
+                      {"Raw40": [list(b"z" * 40)]}, {"Raw40": [list(b"\xff" * 40)]}):
+            with self.assertRaises((ValueError, UnicodeError)):
+                submission.decode_commitment({"block": 1, "info": {"fields": [[field]]}})
+        with self.assertRaises(ValueError):
+            submission.decode_commitment({"block": 1, "info": {"fields": [[{}, {}]]}})

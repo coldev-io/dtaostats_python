@@ -122,5 +122,7 @@ def decode(raw, field):
     return value / divisor if divisor != 1 else value
 
 
-def schema():
-    return json.loads(files("dtaostats").joinpath("runtime-497.json").read_text())
+def schema(spec_version=498):
+    if spec_version not in (497, 498):
+        raise ValueError(f"Unsupported runtime version {spec_version}; review and validate the schema first")
+    return json.loads(files("dtaostats").joinpath(f"runtime-{spec_version}.json").read_text())

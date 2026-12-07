@@ -14,4 +14,4 @@ license = "MIT-0"
 dtaostats = "dtaostats.cli:main"
 
 [tool.setuptools.package-data]
-dtaostats = ["runtime-497.json"]
+dtaostats = ["runtime-*.json"]

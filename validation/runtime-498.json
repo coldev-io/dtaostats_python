@@ -1,0 +1,31 @@
+{
+  "runtime": 498,
+  "source_revision": "24df82f16984c684f0380344c27c3715995cb1dd",
+  "source_compare": "https://github.com/RaoFoundation/subtensor/compare/v497...v498",
+  "source_audit": {
+    "aggregate_storage_types_hashers_defaults": "unchanged for every extracted field",
+    "coinbase_emission_weights_swap_math": "no changed implementation files",
+    "new_gamma_balances": "not included in aggregate forecast; no discretionary gamma transfers simulated",
+    "emission_weights_v2": "not required; weights and gamma shares read directly from storage"
+  },
+  "source": {
+    "block": 9671240,
+    "block_hash": "0xe7bf282f6153f8b58cae135ce6a00ecbf46dc256e595b04baed1bc30780e6922",
+    "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+    "spec_version": 498,
+    "timestamp": 1796659092.0,
+    "runtime_source": "https://github.com/RaoFoundation/subtensor/tree/24df82f16984c684f0380344c27c3715995cb1dd",
+    "finalized_head_requested": true
+  },
+  "acquisition": {
+    "http_requests": 18,
+    "response_bytes": 346848,
+    "seconds": 3.960292,
+    "storage_sha256": "71f7201901cdad30162844b2b45c66bd040fc4c6120afc7a5731390615f97406"
+  },
+  "subnets": 134,
+  "python_native_initial_aggregate_parity": true,
+  "forecast_replay_seconds": 5.414,
+  "forecast_horizon_blocks": 201600,
+  "forecast_accuracy": "approximate aggregate model; runtime 498 long-horizon parity not established"
+}

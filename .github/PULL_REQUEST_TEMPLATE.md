@@ -1,5 +1,5 @@
-Provides a block-pinned Python statistics backend with no runtime dependencies, weighted Balancer pool metrics, and an explicitly labeled aggregate forecast incorporating current emission allocation, root baseline accounting, eTAO splits, protocol chain buys, and gamma flows.
+Provides a dependency-free Python backend with block-pinned runtime-497/498 acquisition, weighted-pool metrics and an explicitly approximate aggregate forecast. The legacy JSON shape is preserved with provenance and assumptions.
 
-Validation: 15 numerical/data/submission tests; fixed-block live acquisition and offline replay of all 131 live subnets; 28-day replay benchmark; Docker build and read-only container smoke check. See README for the full model assumptions and differences from native execution. Forecasts are approximate; custom legacy dissolution excess remains unavailable.
+Validation: 19 numerical, runtime-dispatch, full-fixture and submission tests; live runtime-498 acquisition of 134 subnets in 3.96 seconds; exact Python/native initial aggregate parity; 28-day offline model replay in 5.41 seconds. See `validation/runtime-498.json` and README. Model replay timing does not establish agreement with the full runtime. Custom legacy dissolution excess remains unavailable.
 
 Submission identity and exact committed revision: see `coldev.json` and the on-chain commitment. Please evaluate the originally committed revision.

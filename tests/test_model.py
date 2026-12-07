@@ -34,6 +34,30 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode(None, {"codec": "u64", "storage": "required"})
 
+    def test_runtime_dispatch_rejects_unknown_versions(self):
+        self.assertEqual(schema(497)["spec_version"], 497)
+        self.assertEqual(schema(498)["spec_version"], 498)
+        for version in (496, 499, "498"):
+            with self.assertRaises(ValueError):
+                schema(version)
+        bad = copy.deepcopy(self.snapshot)
+        bad["source"]["spec_version"] = 499
+        with self.assertRaises(ValueError):
+            validate(bad)
+
+    def test_runtime_498_fixture_decodes_every_aggregate_field(self):
+        snapshot = json.loads((FIXTURE.parent / "snapshot-9671240.json").read_text())
+        validate(snapshot)
+        self.assertEqual(len(snapshot["subnets"]), 134)
+        spec = schema(snapshot["source"]["spec_version"])
+        for target, uid, fields in [(snapshot["globals"], None, spec["globals"])] + [
+                (s, s["netuid"], spec["subnets"]) for s in snapshot["subnets"]]:
+            for name, field in fields.items():
+                actual = field["default"] if field.get("constant") else decode(
+                    snapshot["raw_storage"][storage_key(field, uid)], field)
+                expected = snapshot["source"]["timestamp"] * 1000 if name == "timestamp" else target[name]
+                self.assertEqual(actual, expected, (uid, name))
+
     def test_snapshot_matches_live_research_and_issuance_definition(self):
         validate(self.snapshot)
         s = self.subnet()

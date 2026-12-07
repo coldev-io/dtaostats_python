@@ -28,9 +28,9 @@ def acquire(rpc, block=None):
         ("state_getRuntimeVersion", [block_hash]), ("chain_getHeader", [block_hash]),
         ("chain_getBlockHash", [0]),
     ])
-    spec = schema()
-    if version["specName"] != "node-subtensor" or version["specVersion"] != spec["spec_version"]:
+    if version["specName"] != "node-subtensor":
         raise ValueError(f"Unsupported runtime {version['specName']}/{version['specVersion']}; update and validate the schema first")
+    spec = schema(version["specVersion"])
     network_keys = rpc.keys("0x" + prefix("SubtensorModule", "NetworksAdded").hex(), block_hash)
     active = rpc.storage(network_keys, block_hash)
     netuids = sorted(int.from_bytes(bytes.fromhex(key[-4:]), "little")
@@ -68,9 +68,9 @@ def acquire(rpc, block=None):
 
 
 def validate(snapshot):
-    spec = schema()
-    if snapshot.get("schema_version") != 1 or snapshot["source"]["spec_version"] != 497:
+    if snapshot.get("schema_version") != 1:
         raise ValueError("Unsupported snapshot schema or runtime")
+    spec = schema(snapshot["source"]["spec_version"])
     def finite(value):
         if isinstance(value, dict):
             return all(finite(v) for v in value.values())
