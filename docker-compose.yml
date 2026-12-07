@@ -1,0 +1,14 @@
+services:
+  backend:
+    build: .
+    environment:
+      SUBTENSOR_ENDPOINT: ${SUBTENSOR_ENDPOINT:-https://archive.chain.opentensor.ai:443}
+    volumes:
+      - stats:/app/output
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 30s
+volumes:
+  stats:

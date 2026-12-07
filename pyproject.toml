@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=75,<82"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coldev-dtaostats"
+version = "0.1.0"
+description = "Block-pinned Subtensor statistics and an explicit tokenomics forecast"
+requires-python = ">=3.11"
+dependencies = []
+license = "MIT-0"
+
+[project.scripts]
+dtaostats = "dtaostats.cli:main"
+
+[tool.setuptools.package-data]
+dtaostats = ["runtime-*.json"]
