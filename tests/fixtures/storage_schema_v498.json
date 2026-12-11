@@ -1,0 +1,478 @@
+{
+ "note": "Excerpt of the runtime metadata (storage hashers and SCALE defaults) for the items dtaostats reads.",
+ "spec_version": 498,
+ "storage": {
+  "AlphaAssets.AlphaBurned": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "AlphaAssets.AlphaRecycled": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "AlphaAssets.TotalAlphaIssuance": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.AlphaDividendsPerSubnet": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity",
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.AlphaV2": {
+   "default": "0x000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.AutoStakeDestination": {
+   "default": "0x00",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Optional"
+  },
+  "SubtensorModule.CKBurn": {
+   "default": "0x0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Delegates": {
+   "default": "0x142e",
+   "hashers": [
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.EMAPriceHalvingBlocks": {
+   "default": "0x8013030000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.EmissionBarQuantile": {
+   "default": "0x00285c8fc2f5289c0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.EmissionBarRank": {
+   "default": "0x2000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.EmissionGateBar": {
+   "default": "0x00000000000000000000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.EmissionGateExponent": {
+   "default": "0x00000000000000000300000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.FirstEmissionBlockNumber": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Optional"
+  },
+  "SubtensorModule.GammaEnabled": {
+   "default": "0x00",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Incentive": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Keys": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Identity",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.LastEpochBlock": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.MinerBurned": {
+   "default": "0x00000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.NetworkImmunityPeriod": {
+   "default": "0x80c6130000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.NetworkRegisteredAt": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.NetworkRegistrationAllowed": {
+   "default": "0x01",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.NetworkRegistrationStartBlock": {
+   "default": "0x0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.NetworksAdded": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Owner": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingBasketDeposits": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingGammaEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingOwnerCut": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingRootAlphaDivs": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingServerEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.PendingValidatorEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.RootAlphaDividendsPerSubnet": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity",
+    "Blake2_128Concat"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.RootProp": {
+   "default": "0x00000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetAlphaIn": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetAlphaInEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetAlphaOut": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetAlphaOutEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetEmissionEnabled": {
+   "default": "0x01",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetEmissionWeights": {
+   "default": "0x1400000000000000000000000000000000142e142e142e142ef5e8f5e8f5e8f568f6e8f5e8f5e8f568",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetExcessTao": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetFastMovingPrice": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Optional"
+  },
+  "SubtensorModule.SubnetGammaEmission": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetGammaEnabled": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetGammaPrice": {
+   "default": "0x00000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetLocked": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetMechanism": {
+   "default": "0x0000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetMovingAlpha": {
+   "default": "0x55320000000000000000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetMovingPrice": {
+   "default": "0x00000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetOwner": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetOwnerCutAccrued": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetOwnerHotkey": {
+   "default": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetProtocolAlpha": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetRootSellTao": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetTAO": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubnetTaoInEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.SubtokenEnabled": {
+   "default": "0x00",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TaoInRefundDeploymentBlock": {
+   "default": "0x0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TaoWeight": {
+   "default": "0xfc62e03efa3c7c0d",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.Tempo": {
+   "default": "0x6801",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalAlphaStaked": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalHotkeyAlpha": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalHotkeySharesV2": {
+   "default": "0x000000000000000000000000000000000000000000000000",
+   "hashers": [
+    "Blake2_128Concat",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalIssuance": {
+   "default": "0x0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalNetworks": {
+   "default": "0x0000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.TotalStake": {
+   "default": "0x0000000000000000",
+   "hashers": [],
+   "modifier": "Default"
+  },
+  "SubtensorModule.UnconvertedGammaEmission": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Identity",
+    "Identity"
+   ],
+   "modifier": "Default"
+  },
+  "Swap.BalancerAlphaReservoir": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "Swap.BalancerTaoReservoir": {
+   "default": "0x0000000000000000",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "Swap.FeeRate": {
+   "default": "0x2100",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  },
+  "Swap.SwapBalancer": {
+   "default": "0x0000b2d3595bf006",
+   "hashers": [
+    "Twox64Concat"
+   ],
+   "modifier": "Default"
+  }
+ }
+}
