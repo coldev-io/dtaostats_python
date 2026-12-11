@@ -105,7 +105,7 @@ Rules:
 | `price_drop_four_weeks` | `price_drop_four_weeks%` | C | % | … after 28 days |
 | `net_yield_per_4week` | `net_yield_per_4week%` | C | % | (1 + 4w yield)(1 − 4w drop) − 1 |
 | `miner_burn` | same | C | % | 100 · `MinerBurned` |
-| `est_yield_per_4week` | `est_yield_per_4week%` | C | % | the same with miners also selling their incentive (`--miner-sell`: by default what lands on their own hotkey) |
+| `est_yield_per_4week` | `est_yield_per_4week%` | C | % | the same with miners also selling all the incentive each epoch pays them (`--miner-sell`) |
 | `TH` | same | X | τ | takeover budget (`--takeover-tao`) |
 | `TH0f` | same | X | fraction | TH / tao_in |
 | `balancer_weight_tao` | `w2` | X | fraction | w, `Swap.SwapBalancer` |

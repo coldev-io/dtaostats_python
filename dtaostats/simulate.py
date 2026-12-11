@@ -88,10 +88,13 @@ def step_schedule(horizons, step: int = DEFAULT_STEP, max_step: int | None = DEF
 
 
 def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
-        step: int = DEFAULT_STEP, max_step: int | None = None) -> list[SimResult]:
+        step: int = DEFAULT_STEP, max_step: int | None = None,
+        basket_check: bool = True) -> list[SimResult]:
     """Simulate all scenarios at once up to the longest horizon (blocks); returns one
     SimResult per scenario with the state at every horizon (and at 0). ``step`` and
-    ``max_step``: see step_schedule (max_step None = one fixed step)."""
+    ``max_step``: see step_schedule (max_step None = one fixed step). ``basket_check``:
+    apply basket_flush.rs's price checks (a refused deposit stays queued); off, every
+    queue is flushed on its round-robin visit."""
     k_s = len(scenarios)
     tile = lambda a: np.tile(np.asarray(a, dtype=float), (k_s, 1))
     root_sell = np.array([[float(s.root_sell)] for s in scenarios])
@@ -205,7 +208,10 @@ def run(sn: Subnets, scenarios=(Scenario(),), horizons=(C.BLOCKS_PER_DAY,),
         # -- basket flush (basket_flush.rs::flush_pending_basket_deposits_block): each
         #    validator's queue is visited once per flush_period blocks
         if has_queue:
-            admit = C.basket_admits(fast, C.balancer_price(x, y, w), queue, holdings, sn.basket_root)
+            if basket_check:
+                admit = C.basket_admits(fast, C.balancer_price(x, y, w), queue, holdings, sn.basket_root)
+            else:
+                admit = np.ones(queue.shape[:-1], dtype=bool)
             moved = queue * np.where(admit, min(1.0, k / flush_period), 0.0)[..., None]
             queue = queue - moved
             if partial_sell:   # only a partly claimed dividend stays in the basket and grows it

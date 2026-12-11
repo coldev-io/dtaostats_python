@@ -76,10 +76,14 @@ def parse_args(argv=None):
                    help="yield denominator: stake of dividend-earning hotkeys, net of take "
                         "(default, what nominators receive), or all staked alpha without take "
                         "(dtaostats.io's definition)")
-    c.add_argument("--miner-sell", choices=("own-hotkey", "all"),
-                   default=env("DTAOSTATS_MINER_SELL", "own-hotkey"),
-                   help="in the miners-sell columns, miners sell the incentive staked on their own "
-                        "hotkey (default) or also what they autostake to another hotkey")
+    c.add_argument("--miner-sell", choices=("all", "own-hotkey"),
+                   default=env("DTAOSTATS_MINER_SELL", "all"),
+                   help="in the miners-sell columns, miners sell all the incentive an epoch pays "
+                        "them (default, as the original) or only what is staked on their own hotkey")
+    c.add_argument("--basket-check", choices=("chain", "off"),
+                   default=env("DTAOSTATS_BASKET_CHECK", "chain"),
+                   help="root dividends reach the baskets only when basket_flush.rs's price checks "
+                        "admit them (default, as the chain) or on every flush visit (off)")
     c.add_argument("--takeover-tao", type=float, default=float(env("DTAOSTATS_TAKEOVER_TAO", "3000")),
                    metavar="TAO", help="budget TH of the takeover columns (default 3000)")
     p.add_argument("--json-extras", action="store_true", default=env("DTAOSTATS_JSON_EXTRAS") == "1",
@@ -98,7 +102,8 @@ def parse_args(argv=None):
         args.horizon_list = metrics.parse_horizons(args.horizons)
         args.choices = metrics.Choices(root_sell=args.root_sell, alpha_held=args.alpha_held,
                                        alpha_burned=args.alpha_burned, yield_base=args.yield_base,
-                                       takeover_tao=args.takeover_tao, miner_sell=args.miner_sell)
+                                       takeover_tao=args.takeover_tao, miner_sell=args.miner_sell,
+                                       basket_check=args.basket_check)
     except ValueError as e:
         p.error(str(e))
     return args

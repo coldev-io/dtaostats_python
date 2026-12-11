@@ -87,7 +87,8 @@ class Choices:
     alpha_burned: str = "conservation"   # or "counter": AlphaAssets.AlphaBurned
     yield_base: str = "dividend-stake"   # or "all-staked": the original's base (all stake, no take)
     takeover_tao: float = 3000.0         # TH of the takeover columns
-    miner_sell: str = "own-hotkey"       # or "all": also incentive autostaked elsewhere
+    miner_sell: str = "all"              # or "own-hotkey": only incentive staked on the miners' hotkeys
+    basket_check: str = "chain"          # or "off": every queue flushed, no basket_flush.rs price checks
 
     def __post_init__(self):
         if not 0.0 <= self.root_sell <= 1.0:
@@ -95,7 +96,8 @@ class Choices:
         for name, allowed in (("alpha_held", ("with-pending", "staked-only")),
                               ("alpha_burned", ("conservation", "counter")),
                               ("yield_base", ("dividend-stake", "all-staked")),
-                              ("miner_sell", ("own-hotkey", "all"))):
+                              ("miner_sell", ("all", "own-hotkey")),
+                              ("basket_check", ("chain", "off"))):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name} must be one of {allowed}")
 
@@ -142,7 +144,8 @@ def forecast(sn: Subnets, step: int = simulate.DEFAULT_STEP, choices: Choices = 
         base, miners, hold = simulate.run(sn, (
             simulate.Scenario(root_sell=choices.root_sell),
             simulate.Scenario(root_sell=choices.root_sell, miner_sell=True),
-            simulate.Scenario(root_sell=0.0)), horizons=marks, step=step, max_step=max_step)
+            simulate.Scenario(root_sell=0.0)), horizons=marks, step=step, max_step=max_step,
+            basket_check=choices.basket_check == "chain")
 
     def drop(res, b):
         # a pool without a price (no alpha in it) has nothing to drop: 0, never null

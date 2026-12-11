@@ -147,7 +147,7 @@ block…; [docs/dtaostats-io-comparison.md](docs/dtaostats-io-comparison.md)).
 | `yield_per_4week%` | 4.7413 | 4.4467 | the same, compounded (`all-staked`: 4.7489) |
 | `price_drop_four_weeks%` | −1.3607 | 0.5109 | the old simulation has no emission gate, chain buys, miner-burn scaling or baskets |
 | `net_yield_per_4week%` | 6.1665 | 3.9131 | from the two above |
-| `est_yield_per_4week%` = `yield_4wpct` | 3.6382 | 1.8083 | also miners selling (only what lands on their own hotkey) |
+| `est_yield_per_4week%` = `yield_4wpct` | 3.6382 | 1.8859 | also miners selling all their incentive |
 | `alpha_out` | 2,581,752.8 | 2,564,279.8 | the old value adds 17,473 α on netuids 1-64; ours is `SubnetAlphaOut` as stored |
 | `alpha_burned` | 1,055,461.0 | 1,037,852.2 | follows from `alpha_out` and pending alpha |
 | `alpha_held` | 1,526,291.8 | 1,526,427.6 | includes alpha emitted but not yet staked (`--alpha-held staked-only` = old) |
@@ -205,7 +205,8 @@ The values used are recorded in `meta.choices`; background is in
 | option (env `DTAOSTATS_…`) | default | alternative |
 | --- | --- | --- |
 | `--root-sell F` | `1`: every root dividend reaching a basket is claimed and sold | any fraction |
-| `--miner-sell` | `own-hotkey`: miners sell what lands on their hotkey | `all` (original) |
+| `--miner-sell` | `all`: miners sell all the incentive an epoch pays them (original) | `own-hotkey`: only what lands on their own hotkey |
+| `--basket-check` | `chain`: a root dividend reaches a basket only when `basket_flush.rs`'s price checks admit it | `off`: every queue is flushed on its visit |
 | `--alpha-held` | `with-pending`: also count emitted, not yet staked alpha | `staked-only` (original) |
 | `--alpha-burned` | `conservation`: alpha_out − held | `counter`: `AlphaBurned` |
 | `--yield-base` | `dividend-stake`: earners' stake, net of take | `all-staked` (original) |

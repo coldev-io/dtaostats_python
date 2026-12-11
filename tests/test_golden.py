@@ -96,6 +96,17 @@ class GoldenTest(unittest.TestCase):
             metrics.Choices(alpha_held="bogus")
         with self.assertRaises(ValueError):
             metrics.Choices(miner_sell="some")
+        with self.assertRaises(ValueError):
+            metrics.Choices(basket_check="some")
+        # by default miners sell everything an epoch pays them, wherever it is staked
+        self.assertEqual(metrics.Choices().miner_sell, "all")
+        own_only, _, _ = metrics.compute(self.sn, step=360, horizons=metrics.parse_horizons("1d,7d,28d"),
+                                         choices=metrics.Choices(miner_sell="own-hotkey"))
+        everything, _, _ = metrics.compute(self.sn, step=360, horizons=metrics.parse_horizons("1d,7d,28d"))
+        for i, n in enumerate(int(n) for n in self.sn.netuid):
+            if self.sn.miner_own[i] < 0.5 and not self.sn.no_incentive[i] and self.sn.miner_burned[i] < 0.5:
+                # incentive autostaked elsewhere is still sold: the estimate can only fall
+                self.assertLess(everything[n]["yield_4wpct"], own_only[n]["yield_4wpct"], f"sn{n}")
         # most incentive lands on the miners' own hotkeys; on some subnets none does
         own = self.sn.miner_own
         self.assertTrue(np.all((own >= 0) & (own <= 1)))

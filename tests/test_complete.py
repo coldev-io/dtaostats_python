@@ -47,6 +47,18 @@ class DefaultNodeTest(unittest.TestCase):
         backend = compose.split("  backend:")[1].split("\n  web:")[0]
         self.assertRegex(backend, r"\n    network_mode: host\s")
 
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "docker-compose.yml")),
+                         "not in the image")
+    def test_compose_choices_match_the_cli_defaults(self):
+        """docker compose up runs with the same modelling choices as a bare `python3 -m dtaostats`."""
+        with open(os.path.join(ROOT, "docker-compose.yml")) as f:
+            compose = dict(re.findall(r"DTAOSTATS_(\w+): \$\{DTAOSTATS_\w+:-([^}]*)\}", f.read()))
+        for name, value in dataclasses.asdict(_args().choices).items():
+            self.assertIn(name.upper(), compose, name)
+            want = value if isinstance(value, str) else float(value)
+            got = compose[name.upper()] if isinstance(value, str) else float(compose[name.upper()])
+            self.assertEqual(got, want, name)
+
     def test_no_public_endpoint_in_the_runtime(self):
         """Only the node is ever contacted: no URL of a remote host in code, image or compose."""
         files = [p for p in (os.path.join(ROOT, "Dockerfile"),

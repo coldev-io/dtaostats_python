@@ -210,8 +210,7 @@ to day 1, 60 to day 7 and 210 to day 28 ("Step size"). Each step does what
    validates.
 4. **Sellers.** Root dividends that reached a basket (scenario) and gamma
    shares are sold with the pool fee. Miner incentive is sold at each
-   epoch, but only the share staked on the miners' own hotkeys
-   (`--miner-sell`).
+   epoch, all of it by default, wherever it is staked (`--miner-sell`).
 5. **Moving prices.** The slow EMA uses
    α = `SubnetMovingAlpha`·b/(b + `EMAPriceHalvingBlocks`)
    (`update_moving_price`). The fast EMA (half-life 600 blocks) anchors the
@@ -428,22 +427,34 @@ alternative is an option (README, "Choices"). The values used are written to
 1. **Root selling** (`--root-sell`, default 1): the fraction of root
    dividends reaching the baskets that is claimed and sold in the headline
    columns. The `_no_root_sell` columns use 0.
-2. **Miner selling** (`--miner-sell`, default `own-hotkey`): in the
-   miners-sell columns, miners sell the incentive that lands on their own
-   hotkey. Incentive autostaked to another hotkey, or added to a validating
-   miner's own stake, is kept. `all` sells everything, as the original page
-   assumed.
-3. **alpha_held** (`--alpha-held`, default `with-pending`); `staked-only`
+2. **Miner selling** (`--miner-sell`, default `all`): in the miners-sell
+   columns (`est_yield_per_4week`, `yield_4wpct`) miners sell all the
+   incentive an epoch pays them, as the original page assumed. `own-hotkey`
+   sells only what lands on the miners' own hotkeys and keeps incentive
+   autostaked to another hotkey. That was the default before this change; on
+   subnets whose miners autostake everything elsewhere (sn58, sn120) the
+   "miners sell" scenario then sold nothing: sn58 at block 9693197 showed
+   +20.9 % instead of −33.3 %.
+3. **Basket checks** (`--basket-check`, default `chain`): a root dividend
+   reaches a validator's basket only when `basket_flush.rs` admits it (credits
+   within 2 % of the fast EMA, out-of-band holdings under 0.1 % of NAV). While
+   a subnet falls faster than its fast EMA, the baskets that own it keep their
+   queues; they empty when the EMA catches up. At block 9693197 with miners
+   selling, 77 % of flush visits are admitted on average, the queued alpha
+   peaks at 2.3x its start, and every queue is empty by day 28. `off` flushes
+   every queue on its visit; it changes `yield_4wpct` by less than 0.05 pp
+   there, but releases the queues of block 0 on day 1.
+4. **alpha_held** (`--alpha-held`, default `with-pending`); `staked-only`
    reproduces the original.
-4. **alpha_burned** (`--alpha-burned`, default `conservation` = alpha_out −
+5. **alpha_burned** (`--alpha-burned`, default `conservation` = alpha_out −
    held). `counter` uses `AlphaAssets.AlphaBurned`, which is 1.4k-5.9k α
    higher on subnets registered before block 8.4M: their counters start from
    a reconstructed history (`migrate_backfill_historical_alpha_burned`).
-5. **Yield denominator** (`--yield-base`, default `dividend-stake`, net of
+6. **Yield denominator** (`--yield-base`, default `dividend-stake`, net of
    take). It matches the chain's last-epoch nominator dividends to 0.3 %
    (median). `all-staked` divides the slot by all staked alpha without take,
    as the original did, and reproduces its `yield_per_day` (median 0.9996).
-6. **Takeover budget** (`--takeover-tao`, default 3000 τ).
+7. **Takeover budget** (`--takeover-tao`, default 3000 τ).
 
 ## Open questions for the owners
 
